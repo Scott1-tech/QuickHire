@@ -12,6 +12,7 @@ import EsignWorkspace from './esign/EsignWorkspace';
 import DriverProfile from './hire/DriverProfile';
 import CarrierFolders from './hire/CarrierFolders';
 import PipelinesPage from './pipes/PipelinesPage';
+import InsightsPage from './insights/InsightsPage';
 import { TopBar } from './shell/TopBar';
 import PhoneDock from './phone/PhoneDock';
 import { requestLeadOpen } from './phone/nav';
@@ -106,6 +107,7 @@ export default class QuickHire extends QuickHireLogic {
             {v.isIntegrations && this.renderIntegrationsPage(v)}
             {v.isTasks && <TasksWorkspace />}
             {v.isAnna && <AnnaWorkspace go={(page: string, payload?: any) => this.annaGo(page, payload)} />}
+            {v.isInsights && <InsightsPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }} openSettings={(section: string) => this.setState({ page: 'settings', settingsSection: section, paletteOpen: false })} />}
           </main>
         </div>
 
