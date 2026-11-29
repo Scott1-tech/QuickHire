@@ -1,6 +1,7 @@
 import { iso, addDays } from './lib';
 
-export const ME = { name: 'John McCollins', initials: 'JM' };
+// The signed-in user — the same person the shell, phone and pipelines act as.
+export const ME = { name: 'Nina Patel', initials: 'NP' };
 
 export const PEOPLE = [
   { name: 'John McCollins', initials: 'JM' },

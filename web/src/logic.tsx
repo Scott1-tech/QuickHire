@@ -5,6 +5,18 @@ import {
   SETTINGS_NAV, AVATAR_COLORS, ICONS,
 } from './data';
 import { svc as hireSvc, store as hireStore } from './hire/store';
+import { ShortcutEngine, GO_KEYS } from './shell/shortcuts';
+import { blockingDepth } from './shell/useEscape';
+import { setAppNav } from './shell/nav';
+import { requestIntent, hasIntentHandler } from './shell/intents';
+import { showSnack } from './shell/undo';
+import { openCreateMenu } from './shell/TopBar';
+import { subscribePrefs } from './shell/prefs';
+import { pushRecent } from './shell/recent';
+import { requestLeadOpen } from './phone/nav';
+
+const NARROW_PX = 760;
+const isNarrow = () => typeof window !== 'undefined' && window.innerWidth < NARROW_PX;
 
 /**
  * Base class holding all QuickHire state, mock data, helpers and the renderVals()
@@ -32,13 +44,19 @@ export class QuickHireLogic extends React.Component<any, any> {
   ICONS = ICONS;
 
   _key?: (e: KeyboardEvent) => void;
+  _resize?: () => void;
+  _unsubPrefs?: () => void;
+  _shortcuts = new ShortcutEngine();
   _drag?: string | null;
 
   state: any = {
     page: 'dashboard',
     theme: null,
     // start with the sidebar collapsed on phone-sized screens
-    collapsed: typeof window !== 'undefined' && window.innerWidth < 760,
+    collapsed: isNarrow(),
+    narrow: isNarrow(),
+    helpOpen: false,
+    homeView: null, // null = follow the role preference; 'myday' | 'overview' while browsing
     pipesFocus: null, pipesNonce: 0,
     candidateId: 'p1',
     profileTab: 'overview',
@@ -135,6 +153,11 @@ export class QuickHireLogic extends React.Component<any, any> {
 
   // ---------- actions ----------
   go(page: string) {
+    // on phones the sidebar is an overlay drawer — close it once you navigate
+    if (this.state.narrow && !this.state.collapsed) this.setState({ collapsed: true });
+    if (this.state.helpOpen) this.setState({ helpOpen: false });
+    // "settings:<section>" deep-links straight to a settings section
+    if (page.startsWith('settings:')) { this.setState({ page: 'settings', settingsSection: page.slice(9) || 'company', paletteOpen: false }); return; }
     // Recruiting + Hiring now live in one "Pipelines" page; keep the old routes
     // working by opening Pipelines on Leads / Hiring respectively.
     if (page === 'recruiting' || page === 'pipeline') {
@@ -151,7 +174,38 @@ export class QuickHireLogic extends React.Component<any, any> {
     this.setState((s: any) => ({ toasts: [...s.toasts, t] }));
     setTimeout(() => this.setState((s: any) => ({ toasts: s.toasts.filter((x: any) => x.id !== id) })), 3600);
   }
-  openCand(id: string) { this.setState({ candidateId: id, page: 'profile', profileTab: 'overview', paletteOpen: false }); }
+  openCand(id: string) {
+    const d = hireStore.drivers.find((x: any) => x.id === id);
+    if (d) pushRecent({ id: 'drv:' + d.id, title: d.name, subtitle: `Driver · ${d.carrier || ''}`, icon: 'truck' });
+    if (this.state.narrow && !this.state.collapsed) this.setState({ collapsed: true });
+    this.setState({ candidateId: id, page: 'profile', profileTab: 'overview', paletteOpen: false, helpOpen: false });
+  }
+  openLeadProfile(id: string) { requestLeadOpen(id); this.go('recruiting'); }
+  openSettingsSection(section: string) { this.go('settings:' + section); }
+  /** Page keys in the sidebar — Insights is included only once that page exists. */
+  navPages(): { key: string; label: string }[] { return (this.renderVals().nav || []).map((n: any) => ({ key: n.key, label: n.label })); }
+
+  /** Global single-key shortcuts (⌘K, /, C, G+D/P/T/E/M/I, ?). Esc is handled by shell/useEscape. */
+  onGlobalKey(e: KeyboardEvent) {
+    const a = this._shortcuts.feed(e);
+    if (!a) return;
+    if (a.kind === 'palette') { e.preventDefault(); this.setState((s: any) => ({ paletteOpen: !s.paletteOpen, paletteQuery: '', helpOpen: false })); return; }
+    // with a dialog, drawer or menu open, single keys belong to it
+    if (this.state.paletteOpen || blockingDepth() > 0) return;
+    e.preventDefault();
+    if (a.kind === 'help') { this.setState({ helpOpen: true }); return; }
+    if (a.kind === 'search') {
+      const field = Array.from(document.querySelectorAll<HTMLInputElement>('main [data-qh-search]')).find((el) => el.offsetParent !== null);
+      if (field) { field.focus(); field.select?.(); } else this.setState({ paletteOpen: true, paletteQuery: '' });
+      return;
+    }
+    if (a.kind === 'create') { if (hasIntentHandler('create')) requestIntent('create'); else if (!openCreateMenu()) this.setState({ paletteOpen: true }); return; }
+    if (a.kind === 'go') {
+      const page = this.navPages().find((p) => p.key === a.page);
+      if (page) this.go(a.page);
+      else showSnack(`${Object.values(GO_KEYS).find((g) => g.page === a.page)?.label || a.page} isn’t available yet`, 'info');
+    }
+  }
   /** Open a driver profile by name, creating the record on demand so every
       roster/compliance row leads to a real profile. */
   openDriverByName(name: string, carrier = 'GRAND ONE LLC', stage = 'Hired') {
@@ -164,13 +218,27 @@ export class QuickHireLogic extends React.Component<any, any> {
   moveCand(id: string, stage: string) { const c = this.CANDS.find((x: any) => x.id === id); if (c && c.stage !== stage) { c.stage = stage; this.forceUpdate(); this.toast(c.name + ' moved to ' + this.STAGE_TITLES[stage], '', 'success'); } }
 
   componentDidMount() {
-    this._key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); this.setState((s: any) => ({ paletteOpen: !s.paletteOpen, paletteQuery: '' })); }
-      if (e.key === 'Escape') this.setState({ paletteOpen: false, missingSheetOpen: false });
-    };
+    this._key = (e: KeyboardEvent) => this.onGlobalKey(e);
     window.addEventListener('keydown', this._key);
+    this._resize = () => { const n = isNarrow(); if (n !== this.state.narrow) this.setState({ narrow: n, collapsed: n }); };
+    window.addEventListener('resize', this._resize);
+    this._unsubPrefs = subscribePrefs(() => this.setState({ homeView: null }));
+    setAppNav({
+      go: (p) => this.go(p),
+      openDriver: (id) => this.openCand(id),
+      openLead: (id) => this.openLeadProfile(id),
+      openSettings: (section) => this.openSettingsSection(section),
+      openPalette: () => this.setState({ paletteOpen: true, paletteQuery: '', helpOpen: false }),
+      openHelp: () => this.setState({ helpOpen: true, paletteOpen: false }),
+      pages: () => this.navPages(),
+      currentPage: () => this.state.page,
+    });
   }
-  componentWillUnmount() { if (this._key) window.removeEventListener('keydown', this._key); }
+  componentWillUnmount() {
+    if (this._key) window.removeEventListener('keydown', this._key);
+    if (this._resize) window.removeEventListener('resize', this._resize);
+    this._unsubPrefs?.();
+  }
 
   addField(label: string, kind: string, color: string) { this.addFieldAt(label, kind, color, 196 + (this.state.placedFields.length * 6), 320); }
   addFieldAt(label: string, kind: string, color: string, top: number, left: number) {
@@ -193,6 +261,10 @@ export class QuickHireLogic extends React.Component<any, any> {
       backdropFilter: dark ? 'none' : 'blur(20px)', WebkitBackdropFilter: dark ? 'none' : 'blur(20px)',
       borderRight: dark ? '1px solid rgba(255,255,255,0.06)' : '1px solid rgba(0,0,0,0.08)',
     };
+    // phones: the sidebar is an off-canvas drawer (hidden until the menu button opens it)
+    if (S.narrow) Object.assign(sidebarStyle, expanded
+      ? { position: 'fixed', top: 0, left: 0, bottom: 0, zIndex: 72, width: '272px', maxWidth: '86vw', height: '100%', background: dark ? '#111827' : '#fff', boxShadow: '12px 0 40px rgba(0,0,0,0.18)', animation: 'qhSheetInLeft .2s ease', transition: 'none' }
+      : { display: 'none' });
     const sidebarStrong = dark ? '#F5F5F7' : '#1D1D1F';
     const sidebarFaint = dark ? 'rgba(255,255,255,0.45)' : '#8E8E93';
     const sidebarBorder = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
@@ -248,6 +320,8 @@ export class QuickHireLogic extends React.Component<any, any> {
 
     const out: any = {
       expanded, sidebarStyle, sidebarStrong, sidebarFaint, sidebarBorder, nav, carrierSwitchStyle, themeBtnStyle,
+      narrow: !!S.narrow, helpOpen: !!S.helpOpen,
+      closeSidebar: () => this.setState({ collapsed: true }),
       carrierName: carrier.name, carrierDot: carrier.dot, carrierBadge: carrier.badge,
       cycleCarrier: () => this.setState((s: any) => ({ carrierIdx: (s.carrierIdx + 1) % this.CARRIERS.length })),
       toggleTheme: () => this.setState({ theme: dark ? 'light' : 'dark' }),
@@ -264,7 +338,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       icSend: this.ic('send', 18), icDocSm: this.ic('fileText', 17), icPlusSm: this.ic('plus', 14), icAlertSm: this.ic('alert', 12),
       icAlertSm2: this.ic('alert', 16), icAlertSm3: this.ic('alert', 14), icAlertSm4: this.ic('alert', 15), icCheckSm: this.ic('check', 16),
       icCheckTiny: this.ic('check', 14), icBellSm: this.ic('bell', 16), icEye: this.ic('eye', 16), icXsm: this.ic('x', 17), icXtiny: this.ic('x', 14),
-      icCheckTiny2: this.ic('check', 13),
+      icCheckTiny2: this.ic('check', 13), icPhoneSm: this.ic('phone', 15),
       primaryCreate: () => this.toast('New record', 'Choose a type to create', 'info'),
       notify: () => this.toast('All caught up', 'No new notifications', 'info'),
       openPalette: () => this.setState({ paletteOpen: true, paletteQuery: '' }),
@@ -421,6 +495,12 @@ export class QuickHireLogic extends React.Component<any, any> {
       out.bulkRequest = () => { this.toast('Upload requested', selCount + ' drivers notified', 'success'); this.setState({ compSelected: {} }); };
       out.bulkApprove = () => { this.toast('Approved', selCount + ' documents approved', 'success'); this.setState({ compSelected: {} }); };
       out.clearSelection = () => this.setState({ compSelected: {} });
+      out.clearCompFilter = () => this.setState({ compFilter: 'all' });
+      out.requestAllMissing = () => {
+        const missing = this.COMP_ROWS.filter((r: any) => r.status === 'Missing' || r.action === 'Request');
+        const people = new Set(missing.map((r: any) => r.driver));
+        this.toast('Upload links sent', `${missing.length} missing document${missing.length === 1 ? '' : 's'} · ${people.size} driver${people.size === 1 ? '' : 's'} notified`, 'success');
+      };
     }
 
     if (isMessages) {
@@ -447,7 +527,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     }
 
     if (isSettings) {
-      out.settingsNav = this.SETTINGS_NAV.map((l: string) => { const k = l.toLowerCase().replace(/[^a-z]/g, ''); const active = S.settingsSection === k; return { label: l, onClick: () => this.setState({ settingsSection: k }), style: { display: 'block', width: '100%', textAlign: 'left', padding: '9px 10px', marginBottom: '2px', fontSize: '13.5px', fontWeight: active ? 600 : 500, borderRadius: '8px', border: 'none', cursor: 'pointer', background: active ? 'rgba(0,122,255,0.10)' : 'transparent', color: active ? '#007AFF' : '#3a3a3c' } }; });
+      out.settingsNav = this.SETTINGS_NAV.map((l: string) => { const k = l.toLowerCase().replace(/[^a-z]/g, ''); const active = S.settingsSection === k; return { label: l, active, onClick: () => this.setState({ settingsSection: k }), style: { display: 'block', width: '100%', textAlign: 'left', padding: '9px 10px', marginBottom: '2px', fontSize: '13.5px', fontWeight: active ? 600 : 500, borderRadius: '8px', border: 'none', cursor: 'pointer', background: active ? 'rgba(0,122,255,0.10)' : 'transparent', color: active ? '#007AFF' : '#3a3a3c' } }; });
       const sec = S.settingsSection;
       out.setIntegrations = sec === 'integrations';
       out.setGeneric = sec !== 'integrations';
@@ -524,52 +604,7 @@ export class QuickHireLogic extends React.Component<any, any> {
 
     // ---- Task drawer ----
     out.taskDrawerOpen = S.taskDrawerOpen;
-    out.taskTodayCount = this.TASKS.filter((t: any) => t.group === 'today' && !S.taskDone[t.id]).length;
     out.closeTasks = () => this.setState({ taskDrawerOpen: false });
-    out.newTask = () => this.toast('New task', 'Create a follow-up', 'info');
-    if (S.taskDrawerOpen) {
-      const tf = S.taskFilter;
-      out.taskSeg = [['mine', 'Mine'], ['team', 'Team'], ['overdue', 'Overdue'], ['waiting', 'Waiting']].map(([k, l]: any) => ({ label: l, onClick: () => this.setState({ taskFilter: k }), style: { flex: 1, height: '28px', fontSize: '12px', fontWeight: 600, borderRadius: '8px', border: 'none', cursor: 'pointer', background: tf === k ? '#fff' : 'transparent', color: tf === k ? '#1D1D1F' : '#6E6E73', boxShadow: tf === k ? '0 1px 2px rgba(0,0,0,0.10)' : 'none' } }));
-      const match = (t: any) => tf === 'mine' ? t.assignee === 'NP' : tf === 'team' ? true : tf === 'overdue' ? t.group === 'overdue' : t.group === 'waiting';
-      const groupDefs = [['overdue', 'Overdue', '#C62820'], ['today', 'Today', '#0066CC'], ['tomorrow', 'Tomorrow', '#5856D6'], ['week', 'This Week', '#6E6E73'], ['waiting', 'Waiting', '#A05A00']];
-      out.taskGroups = groupDefs.map(([gk, glabel, gcolor]: any) => {
-        const tasks = this.TASKS.filter((t: any) => t.group === gk && match(t)).map((t: any) => { const done = !!S.taskDone[t.id]; return {
-          id: t.id, title: t.title, related: t.related, due: t.due, assignee: t.assignee, isAuto: t.auto,
-          prioDot: this.prioColor(done ? 'done' : t.prio), assigneeColor: this.avatarColor(t.assignee === 'NP' ? 'Nina Patel' : t.assignee === 'DR' ? 'Dana Reed' : 'Sam Pike'),
-          dueColor: t.group === 'overdue' ? '#C62820' : '#8E8E93',
-          titleStyle: done ? { textDecoration: 'line-through', color: '#8E8E93' } : {},
-          check: done ? this.ic('check', 12) : null, checkBg: done ? '#34C759' : '#fff', checkBorder: done ? '#34C759' : 'rgba(0,0,0,0.22)',
-          onComplete: (e: any) => { if (e && e.stopPropagation) e.stopPropagation(); this.taskDone(t.id); },
-          onClick: () => this.setState({ taskDetailId: t.id }),
-        }; });
-        return { label: glabel, color: gcolor, count: tasks.length, tasks };
-      }).filter((g: any) => g.tasks.length > 0);
-    }
-
-    // ---- Task detail ----
-    out.taskDetailOpen = !!S.taskDetailId;
-    if (S.taskDetailId) {
-      const t = this.TASKS.find((x: any) => x.id === S.taskDetailId) || this.TASKS[0];
-      const reqChip2 = (s: string) => ({ display: 'inline-flex', alignItems: 'center', fontSize: '11px', fontWeight: 600, padding: '2px 9px', borderRadius: '999px', ...this.chip(s).style });
-      const prioLabel = t.prio.charAt(0).toUpperCase() + t.prio.slice(1);
-      out.td = {
-        title: t.title, prioDot: this.prioColor(t.prio), description: t.desc,
-        meta: [
-          { label: 'Status', isChip: true, value: S.taskDone[t.id] ? 'Complete' : 'In Progress', chip: reqChip2(S.taskDone[t.id] ? 'Complete' : 'In Progress') },
-          { label: 'Priority', isChip: true, value: prioLabel, chip: { display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: 600, padding: '2px 9px', borderRadius: '999px', background: this.prioColor(t.prio) + '22', color: this.prioColor(t.prio) === '#8E8E93' ? '#6E6E73' : this.prioColor(t.prio) } },
-          { label: 'Due', isText: true, value: t.due },
-          { label: 'Assignee', isText: true, value: t.assignee === 'NP' ? 'Nina Patel' : t.assignee === 'DR' ? 'Dana Reed' : 'Sam Pike' },
-          { label: 'Related', isText: true, value: t.related },
-          { label: 'Source', isText: true, value: t.auto ? 'Auto-generated' : 'Manual' },
-        ],
-        complete: () => { this.taskDone(t.id); this.setState({ taskDetailId: null }); },
-        snooze: () => { this.setState({ taskDetailId: null }); this.toast('Snoozed', 'Reminder in 1 day', 'info'); },
-        reassign: () => this.toast('Reassign', 'Pick a team member', 'info'),
-        openCand: () => { if (t.cand) this.openCand(t.cand); this.setState({ taskDetailId: null, taskDrawerOpen: false }); },
-        del: () => { this.setState({ taskDetailId: null }); this.toast('Task deleted', '', 'warning'); },
-      };
-    }
-    out.closeTaskDetail = () => this.setState({ taskDetailId: null });
 
     // ---- FMCSA review sheet ----
     out.dotSheetOpen = S.dotSheetOpen;
@@ -648,16 +683,8 @@ export class QuickHireLogic extends React.Component<any, any> {
     out.letDriver = () => { this.setState({ missingSheetOpen: false, builderOpen: false }); this.toast('Envelope sent', 'Sarah Chen will complete remaining fields', 'success'); };
     out.stop = (e: any) => { if (e && e.stopPropagation) e.stopPropagation(); };
 
-    // ---- Palette ----
-    out.paletteOpen = S.paletteOpen; out.paletteQuery = S.paletteQuery;
-    out.onPaletteQuery = (e: any) => this.setState({ paletteQuery: e.target.value });
-    const q = S.paletteQuery.toLowerCase();
-    const navResults: any[] = [['dashboard', 'Dashboard', 'Overview of what needs attention', 'dashboard'], ['pipelines', 'Pipelines', 'Leads · Hiring · Active · Inactive', 'funnel'], ['compliance', 'Compliance', 'Document readiness', 'compliance'], ['docusign', 'DocuSign', 'E-signature center', 'docusign'], ['messages', 'Messages', 'Inbox', 'messages'], ['settings', 'Settings', 'Configuration', 'settings']];
-    const candResults: any[] = this.CANDS.map((c: any) => ['cand', c.name, c.stage + ' · ' + c.carrier, 'hiring', c.id]);
-    const results: any[] = [];
-    navResults.forEach(([page, title, sub, icon]: any) => { if (!q || title.toLowerCase().includes(q)) results.push({ title, sub, icon: this.ic(icon, 15), bg: 'rgba(0,122,255,0.08)', fg: '#007AFF', onClick: () => this.go(page) }); });
-    candResults.forEach(([_t, title, sub, _icon, id]: any) => { if (q && title.toLowerCase().includes(q)) results.push({ title, sub, icon: this.ic('hiring', 15), bg: 'rgba(0,122,255,0.10)', fg: '#007AFF', onClick: () => this.openCand(id) }); });
-    out.paletteResults = results.slice(0, 7);
+    // ---- Command palette (rendered by shell/CommandPalette; catalogue in shell/commands) ----
+    out.paletteOpen = S.paletteOpen;
     out.closePalette = () => this.setState({ paletteOpen: false });
 
     return out;

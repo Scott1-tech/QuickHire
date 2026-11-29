@@ -8,6 +8,7 @@ import { RecruitDashboard, RecruitReports, RecruitArchive, RecruitAutomations } 
 import { RecruitModals } from '../recruit/RecruitPipeline';
 import { LeadProfile } from '../recruit/LeadProfile';
 import { takePendingLead } from '../phone/nav';
+import { useIntent } from '../shell/intents';
 import {
   PipeKey, PIPE_ORDER, ME, RECRUITERS, recruiterName, LEAD_LOST_REASONS, HIRING_LOST_REASONS, DNR_REASONS, RISK_REASONS,
   HIRING_STAGE, ACTIVE_STAGE, INACTIVE_STAGE,
@@ -96,6 +97,9 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   const switchPipe = (p: PipeKey, stat?: string | null) => { setPrefs((x) => ({ ...x, pipe: p, stat: stat !== undefined ? { ...x.stat, [p]: stat } : x.stat })); setPeekId(null); setSelected(new Set()); setSubView(null); };
   const toggleChip = (k: keyof Chips) => set({ chips: { ...prefs.chips, [k]: !prefs.chips[k] } });
   const clearFilters = () => { set({ chips: NO_CHIPS, recruiter: 'all', stat: { ...prefs.stat, [pipe]: null } }); setQ(''); };
+  // deep links from the command palette / Get started / My day, and the global C shortcut
+  useIntent('newLead', () => { setOpenLeadId(null); if (pipe !== 'leads') switchPipe('leads'); setRecruitModal({ kind: 'new' }); });
+  useIntent('create', () => { setOpenLeadId(null); if (pipe === 'leads') setRecruitModal({ kind: 'new' }); else setModal({ kind: 'add' }); });
 
   /* ───────── results → toast / undo bar ───────── */
   const commit = (res: S.ActionResult, view?: boolean) => {
@@ -218,7 +222,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0', flex: 'none', flexWrap: compact ? 'nowrap' : 'wrap', overflowX: compact ? 'auto' : 'visible', paddingBottom: compact ? 2 : 0 }}>
         <div style={{ position: 'relative', width: compact ? 170 : 230, flex: 'none' }}>
           <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: T.faint, display: 'flex' }}><Icon name="search" size={15} /></span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" placeholder={`Search ${def.label.toLowerCase()}…`} style={{ width: '100%', height: 34, borderRadius: 10, border: `1px solid ${T.border}`, padding: '0 10px 0 32px', fontSize: 13, outline: 'none', background: '#fff' }} />
+          <input data-qh-search value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" placeholder={`Search ${def.label.toLowerCase()}…`} style={{ width: '100%', height: 34, borderRadius: 10, border: `1px solid ${T.border}`, padding: '0 10px 0 32px', fontSize: 13, outline: 'none', background: '#fff' }} />
         </div>
         {CHIP_DEFS.map((c) => {
           const on = prefs.chips[c.key];

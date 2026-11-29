@@ -1,5 +1,6 @@
 import React from 'react';
 import { Hover } from '../lib/dc';
+import { useEscape } from '../shell/useEscape';
 
 /* ============================ Design tokens ============================ */
 export const T = {
@@ -255,6 +256,7 @@ export function MenuItem({ icon, label, onClick, danger, trailing }: any) {
 export function Menu({ trigger, children, align = 'left', width = 200 }: any) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLSpanElement>(null);
+  useEscape(() => setOpen(false), open);
   React.useEffect(() => {
     if (!open) return;
     const h = (e: any) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };

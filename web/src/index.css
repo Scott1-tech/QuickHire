@@ -17,3 +17,12 @@ body {
 @keyframes qhSheetIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
 @keyframes qhToastIn { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes qhScaleIn { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+@keyframes qhSheetInLeft { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+
+/* keyboard users get a clear focus ring; mouse clicks stay calm */
+:focus-visible { outline: 2px solid rgba(0, 122, 255, 0.55); outline-offset: 2px; }
+button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

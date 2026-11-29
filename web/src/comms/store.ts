@@ -314,6 +314,8 @@ export const svc = {
   watchlist() { return store.watchlist; },
   addWatch(snap: any) { if (store.watchlist.some((w) => w.dotNumber === snap.dotNumber)) return; bg(api.addWatch(snap)); store.watchlist.push({ id: uid('w'), dotNumber: snap.dotNumber, mcNumber: snap.mcNumber, name: snap.legalName, authorityStatus: snap.authorityStatus, safetyRating: snap.safetyRating, powerUnits: snap.powerUnits, drivers: snap.drivers, addedAt: new Date().toISOString(), lastChecked: new Date().toISOString(), change: null }); emit(); },
   removeWatch(id: string) { bg(api.removeWatch(id)); store.watchlist = store.watchlist.filter((w) => w.id !== id); emit(); },
+  /** Undo for removeWatch: put the same entry back where it was. */
+  restoreWatch(w: any, index = 0) { if (!w || store.watchlist.some((x) => x.id === w.id)) return; bg(api.addWatch({ ...w, legalName: w.name })); store.watchlist.splice(Math.max(0, Math.min(index, store.watchlist.length)), 0, w); emit(); },
   // simulate a watchlist check that surfaces a change → notif + task
   checkWatch(id: string) {
     const w = store.watchlist.find((x) => x.id === id); if (!w) return;
@@ -347,7 +349,9 @@ export const svc = {
     };
     store.employment.push(e); emit(); return e;
   },
-  removeEmployer(id: string) { store.employment = store.employment.filter((e) => e.id !== id); emit(); },
+  removeEmployer(id: string): number { const i = store.employment.findIndex((e) => e.id === id); store.employment = store.employment.filter((e) => e.id !== id); emit(); return i; },
+  /** Undo for removeEmployer. */
+  restoreEmployer(e: any, index = 0) { if (!e || store.employment.some((x) => x.id === e.id)) return; store.employment.splice(Math.max(0, Math.min(index, store.employment.length)), 0, e); emit(); },
   // POST employment verification request via email | sms | tenstreet
   sendVerification(entryId: string, channel: 'email' | 'sms' | 'tenstreet', opts: any = {}) {
     const e = store.employment.find((x) => x.id === entryId); if (!e) return;

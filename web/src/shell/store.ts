@@ -36,7 +36,7 @@ export function useShell() {
 export const RECORD_LABELS: Record<string, string> = {
   candidate: 'Candidate', driver: 'Driver', document: 'Document', truck_assignment: 'Truck assignment',
   carrier_form: 'Carrier form', insurance_requirement: 'Insurance requirement', application_sent: 'Application',
-  offer_sent: 'Offer package', doc_request: 'Document request', note: 'Note',
+  offer_sent: 'Offer package', doc_request: 'Document request', note: 'Note', invite: 'Invitation',
 };
 
 export const svc = {
@@ -50,6 +50,9 @@ export const svc = {
     emit();
     return rec;
   },
+  /** Remove a record (returns its index so an Undo can put it back). */
+  removeRecord(id: string): number { const i = store.records.findIndex((r: any) => r.id === id); if (i >= 0) { store.records.splice(i, 1); emit(); } return i; },
+  restoreRecord(rec: any, index = 0) { if (!rec || store.records.some((r: any) => r.id === rec.id)) return; store.records.splice(Math.max(0, Math.min(index, store.records.length)), 0, rec); emit(); },
   markAllRead() { store.notifications.forEach((n: any) => (n.read = true)); emit(); },
   markRead(id: string) { const n = store.notifications.find((x: any) => x.id === id); if (n) { n.read = true; emit(); } },
   unread() { return store.notifications.filter((n: any) => !n.read).length; },

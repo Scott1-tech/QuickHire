@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { Hover } from '../lib/dc';
 import { T, Icon as BaseIcon } from '../tasks/lib';
 import { STATUS_META } from './model';
+import { useEscape as useSharedEscape } from '../shell/useEscape';
 
 /* Light neutral workspace surface per the design spec. */
 export const BG = '#F5F6F8';
@@ -51,13 +52,9 @@ export function Icon({ name, size = 18, style }: { name: string; size?: number; 
   return <BaseIcon name={name} size={size} style={{ flex: 'none', ...style }} />;
 }
 
-/** Escape-to-close, registered once. Re-registering on every render would drop
-    the key press when another window listener re-renders React mid-dispatch
-    (browsers drain microtasks between listeners for trusted events). */
-export function useEscape(onClose?: () => void) {
-  const ref = React.useRef(onClose); ref.current = onClose;
-  React.useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') ref.current?.(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
-}
+/** Escape-to-close, registered once — now the app-wide shared stack
+    (shell/useEscape), so only the top overlay closes on each press. */
+export function useEscape(onClose?: () => void) { useSharedEscape(onClose); }
 
 /* ───────────────────────── existing primitives (shared across QuickHire) ───────────────────────── */
 export function Card({ children, style, onClick, hover }: any) {

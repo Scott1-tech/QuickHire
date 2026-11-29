@@ -11,6 +11,7 @@ import { SigningSession } from './signing';
 import { ManageView, EnvelopeDrawer, ManageApi, SessionReq, primaryAction } from './manage';
 import { TemplatesView, UseTemplateModal, BulkSendModal, TemplatesApi } from './templates';
 import { EsignStyles } from './pages';
+import { useIntent } from '../shell/intents';
 import { BG, Card, Icon, Btn, Dropdown, MenuItem, MenuSep, Segmented, StatusPill, ToastHost, useEToasts, Input, Textarea, Select, Toggle, SettingRow, EmptyState, Label, useWidth, Field as FormField } from './ui';
 
 type Flow = { kind: BuilderKind; id: string; startAt?: 'setup' | 'prepare' } | null;
@@ -33,6 +34,10 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
   const sendEnvelope = () => { const env = svc.createEnvelope({ message: '' }); setDrawer(null); setFlow({ kind: 'envelope', id: env.id }); };
   const signYourself = () => { const me = svc.me(); const env = svc.createEnvelope({ title: 'Untitled document', selfSign: true, subject: 'Signed by ' + me.name, recipients: [{ id: 'r_' + Math.random().toString(36).slice(2, 10), name: me.name, email: me.email, action: 'sign', order: 1, color: '#007AFF', status: 'created' }] }); setFlow({ kind: 'self', id: env.id }); };
   const openManage = (v: string) => { setView(v); setTab('manage'); };
+  // deep links: palette "Send for signature" / Get started, and opening an envelope from search
+  useIntent('sendEnvelope', () => sendEnvelope());
+  useIntent('create', () => sendEnvelope());
+  useIntent('openEnvelope', (id: string) => { if (svc.envelope(id)) { setTab('manage'); setDrawer(id); } });
 
   const manageApi: ManageApi = {
     openDetails: (id) => setDrawer(id),

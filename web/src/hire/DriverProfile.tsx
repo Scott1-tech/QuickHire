@@ -4,7 +4,12 @@ import { T, Icon, Avatar, useToasts, ToastHost } from '../tasks/lib';
 import { Card, Modal, Field, Input, Select, Textarea, primaryBtn, ghostBtn, Toggle, EmptyState } from '../esign/ui';
 import { EmploymentVerification } from '../comms/pev';
 import { addExternalTask, makeTask } from '../tasks/bus';
-import { pickAndSave, openFile } from '../shell/files';
+import { pickAndSave, openFile, saveFile, removeFile } from '../shell/files';
+import { showUndo } from '../shell/undo';
+import { CopyText } from '../shell/CopyText';
+import { TimeAgo } from '../shell/TimeAgo';
+import { isTypingTarget, modLabel } from '../shell/shortcuts';
+import { useViewportWidth } from '../pipes/ui';
 import {
   useHire, svc, AI_STATUS_META, STEP_STATUS_META, STEP_STATUSES, STEP_GROUPS, DOC_STATUS_META,
   completeness, initials, fmtAgo, fmtDate,
@@ -25,6 +30,8 @@ export default function DriverProfile({ driverId, go, onBack }: { driverId: stri
   const [tab, setTab] = React.useState('Overview');
   const [modal, setModal] = React.useState<any>(null);
   const [anna, setAnna] = React.useState(false);
+  const vw = useViewportWidth();
+  const narrow = vw < 760;
   const d = svc.driver(driverId);
   React.useEffect(() => { if (d && !d.aiReview) { svc.runAIReview(driverId); } }, [driverId]); // eslint-disable-line
   if (!d) return <div style={{ padding: 40 }}>Driver not found.</div>;
@@ -36,34 +43,34 @@ export default function DriverProfile({ driverId, go, onBack }: { driverId: stri
   return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: BG }}>
     <ToastHost toasts={toasts} />
     {/* header */}
-    <div style={{ flex: 'none', background: '#fff', borderBottom: `1px solid ${T.hair}`, padding: '14px 24px' }}>
+    <div style={{ flex: 'none', background: '#fff', borderBottom: `1px solid ${T.hair}`, padding: narrow ? '12px 16px' : '14px 24px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <button onClick={onBack} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: T.muted, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}><Icon name="chevronLeft" size={15} />Pipelines</button>
         {(() => { const p = lifecyclePath(d); return <LifecycleBreadcrumb current={p.current} reached={p.reached} stage={stageOf(pipeOfDriver(d), d)} />; })()}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <span style={{ width: 56, height: 56, flex: 'none', borderRadius: 999, background: d.avatarBg, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 650 }}>{initials(d.name)}</span>
+      <div style={{ display: 'flex', alignItems: narrow ? 'flex-start' : 'center', gap: 14, flexWrap: narrow ? 'wrap' : 'nowrap' }}>
+        <span style={{ width: narrow ? 44 : 56, height: narrow ? 44 : 56, flex: 'none', borderRadius: 999, background: d.avatarBg, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: narrow ? 16 : 20, fontWeight: 650 }}>{initials(d.name)}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>{d.name}</h1>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 22, padding: '0 9px', borderRadius: 999, background: AI_STATUS_META[review.status].bg, color: AI_STATUS_META[review.status].color, fontSize: 11.5, fontWeight: 650 }}><Icon name="sparkles" size={12} />{AI_STATUS_META[review.status].label}</span>
             <button onClick={() => setModal({ kind: 'editDriver' })} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="pencil" size={13} /></button>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 6, fontSize: 12.5, color: T.muted }}>
-            <Meta icon="user" v={lifecycleLabel(d)} /><Meta icon="building" v={d.carrier} /><Meta icon="phone" v={<PhoneLink phone={d.phone} name={d.name} recordId={d.id} kind="driver" />} /><Meta icon="mail" v={d.email} /><Meta icon="sign" v={`CDL ${d.cdlClass}`} /><Meta icon="briefcase" v={d.position} /><Meta icon="gauge" v={`Risk: ${d.risk}`} />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: narrow ? '6px 12px' : 14, marginTop: 6, fontSize: 12.5, color: T.muted }}>
+            <Meta icon="user" v={lifecycleLabel(d)} /><Meta icon="building" v={d.carrier} /><Meta icon="phone" v={<PhoneLink phone={d.phone} name={d.name} recordId={d.id} kind="driver" />} /><Meta icon="mail" v={<CopyText text={d.email} href={`mailto:${d.email}`} label="email" />} /><Meta icon="sign" v={`CDL ${d.cdlClass}`} /><Meta icon="briefcase" v={d.position} /><Meta icon="gauge" v={`Risk: ${d.risk}`} />
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flex: narrow ? '1 1 100%' : 'none', justifyContent: narrow ? 'space-between' : 'flex-start' }}>
           {[['phone', 'Call', 'call'], ['message', 'Text', 'text'], ['mail', 'Email', 'email'], ['fileText', 'Note', 'note'], ['listChecks', 'Task', 'task']].map(([icon, label, type]) =>
-            <Hover key={type} as="button" onClick={() => type === 'task' ? setModal({ kind: 'task' }) : type === 'call' ? callNumber(d.phone, { name: d.name, recordId: d.id, kind: 'driver' }) : act(type, label)} title={label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, width: 54, padding: '8px 0', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}><Icon name={icon} size={16} /><span style={{ fontSize: 10, fontWeight: 600, color: T.muted }}>{label}</span></Hover>)}
+            <Hover key={type} as="button" onClick={() => type === 'task' ? setModal({ kind: 'task' }) : type === 'call' ? callNumber(d.phone, { name: d.name, recordId: d.id, kind: 'driver' }) : act(type, label)} title={label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, width: narrow ? 'auto' : 54, flex: narrow ? '1 1 0' : 'none', padding: '8px 0', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}><Icon name={icon} size={16} /><span style={{ fontSize: 10, fontWeight: 600, color: T.muted }}>{label}</span></Hover>)}
         </div>
       </div>
     </div>
 
-    {/* body: 3 columns */}
-    <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+    {/* body: 3 columns (phones: one scrolling column — tabs first, then panels, then activity) */}
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row', overflowY: narrow ? 'auto' : 'visible' }}>
       {/* LEFT */}
-      <div style={{ width: 312, flex: 'none', borderRight: `1px solid ${T.hair}`, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ width: narrow ? 'auto' : 312, flex: 'none', order: narrow ? 2 : 0, borderRight: narrow ? 'none' : `1px solid ${T.hair}`, overflowY: narrow ? 'visible' : 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <AIPanel d={d} review={review} onRerun={() => { svc.runAIReview(driverId); toast('Anna re-reviewed this driver', 'success'); }} onAnna={() => setAnna(true)} />
         <CarrierTruckPanel d={d} toast={toast} onEdit={() => setModal({ kind: 'carrierTruck' })} />
         <Card style={{ padding: 14 }}>
@@ -76,11 +83,11 @@ export default function DriverProfile({ driverId, go, onBack }: { driverId: stri
       </div>
 
       {/* MIDDLE */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <div style={{ flex: 'none', display: 'flex', gap: 2, padding: '0 18px', borderBottom: `1px solid ${T.hair}`, background: '#fff', overflowX: 'auto' }}>
+      <div style={{ flex: narrow ? 'none' : 1, order: narrow ? 1 : 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <div style={{ flex: 'none', display: 'flex', gap: 2, padding: narrow ? '0 8px' : '0 18px', borderBottom: `1px solid ${T.hair}`, background: '#fff', overflowX: 'auto', position: narrow ? 'sticky' : 'static', top: 0, zIndex: 2 }}>
           {TABS.map((t) => <button key={t} onClick={() => setTab(t)} style={{ height: 44, padding: '0 14px', border: 'none', background: 'transparent', borderBottom: `2px solid ${tab === t ? '#007AFF' : 'transparent'}`, color: tab === t ? '#007AFF' : T.muted, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>{t}</button>)}
         </div>
-        <div style={{ flex: 1, overflowY: 'auto', padding: 18 }}>
+        <div style={{ flex: 1, overflowY: narrow ? 'visible' : 'auto', padding: narrow ? 16 : 18, minWidth: 0 }}>
           {tab === 'Overview' && <Overview d={d} review={review} comp={comp} toast={toast} setModal={setModal} />}
           {tab === 'Application' && <Application d={d} toast={toast} />}
           {tab === 'Checklist' && <Checklist d={d} toast={toast} />}
@@ -93,7 +100,7 @@ export default function DriverProfile({ driverId, go, onBack }: { driverId: stri
       </div>
 
       {/* RIGHT activity */}
-      <div style={{ width: 320, flex: 'none', borderLeft: `1px solid ${T.hair}`, background: '#fff', overflowY: 'auto', padding: 16 }}>
+      <div style={{ width: narrow ? 'auto' : 320, flex: 'none', order: 3, display: vw < 1180 && !narrow ? 'none' : 'block', borderLeft: narrow ? 'none' : `1px solid ${T.hair}`, borderTop: narrow ? `1px solid ${T.hair}` : 'none', background: '#fff', overflowY: narrow ? 'visible' : 'auto', padding: narrow ? '16px 16px 120px' : 16 }}>
         <ActivityPanel d={d} toast={toast} onAdd={(type: string) => act(type, type[0].toUpperCase() + type.slice(1))} onTask={() => setModal({ kind: 'task' })} />
       </div>
     </div>
@@ -233,7 +240,7 @@ function StepRow({ d, s, first, expanded, customize, onToggle, toast }: any) {
         <button onClick={() => svc.moveStep(d.id, s.id, -1)} style={iconBtn}><Icon name="chevronDown" size={14} style={{ transform: 'rotate(180deg)' }} /></button>
         <button onClick={() => svc.moveStep(d.id, s.id, 1)} style={iconBtn}><Icon name="chevronDown" size={14} /></button>
         <button onClick={() => svc.toggleStepRequired(d.id, s.id)} title="Required" style={{ ...iconBtn, color: s.required ? '#007AFF' : T.faint }}><Icon name="flag" size={14} /></button>
-        <button onClick={() => svc.removeStep(d.id, s.id)} style={{ ...iconBtn, color: '#C62820' }}><Icon name="trash" size={14} /></button>
+        <button aria-label={`Remove step ${s.name}`} title="Remove step" onClick={() => { const snap = JSON.parse(JSON.stringify(d)); svc.removeStep(d.id, s.id); showUndo(`Step “${s.name}” removed`, () => svc.replace(snap), { kind: 'warning' }); }} style={{ ...iconBtn, color: '#C62820' }}><Icon name="trash" size={14} /></button>
       </>}
     </div>
     {expanded && !customize && <div style={{ padding: '0 14px 14px 56px', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -286,10 +293,39 @@ function Checklist({ d, toast }: any) {
     </Card>
   </div>;
 }
+/** Paste-to-upload: ⌘V / Ctrl+V of an image or PDF while the Documents tab is open
+    files it on the driver (undoable). Text pastes into fields are untouched. */
+function usePasteToUpload(driverId: string, toast: (m: string, k?: string) => void) {
+  React.useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      const files = Array.from(e.clipboardData?.files || []).filter((f) => /^image\//.test(f.type) || f.type === 'application/pdf');
+      if (!files.length) return;
+      e.preventDefault();
+      for (const raw of files) {
+        const stamp = new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/[/:]/g, '.');
+        const ext = raw.type === 'application/pdf' ? 'pdf' : (raw.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        const generic = !raw.name || /^image\.(png|jpe?g|gif|webp)$/i.test(raw.name);
+        const file = generic ? new File([raw], `Pasted ${raw.type === 'application/pdf' ? 'PDF' : 'image'} ${stamp}.${ext}`, { type: raw.type }) : raw;
+        try {
+          const before = JSON.parse(JSON.stringify(svc.driver(driverId)));
+          const rec = await saveFile(file);
+          const docName = rec.name.replace(/\.[a-z0-9]+$/i, '');
+          svc.addDocument(driverId, docName, 'collected', rec.id, rec.name);
+          showUndo(`${rec.name} added to documents`, () => { svc.replace(before); removeFile(rec.id); });
+        } catch { toast('Could not read the pasted file', 'error'); }
+      }
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, [driverId]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 function Documents({ d, toast, setModal }: any) {
+  usePasteToUpload(d.id, toast);
   return <div>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Documents</h2>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+      <div><h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Documents</h2><div style={{ fontSize: 12, color: T.faint, marginTop: 2 }}>Tip: paste a screenshot or PDF here ({modLabel()}+V) to add it.</div></div>
       <Hover as="button" onClick={() => setModal({ kind: 'addDoc' })} style={{ ...ghostBtn, height: 32, padding: '0 12px', fontSize: 12.5 }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="plus" size={14} />Add requirement</Hover>
     </div>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
@@ -339,7 +375,7 @@ function Messages({ d, toast }: any) {
         {msgs.length === 0 && <div style={{ fontSize: 12.5, color: T.faint, textAlign: 'center', padding: 20 }}>No messages yet. Send a text or email below.</div>}
         {msgs.slice().reverse().map((m: any) => <div key={m.id} style={{ alignSelf: 'flex-end', maxWidth: '80%' }}>
           <div style={{ padding: '9px 12px', borderRadius: 14, borderTopRightRadius: 4, background: '#007AFF', color: '#fff', fontSize: 13 }}>{m.detail || m.title}</div>
-          <div style={{ fontSize: 10.5, color: T.faint, textAlign: 'right', marginTop: 2 }}>{m.type} · {fmtAgo(m.at)}</div>
+          <div style={{ fontSize: 10.5, color: T.faint, textAlign: 'right', marginTop: 2 }}>{m.type} · <TimeAgo iso={m.at} /></div>
         </div>)}
       </div>
       <div style={{ flex: 'none', borderTop: `1px solid ${T.hair}`, padding: 10, display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -364,7 +400,7 @@ function ActivityTab({ d }: any) {
 function ActivityRow({ a, first }: any) {
   return <div style={{ display: 'flex', gap: 11, padding: '10px 0', borderTop: first ? 'none' : `1px solid ${T.hair}` }}>
     <span style={{ width: 26, height: 26, flex: 'none', borderRadius: 999, background: '#F2F2F7', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={ACT_ICON[a.type] || 'circle'} size={13} /></span>
-    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13 }}>{a.title}</div>{a.detail && <div style={{ fontSize: 12, color: T.muted, marginTop: 1 }}>{a.detail}</div>}<div style={{ fontSize: 11, color: T.faint, marginTop: 2 }}>{a.user} · {fmtAgo(a.at)}</div></div>
+    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13 }}>{a.title}</div>{a.detail && <div style={{ fontSize: 12, color: T.muted, marginTop: 1 }}>{a.detail}</div>}<div style={{ fontSize: 11, color: T.faint, marginTop: 2 }}>{a.user} · <TimeAgo iso={a.at} /></div></div>
   </div>;
 }
 const ACT_ICON: Record<string, string> = { lifecycle: 'repeat', assignment: 'users', system: 'alert', stage: 'arrowRight', step: 'checkCircle', document: 'fileText', request: 'mail', truck: 'truck', carrier: 'building', ai: 'sparkles', application: 'send', offer: 'briefcase', compliance: 'shield', archive: 'ban', call: 'phone', text: 'message', email: 'mail', note: 'fileText', task: 'listChecks' };
