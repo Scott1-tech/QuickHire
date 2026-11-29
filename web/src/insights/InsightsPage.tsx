@@ -7,7 +7,7 @@ import { Toggle, ToastHost, useEToasts, Segmented } from '../esign/ui';
 import { svc as esignSvc } from '../esign/store';
 import { requestLeadOpen } from '../phone/nav';
 import { useInsightsEngine } from './useEngine';
-import { startInsightsMonitor } from './collect';
+import { startInsightsMonitor, ensureExampleSeed } from './collect';
 import { run, type Nav } from './actions';
 import { actions, resolutionStats, state as liveState } from './state';
 import { dataQuality, pacing } from './metrics';
@@ -130,7 +130,7 @@ export default function InsightsPage({ go, openDriver, openLead, openSettings }:
       </div>
 
       <div data-testid={`tab-${tab}`}>
-        {tab === 'issues' && <IssuesView issues={issues} state={state} narrow={narrow} onOpenRecord={openRecord} onRunFix={runFix} initialSeverity={sevFocus} />}
+        {tab === 'issues' && <IssuesView issues={issues} state={state} narrow={narrow} onOpenRecord={openRecord} onRunFix={runFix} initialSeverity={sevFocus} onAddExamples={() => { ensureExampleSeed(true); refresh(); toast('Example problems added — remove them from the Pipelines ⋯ menu', 'info'); }} />}
         {tab === 'analytics' && <AnalyticsView ds={ds} spend={state.spend} narrow={narrow} />}
         {tab === 'team' && <TeamView ds={ds} narrow={narrow} onToast={toast} />}
         {tab === 'goals' && <GoalsView ds={ds} state={state} narrow={narrow} onToast={toast} />}

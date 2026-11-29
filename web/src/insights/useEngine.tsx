@@ -9,7 +9,7 @@ import { useHire } from '../hire/store';
 import { usePhone } from '../phone/store';
 import { useEsign } from '../esign/store';
 import { useComms } from '../comms/store';
-import { evaluate, join, lastEvaluation, ensureExampleSeed, type EvalResult } from './collect';
+import { evaluate, join, lastEvaluation, type EvalResult } from './collect';
 import { useInsightsState, state as insightsState } from './state';
 
 const Watcher = React.memo(function Watcher({ onChange }: { onChange: () => void }) {
@@ -24,7 +24,7 @@ export function useInsightsEngine() {
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const run = React.useCallback(() => { try { setRes(evaluate()); } catch (e) { console.warn('[insights] evaluation failed', e); } }, []);
   const schedule = React.useCallback(() => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(run, 250); }, [run]);
-  React.useEffect(() => { ensureExampleSeed(); run(); const t = setInterval(run, 60_000); return () => { clearInterval(t); if (timer.current) clearTimeout(timer.current); }; }, [run]);
+  React.useEffect(() => { run(); const t = setInterval(run, 60_000); return () => { clearInterval(t); if (timer.current) clearTimeout(timer.current); }; }, [run]);
   // example-history switch changes the dataset itself
   const exRef = React.useRef(st.settings.exampleHistory);
   React.useEffect(() => { if (exRef.current !== st.settings.exampleHistory) { exRef.current = st.settings.exampleHistory; run(); } }, [st.settings.exampleHistory, run]);

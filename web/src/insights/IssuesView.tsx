@@ -36,7 +36,7 @@ export interface IssuesViewProps {
   initialSeverity?: Severity | 'all';
 }
 
-export default function IssuesView({ issues, state, narrow, onOpenRecord, onRunFix, initialSeverity = 'all' }: IssuesViewProps) {
+export default function IssuesView({ issues, state, narrow, onOpenRecord, onRunFix, onAddExamples, initialSeverity = 'all' }: IssuesViewProps & { onAddExamples?: () => void }) {
   const [view, setView] = React.useState<View>('active');
   const [sev, setSev] = React.useState<Severity | 'all'>(initialSeverity);
   const [cat, setCat] = React.useState<Category | 'all'>('all');
@@ -65,6 +65,7 @@ export default function IssuesView({ issues, state, narrow, onOpenRecord, onRunF
 
   return <div>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 14 }}>
+      {onAddExamples && <button type="button" onClick={onAddExamples} title="Adds clearly labelled example records to Pipelines so every rule can be tried. Remove them from the Pipelines ⋯ menu." style={{ height: 30, padding: '0 11px', borderRadius: 999, border: `1px dashed ${T.border}`, background: '#fff', color: T.muted, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Load example problems</button>}
       <div role="tablist" aria-label="Issue status" style={{ display: 'inline-flex', gap: 2, padding: 3, background: '#EBEBF0', borderRadius: 10, maxWidth: '100%', overflowX: 'auto' }}>
         {seg('active', 'Active', active.length)}{seg('resolved', 'Resolved', resolved.length)}{seg('ignored', 'Ignored', ignored.length)}{seg('history', 'History')}
       </div>

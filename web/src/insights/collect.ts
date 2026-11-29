@@ -30,8 +30,9 @@ export function rawFromStores(): RawData {
 
 /* ───────── example records (once, flagged `example: true`) ───────── */
 const SEED_KEY = 'qh_insights_seed_v1';
-export function ensureExampleSeed() {
-  try { if (typeof localStorage === 'undefined' || localStorage.getItem(SEED_KEY)) return; localStorage.setItem(SEED_KEY, new Date().toISOString()); } catch { return; }
+/* Only runs when the user asks for it ("Load example problems"); never on app load. */
+export function ensureExampleSeed(force = false) {
+  try { if (typeof localStorage === 'undefined' || (!force && localStorage.getItem(SEED_KEY))) return; localStorage.setItem(SEED_KEY, new Date().toISOString()); } catch { return; }
   const now = Date.now(); const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
   const act = (type: string, title: string, msAgo: number, extra: any = {}) => ({ id: 'a_ins_' + Math.random().toString(36).slice(2, 8), type, title, at: iso(msAgo), user: 'Nina Patel', ...extra });
   try {
@@ -89,7 +90,8 @@ export function join(all: Issue[], st: typeof currentState) {
 }
 
 function notifyCritical(opened: Issue[], s: typeof currentState) {
-  const fresh = opened.filter((i) => i.severity === 'critical' && s.notified[i.id] !== s.issues[i.id]?.openedAt);
+  // Alerts are for real problems only; example issues never raise notifications.
+  const fresh = opened.filter((i) => i.severity === 'critical' && !i.example && s.notified[i.id] !== s.issues[i.id]?.openedAt);
   if (!fresh.length) return;
   try {
     fresh.slice(0, 3).forEach((i) => shellSvc.notify('action', `Insights: ${i.title}`, i.evidence[0] || i.impact));
@@ -104,6 +106,6 @@ let monitor: ReturnType<typeof setInterval> | null = null;
 export function startInsightsMonitor(intervalMs = 60_000) {
   if (typeof window === 'undefined' || monitor) return;
   const tick = () => { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return; try { evaluate(); } catch (e) { console.warn('[insights] evaluation failed', e); } };
-  setTimeout(() => { ensureExampleSeed(); tick(); }, 1500);
+  setTimeout(tick, 1500);
   monitor = setInterval(tick, intervalMs);
 }
