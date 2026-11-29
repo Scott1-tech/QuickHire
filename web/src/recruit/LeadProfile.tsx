@@ -5,6 +5,9 @@ import { Card, Select, primaryBtn, ghostBtn } from '../esign/ui';
 import { svc as hireSvc } from '../hire/store';
 import { pickAndSave, openFile } from '../shell/files';
 import { PhoneLink } from '../phone/PhoneLink';
+import { CopyText } from '../shell/CopyText';
+import { useViewportWidth } from '../pipes/ui';
+import { TimeAgo } from '../shell/TimeAgo';
 import { callNumber } from '../phone/store';
 import {
   useRecruit, svc, USERS, SOURCES, SCORE_META, INTEREST,
@@ -24,6 +27,8 @@ const initials = (n: string) => (n || '?').split(' ').map((s) => s[0]).slice(0, 
 /* Full-page recruiting lead profile — activity in the middle, like the hiring profile. */
 export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, backLabel = 'Pipelines' }: any) {
   const store = useRecruit(); void store;
+  const vw = useViewportWidth();
+  const narrow = vw < 760;
   const l = svc.lead(id); if (!l) return <div style={{ padding: 40 }}>Lead not found.</div>;
   const sm = SCORE_META[l.scoreLabel]; const st = stageByName(l.stageName);
   const linked = l.convertedTo ? hireSvc.driver(l.convertedTo) : null;
@@ -35,25 +40,25 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
 
   return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: BG }}>
     {/* header */}
-    <div style={{ flex: 'none', background: '#fff', borderBottom: `1px solid ${T.hair}`, padding: '14px 24px' }}>
+    <div style={{ flex: 'none', background: '#fff', borderBottom: `1px solid ${T.hair}`, padding: narrow ? '12px 16px' : '14px 24px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <button onClick={onClose} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: T.muted, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}><Icon name="chevronLeft" size={15} />{backLabel}</button>
         <LifecycleBreadcrumb current={path.current} reached={path.reached} stage={linked ? stageOf(pipeOfDriver(linked), linked) : l.stageName} />
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <span style={{ width: 54, height: 54, flex: 'none', borderRadius: 999, background: '#007AFF', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19, fontWeight: 650 }}>{initials(l.name)}</span>
+      <div style={{ display: 'flex', alignItems: narrow ? 'flex-start' : 'center', gap: 14, flexWrap: narrow ? 'wrap' : 'nowrap' }}>
+        <span style={{ width: narrow ? 44 : 54, height: narrow ? 44 : 54, flex: 'none', borderRadius: 999, background: '#007AFF', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 19, fontWeight: 650 }}>{initials(l.name)}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>{l.name}</h1>
             <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel} · {l.score}</span>
             {l.consent?.doNotContact && <span style={{ fontSize: 11, fontWeight: 600, color: '#C62820', background: 'rgba(255,69,58,0.1)', borderRadius: 999, padding: '3px 9px' }}>Do-Not-Contact</span>}
             <button onClick={() => setModal({ kind: 'editLead', id })} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="pencil" size={13} /></button>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 6, fontSize: 12.5, color: T.muted }}>
-            <Meta icon="phone" v={<PhoneLink phone={l.phone} name={l.name} recordId={l.id} kind="lead" />} /><Meta icon="mapPin" v={l.location} /><Meta icon="sign" v={l.licenseType} /><Meta icon="briefcase" v={`${l.experienceYears} yrs`} /><Meta icon={sourceMeta(l.source).icon} v={sourceMeta(l.source).label} /><Meta icon="arrowRight" v={`${l.stageName} · ${daysInStage(l)}d`} />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: narrow ? '6px 12px' : 14, marginTop: 6, fontSize: 12.5, color: T.muted }}>
+            <Meta icon="phone" v={<PhoneLink phone={l.phone} name={l.name} recordId={l.id} kind="lead" />} />{l.email && <Meta icon="mail" v={<CopyText text={l.email} href={`mailto:${l.email}`} label="email" />} />}<Meta icon="mapPin" v={l.location} /><Meta icon="sign" v={l.licenseType} /><Meta icon="briefcase" v={`${l.experienceYears} yrs`} /><Meta icon={sourceMeta(l.source).icon} v={sourceMeta(l.source).label} /><Meta icon="arrowRight" v={`${l.stageName} · ${daysInStage(l)}d`} />
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flex: narrow ? '1 1 100%' : 'none' }}>
           {[['phone', 'Call', () => callNumber(l.phone, { name: l.name, recordId: id, kind: 'lead' })], ['message', 'SMS', () => comm('sms', 'outbound')], ['mail', 'Email', () => comm('email', 'outbound')], ['arrowRight', 'Stage', () => setModal({ kind: 'moveStage', id })], ['listChecks', 'Task', () => setModal({ kind: 'nextAction', id })]].map(([icon, label, fn]: any) =>
             <Hover key={label} as="button" onClick={fn} title={label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, width: 54, padding: '8px 0', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}><Icon name={icon} size={16} /><span style={{ fontSize: 10, fontWeight: 600, color: T.muted }}>{label}</span></Hover>)}
         </div>
@@ -61,9 +66,9 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
       {l.previousApplication && <div style={{ marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'rgba(255,159,10,0.12)', fontSize: 12, color: '#A05A00' }}><Icon name="refresh" size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Previous application — closed “{l.previousApplication.closeReason || '—'}” ({fmtDate(l.previousApplication.archivedAt)})</div>}
     </div>
 
-    <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row', overflowY: narrow ? 'auto' : 'visible' }}>
       {/* LEFT: score / AI / consent / next action */}
-      <div style={{ width: 300, flex: 'none', borderRight: `1px solid ${T.hair}`, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ width: narrow ? 'auto' : 300, flex: 'none', order: narrow ? 2 : 0, borderRight: narrow ? 'none' : `1px solid ${T.hair}`, overflowY: narrow ? 'visible' : 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Card style={{ padding: 16, borderColor: 'rgba(0,122,255,0.18)', background: 'linear-gradient(180deg,#F7FAFF,#FFFFFF)' }}>
           <Label>Driver score</Label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -98,12 +103,12 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
       </div>
 
       {/* MIDDLE: activity */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <div style={{ flex: narrow ? 'none' : 1, order: narrow ? 1 : 0, minWidth: 0, minHeight: narrow ? 420 : 0, display: 'flex', flexDirection: 'column' }}>
         <ActivityCenter l={l} id={id} toast={toast} />
       </div>
 
       {/* RIGHT: source / screening / documents / decision */}
-      <div style={{ width: 328, flex: 'none', borderLeft: `1px solid ${T.hair}`, background: '#fff', overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ width: narrow ? 'auto' : 328, flex: 'none', order: 3, borderLeft: narrow ? 'none' : `1px solid ${T.hair}`, borderTop: narrow ? `1px solid ${T.hair}` : 'none', background: '#fff', overflowY: narrow ? 'visible' : 'auto', padding: narrow ? '16px 16px 96px' : 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div>
           <Label>Source & assignment</Label>
           <KV k="Source" v={sourceMeta(l.source).label} />
@@ -170,7 +175,7 @@ function ActivityCenter({ l, id, toast }: any) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 13.5 }}>{a.title}{a.outcome ? ` · ${a.outcome}` : ''}{a.duration ? ` · ${a.duration}s` : ''}</div>
           {a.detail && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 2 }}>{a.detail}</div>}
-          <div style={{ fontSize: 11, color: T.faint, marginTop: 3 }}>{a.user}{a.channel ? ` · ${a.direction} ${a.channel}` : ''} · {fmtAgo(a.at)}</div>
+          <div style={{ fontSize: 11, color: T.faint, marginTop: 3 }}>{a.user}{a.channel ? ` · ${a.direction} ${a.channel}` : ''} · <TimeAgo iso={a.at} /></div>
         </div>
       </div>)}
     </div>

@@ -14,6 +14,11 @@ function load(): any[] { try { const r = localStorage.getItem(LS); const v = r ?
 function save() { try { localStorage.setItem(LS, JSON.stringify(pushed.slice(0, MAX))); } catch { /* quota */ } }
 let pushed: any[] = load(); // newest first
 
+// ids withdrawn by an Undo — the persisted Tasks list drops them too
+const LS_GONE = 'qh_ext_tasks_gone_v1';
+let withdrawn: string[] = (() => { try { const v = JSON.parse(localStorage.getItem(LS_GONE) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } })();
+export const withdrawnIds = () => withdrawn.slice();
+
 export function makeTask(p: any) {
   const now = iso(new Date());
   return {
@@ -39,7 +44,14 @@ export function removeExternalTasks(ids: string[]) {
   const drop = new Set(ids);
   pushed = pushed.filter((x) => !drop.has(x.id));
   save();
+  withdrawn = [...ids, ...withdrawn.filter((x) => !drop.has(x))].slice(0, MAX);
+  try { localStorage.setItem(LS_GONE, JSON.stringify(withdrawn)); } catch { /* quota */ }
+  goneListeners.forEach((l) => l(ids));
 }
+
+const goneListeners = new Set<(ids: string[]) => void>();
+/** Notified when pushed tasks are withdrawn (so an open Tasks page drops them). */
+export function subscribeWithdrawn(l: (ids: string[]) => void) { goneListeners.add(l); return () => { goneListeners.delete(l); }; }
 
 /** All tasks pushed through the bus, newest first. */
 export function externalTasks() { return pushed.slice(); }

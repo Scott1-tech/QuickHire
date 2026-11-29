@@ -100,7 +100,7 @@ export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; init
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
         <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180 }}>
           <span style={{ position: 'absolute', left: 11, top: 11, color: T.faint }}><Icon name="search" size={16} /></span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search driver, subject, recipient, ID…" aria-label="Search envelopes" data-testid="manage-search" style={{ ...inputStyle, paddingLeft: 34 }} />
+          <input data-qh-search value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search driver, subject, recipient, ID…" aria-label="Search envelopes" data-testid="manage-search" style={{ ...inputStyle, paddingLeft: 34 }} />
         </div>
         <Select value={status} onChange={setStatus} aria-label="Status" options={[{ value: 'all', label: 'Any status' }, ...['draft', 'sent', 'viewed', 'partially_signed', 'correcting', 'completed', 'declined', 'voided', 'expired'].map((s) => ({ value: s, label: STATUS_META[s].label }))]} style={{ width: 130 }} data-testid="filter-status" />
         <Select value={range} onChange={setRange} aria-label="Date range" options={[{ value: 'any', label: 'Any date' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }, { value: 'custom', label: 'Custom range' }]} style={{ width: 132 }} data-testid="filter-date" />

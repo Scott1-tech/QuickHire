@@ -9,6 +9,7 @@ import {
   driverLastContact, nextCheckIn, daysBetween, suggestedNextStep, stageDef,
 } from './lifecycle';
 import { nextTaskOf } from './service';
+import { useEscape } from '../shell/useEscape';
 import { SlaChip, ReadyBadge, PersonAvatar, ExampleTag, IconButton, SmallBtn, SectionLabel, BLUE } from './ui';
 
 export interface PeekHandlers {
@@ -92,7 +93,8 @@ export function Peek({ def, r, h, compact }: { def: PipeDef; r: any; h: PeekHand
   const owner = recruiterName(ownerOf(pipe, r));
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { ref.current?.focus(); }, [r.id]);
-  React.useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[data-modal-open]')) h.onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [h]);
+  // registered once (shared stack) — `h` is a fresh object every render
+  useEscape(() => { if (!document.querySelector('[data-modal-open]')) h.onClose(); }, true, { blocking: false });
   const nextLabel = nextDef?.final === 'handoff' ? (nextDef.label || nextDef.name) : nextStage ? `Move to ${nextStage}` : '';
   const lostStage = def.stages.find((s) => s.final === 'lost');
   const exitLabel = pipe === 'active' ? 'Quit / terminated…' : pipe === 'inactive' ? 'Do not rehire…' : `Mark ${lostStage?.name.toLowerCase()}…`;

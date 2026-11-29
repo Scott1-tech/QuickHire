@@ -89,7 +89,7 @@ export function ListView({ def, rows, sort, onSort, selected, onSelect, onOpen, 
           const days = daysInStage(def.key, r, now); const sla = recordSla(def, r, now);
           const next = nextStepOf(def.key, r); const docs = docsOf(def.key, r); const owner = recruiterName(ownerOf(def.key, r));
           const on = selected.has(r.id);
-          return <div key={r.id} role="row" data-row={r.id} onClick={() => onOpen(r.id)} style={{ display: 'grid', gridTemplateColumns: grid, alignItems: 'center', minHeight: 48, borderBottom: `1px solid ${T.hair}`, cursor: 'pointer', background: peekId === r.id ? 'rgba(0,122,255,0.05)' : on ? 'rgba(0,122,255,0.03)' : '#fff' }}>
+          return <div key={r.id} role="row" data-row={r.id} onClick={() => onOpen(r.id)} style={{ display: 'grid', gridTemplateColumns: grid, alignItems: 'center', minHeight: 'var(--qh-row-h-sm, 48px)', borderBottom: `1px solid ${T.hair}`, cursor: 'pointer', background: peekId === r.id ? 'rgba(0,122,255,0.05)' : on ? 'rgba(0,122,255,0.03)' : '#fff' }}>
             <span role="cell" style={{ display: 'flex', justifyContent: 'center' }} onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} checked={on} onChange={(e) => onSelect([r.id], e.target.checked)} /></span>
             <span role="cell" style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '0 10px', minWidth: 0 }}>
               <PersonAvatar name={r.name} size={26} />

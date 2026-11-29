@@ -37,9 +37,9 @@ export function PhoneCallingSettings() {
   const syncText = s.sync.state === 'synced' ? 'Saved for your whole workspace' : s.sync.state === 'syncing' ? 'Saving…' : s.sync.state === 'error' ? 'Saved on this browser — the server didn’t accept it (admin access needed)' : 'Saved on this browser';
 
   return <div data-qh-phone-settings="" style={{ background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14, padding: 18, marginBottom: 16 }}>
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
       <span style={{ width: 40, height: 40, flex: 'none', borderRadius: 10, background: 'rgba(52,199,89,0.12)', color: '#248A3D', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="phone" size={19} /></span>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 650 }}>In-app calling</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 3, fontSize: 12.5, color: T.muted }}>
           <span style={{ width: 8, height: 8, borderRadius: 999, background: dot, flex: 'none' }} /><span data-qh-rc-status="">{status}</span>
@@ -52,7 +52,7 @@ export function PhoneCallingSettings() {
       </div>
     </div>
 
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.3fr) minmax(0,1fr)', gap: 18, marginTop: 18, paddingTop: 16, borderTop: `1px solid ${T.hair}` }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 18, marginTop: 18, paddingTop: 16, borderTop: `1px solid ${T.hair}` }}>
       <div>
         <Label>RingCentral Client ID</Label>
         <div style={{ display: 'flex', gap: 8 }}>
