@@ -14,16 +14,20 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import config
 from .db import init_db
+from .esign.service import housekeeping_loop
 from .routers import anna as anna_router
 from .routers import apply as apply_router
+from .routers import auth as auth_router
 from .routers import candidates as candidates_router
 from .routers import carriers as carriers_router
 from .routers import config as config_router
 from .routers import docusign as docusign_router
+from .routers import esign as esign_router
 from .routers import integrations as integrations_router
 from .routers import insights as insights_router
 from .routers import leads as leads_router
 from .routers import misc as misc_router
+from .routers import workspace as workspace_router
 
 
 async def _init_db_with_retry() -> None:
@@ -53,14 +57,16 @@ async def _init_db_with_retry() -> None:
 async def lifespan(app: FastAPI):
     # Kick off DB init without awaiting it, so the HTTP server binds immediately.
     db_task = asyncio.create_task(_init_db_with_retry())
+    esign_task = asyncio.create_task(housekeeping_loop())
     if not config.ADMIN_PASSWORD:
-        print("WARNING: ADMIN_PASSWORD not set — dashboard is open.")
+        print("WARNING: ADMIN_PASSWORD not set — whoever opens the app first can create the owner account.")
     print(f"Email: {'Resend' if config.RESEND_API_KEY else ('SMTP fallback' if config.SMTP_HOST else 'NOT configured (links shown in dashboard)')}")
     print(f"SMS:   {'Twilio' if config.sms_enabled() else 'NOT configured'}")
     if not config.ANTHROPIC_API_KEY:
         print("NOTE: ANTHROPIC_API_KEY not set — Molly AI disabled; Anna runs in deterministic mode.")
     print(f"Link TTL: {config.LINK_TTL_DAYS} days")
     yield
+    esign_task.cancel()
     db_task.cancel()
 
 
@@ -86,6 +92,9 @@ async def http_exception_handler(request, exc: StarletteHTTPException):
 
 
 # ── API routers (registered before static so they take precedence) ───────────
+app.include_router(auth_router.router)
+app.include_router(workspace_router.router)
+app.include_router(esign_router.router)
 app.include_router(config_router.router)
 app.include_router(candidates_router.router)
 app.include_router(apply_router.router)
