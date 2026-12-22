@@ -1,6 +1,7 @@
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, Avatar, Toggle, useToasts, ToastHost, avatarColor, initials } from '../tasks/lib';
+import { openPhone } from '../calls/store';
 import { useComms, svc, fmtWhen, fmtClock, CALL_OUTCOMES, MSG_STATUS } from './store';
 
 const WARN = '#FF9500', OK = '#34C759', ERR = '#FF3B30', PRI = '#007AFF';
@@ -66,6 +67,7 @@ export default function MessagesWorkspace() {
   const doSms = (sim = false) => { if (!smsBody.trim()) return toast('Type a message first', 'warning'); svc.sendSms(c.id, rc!.id, smsBody.trim(), { followUp, simulateFail: sim, recruiter: ME }); setSmsBody(''); setFollowUp(false); toast(sim ? 'SMS failed — alert + task created' : 'SMS sent', sim ? 'danger' : 'success'); };
   const doEmail = () => { if (!emailSubject.trim() && !emailBody.trim()) return toast('Add a subject or body', 'warning'); svc.sendEmail(c.id, ib!.id, emailSubject.trim() || '(no subject)', emailBody.trim(), { followUp, recruiter: ME }); setEmailSubject(''); setEmailBody(''); setFollowUp(false); toast('Email sent', 'success'); };
   const doNote = () => { if (!note.trim()) return; svc.saveNote(c.id, note.trim(), { recruiter: ME }); setNote(''); toast('Note saved', 'success'); };
+  const callContact = () => openPhone({ number: c.phone, name: c.name });
   const doCall = (outcome: string) => { svc.logCall(c.id, rc!.id, outcome, callNote.trim(), { recruiter: ME }); setCallNote(''); const o = CALL_OUTCOMES.find((x) => x.key === outcome); toast(`Call logged · ${o?.label}`, 'success'); };
 
   const chip = (active: boolean) => ({ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 11px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer', flex: 'none', border: active ? '1px solid #007AFF' : '1px solid rgba(0,0,0,0.10)', background: active ? 'rgba(0,122,255,0.08)' : '#fff', color: active ? '#007AFF' : '#6E6E73' });
@@ -111,7 +113,7 @@ export default function MessagesWorkspace() {
         <div style={{ height: 60, flex: 'none', display: 'flex', alignItems: 'center', gap: 12, padding: '0 20px', background: 'rgba(255,255,255,0.86)', backdropFilter: 'blur(20px)', borderBottom: `1px solid ${T.border}` }}>
           <Avatar name={c.name} size={36} />
           <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 650 }}>{c.name}</div><div style={{ fontSize: 12, color: T.faint }}>{c.phone} · {c.email}</div></div>
-          <Hover as="button" onClick={() => { setTab('call'); doCall('connected'); }} title="Call" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="phone" size={17} /></Hover>
+          <Hover as="button" onClick={callContact} title="Call" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="phone" size={17} /></Hover>
           <Hover as="button" onClick={() => setTab('sms')} title="SMS" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="message" size={17} /></Hover>
           <Hover as="button" onClick={() => setTab('email')} title="Email" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="mail" size={17} /></Hover>
         </div>
@@ -170,7 +172,7 @@ export default function MessagesWorkspace() {
             </div>
             <input value={callNote} onChange={(e) => setCallNote(e.target.value)} placeholder="Call notes (optional)" style={{ width: '100%', height: 36, border: `1px solid ${T.border}`, borderRadius: 10, padding: '0 12px', fontSize: 13, fontFamily: 'inherit', outline: 'none', marginBottom: 10 }} />
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <Btn variant="primary" icon="phone" onClick={() => doCall('connected')}>Call driver</Btn>
+              <Btn variant="primary" icon="phone" onClick={callContact}>Call driver</Btn>
               {CALL_OUTCOMES.map((o) => <Hover key={o.key} as="button" onClick={() => doCall(o.key)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 34, padding: '0 12px', borderRadius: 9, border: `1px solid ${T.border}`, background: '#fff', color: o.color, fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.03)' }}><Icon name={o.icon} size={14} />{o.label}</Hover>)}
             </div>
           </div>}

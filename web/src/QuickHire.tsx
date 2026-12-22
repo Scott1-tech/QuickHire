@@ -3,6 +3,8 @@ import { css, Hover as H } from './lib/dc';
 import { QuickHireLogic } from './logic';
 import TasksWorkspace from './tasks/TasksWorkspace';
 import MessagesWorkspace from './comms/MessagesWorkspace';
+import CallsWorkspace from './calls/CallsWorkspace';
+import PhonePanel from './calls/PhonePanel';
 import { IntegrationSettings } from './comms/settings';
 import { CarrierFmcsaPanel } from './comms/fmcsa';
 import { EmploymentVerification } from './comms/pev';
@@ -97,6 +99,7 @@ export default class QuickHire extends QuickHireLogic {
             {v.isProfile && this.renderProfile(v)}
             {v.isDocusign && this.renderDocusign(v)}
             {v.isCompliance && this.renderCompliance(v)}
+            {v.isCalls && <CallsWorkspace />}
             {v.isMessages && this.renderMessages(v)}
             {v.isSettings && this.renderSettings(v)}
             {v.isDrivers && this.renderDrivers(v)}
@@ -109,6 +112,7 @@ export default class QuickHire extends QuickHireLogic {
           </main>
         </div>
 
+        {!v.isCalls && <PhonePanel />}
         {v.builderOpen && this.renderBuilder(v)}
         {v.missingSheetOpen && this.renderMissingSheet(v)}
         {v.taskDrawerOpen && this.renderTaskDrawer(v)}

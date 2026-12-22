@@ -35,6 +35,18 @@ export const api = {
   watchlist: () => req('GET', '/fmcsa/watchlist'),
   addWatch: (s: any) => req('POST', '/fmcsa/watchlist', s),
   removeWatch: (id: string) => req('DELETE', `/fmcsa/watchlist/${id}`),
+  // Phone calls through RingCentral
+  calls: () => req('GET', '/calls'),
+  placeCall: (b: any) => req('POST', '/calls', b),
+  logCall: (b: any) => req('POST', '/calls/log', b),
+  callStatus: (id: string) => req('GET', `/calls/${id}/status`),
+  cancelCall: (id: string) => req('POST', `/calls/${id}/cancel`),
+  saveCall: (id: string, b: any) => req('PATCH', `/calls/${id}`, b),
+  callAudio: async (kind: 'recording' | 'voicemail', id: string) => {
+    const r = await fetch(`${BASE}/calls/audio/${kind}/${id}`, { headers: headers() });
+    if (!r.ok) throw new Error(`audio → ${r.status}`);
+    return URL.createObjectURL(await r.blob());
+  },
   // Lead intake (Meta / Indeed / Zapier-generic / CSV)
   leadsStatus: () => req('GET', '/leads/status'),
   leadInbox: () => req('GET', '/leads/inbox'),

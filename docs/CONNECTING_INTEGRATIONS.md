@@ -22,7 +22,8 @@ login, ideal for a backend.
    account.
 2. **Console → Apps → Create App → REST API App.**
    - Auth type: **JWT auth flow**
-   - Scopes: **SMS**, **Read Messages**, **Read Call Log**, **Read Accounts**
+   - Scopes: **SMS**, **Read Messages**, **Edit Messages**, **Read Call Log**,
+     **Read Call Recording**, **RingOut**, **Read Accounts**
      (add **Webhook Subscriptions** if you want inbound messages).
 3. After creating it, copy the **Client ID** and **Client Secret**.
 4. **Credentials → JWT** (or *Console → Credentials*) → **Create JWT** for your
@@ -54,6 +55,18 @@ card to show **Connected**.
 3. For each number, set **Receive SMS / Receive calls**, assign a user/team, and
    pick one **Default outbound** number. That's the number used when you text or
    call a driver from the Messages page.
+
+### The Calls page
+- Set `ADMIN_PASSWORD` as well. Calls cost money, so QuickHire won't place them
+  while the dashboard is open to anyone.
+- Each recruiter enters **Your phone** once on the dial pad. RingCentral rings
+  that phone first, then connects it to the driver (RingOut). The driver sees
+  `RINGCENTRAL_FROM`, which must be a number that allows caller ID.
+- Audio is on the recruiter's phone, not in the browser. Once a call is
+  answered, it ends when the recruiter hangs up.
+- History, voicemail and recordings cover the last 30 days for the user who
+  created the JWT. Recordings appear only if RingCentral recorded the call.
+- Only US and Canadian numbers can be dialed. Do-Not-Contact leads are refused.
 
 ### (Optional) Inbound SMS & STOP handling
 Add a webhook in RingCentral pointing to:

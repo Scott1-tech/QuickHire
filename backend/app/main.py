@@ -16,6 +16,7 @@ from . import config
 from .db import init_db
 from .routers import anna as anna_router
 from .routers import apply as apply_router
+from .routers import calls as calls_router
 from .routers import candidates as candidates_router
 from .routers import carriers as carriers_router
 from .routers import config as config_router
@@ -87,6 +88,7 @@ async def http_exception_handler(request, exc: StarletteHTTPException):
 # ── API routers (registered before static so they take precedence) ───────────
 app.include_router(config_router.router)
 app.include_router(candidates_router.router)
+app.include_router(calls_router.router)
 app.include_router(apply_router.router)
 app.include_router(carriers_router.router)
 app.include_router(misc_router.router)

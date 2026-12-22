@@ -187,7 +187,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     const navDefs = [
       ['dashboard', 'Dashboard', 'dashboard'], ['recruiting', 'Recruiting', 'funnel'], ['pipeline', 'Hiring', 'hiring'], ['drivers', 'Drivers', 'drivers'],
       ['compliance', 'Compliance', 'compliance'], ['docusign', 'e-Signature', 'docusign'],
-      ['messages', 'Messages', 'messages'], ['anna', 'Anna', 'spark'], ['tasks', 'Tasks', 'tasks'], ['reports', 'Reports', 'reports'],
+      ['calls', 'Calls', 'phone'], ['messages', 'Messages', 'messages'], ['anna', 'Anna', 'spark'], ['tasks', 'Tasks', 'tasks'], ['reports', 'Reports', 'reports'],
       ['integrations', 'Integrations', 'wand'], ['settings', 'Settings', 'settings'],
     ];
     const pageGroup = (S.page === 'profile') ? 'pipeline' : S.page;
@@ -220,6 +220,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     const isProfile = S.page === 'profile';
     const isDocusign = S.page === 'docusign';
     const isCompliance = S.page === 'compliance';
+    const isCalls = S.page === 'calls';
     const isMessages = S.page === 'messages';
     const isSettings = S.page === 'settings';
     const isDrivers = S.page === 'drivers';
@@ -229,7 +230,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     const isTasks = S.page === 'tasks';
     const isAnna = S.page === 'anna';
     const isRecruiting = S.page === 'recruiting';
-    const titles: Record<string, string> = { dashboard: 'Dashboard', recruiting: 'Recruiting', pipeline: 'Hiring Pipeline', profile: 'Candidate Profile', drivers: 'Drivers', carriers: 'Carriers', compliance: 'Compliance', docusign: 'e-Signature', messages: 'Messages', anna: 'Anna', tasks: 'Tasks', reports: 'Reports', settings: 'Settings' };
+    const titles: Record<string, string> = { dashboard: 'Dashboard', recruiting: 'Recruiting', pipeline: 'Hiring Pipeline', profile: 'Candidate Profile', drivers: 'Drivers', carriers: 'Carriers', compliance: 'Compliance', docusign: 'e-Signature', calls: 'Calls', messages: 'Messages', anna: 'Anna', tasks: 'Tasks', reports: 'Reports', settings: 'Settings' };
 
     const out: any = {
       expanded, sidebarStyle, sidebarStrong, sidebarFaint, sidebarBorder, nav, carrierSwitchStyle, themeBtnStyle,
@@ -238,7 +239,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       toggleTheme: () => this.setState({ theme: dark ? 'light' : 'dark' }),
       toggleCollapse: () => this.setState((s: any) => ({ collapsed: !s.collapsed })),
       pageTitle: titles[S.page] || 'QuickHire',
-      isDashboard, isPipeline, isProfile, isDocusign, isCompliance, isMessages, isSettings,
+      isDashboard, isPipeline, isProfile, isDocusign, isCompliance, isCalls, isMessages, isSettings,
       isDrivers, isCarriers, isReports, isIntegrations, isTasks, isAnna, isRecruiting,
       icChevDown: this.ic('chevD', 15), icChevRight: this.ic('chevR', 15), icCollapse: this.ic('collapse', 18),
       icTaskTop: this.ic('list', 18), icRefresh: this.ic('refresh', 15), icCarrier: this.ic('carriers', 18), icCarrierLg: this.ic('carriers', 26), icBolt: this.ic('bolt', 11),
@@ -637,7 +638,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     out.paletteOpen = S.paletteOpen; out.paletteQuery = S.paletteQuery;
     out.onPaletteQuery = (e: any) => this.setState({ paletteQuery: e.target.value });
     const q = S.paletteQuery.toLowerCase();
-    const navResults: any[] = [['dashboard', 'Dashboard', 'Overview of what needs attention', 'dashboard'], ['pipeline', 'Hiring Pipeline', 'Kanban of candidates', 'hiring'], ['compliance', 'Compliance', 'Document readiness', 'compliance'], ['docusign', 'DocuSign', 'E-signature center', 'docusign'], ['messages', 'Messages', 'Inbox', 'messages'], ['settings', 'Settings', 'Configuration', 'settings']];
+    const navResults: any[] = [['dashboard', 'Dashboard', 'Overview of what needs attention', 'dashboard'], ['pipeline', 'Hiring Pipeline', 'Kanban of candidates', 'hiring'], ['compliance', 'Compliance', 'Document readiness', 'compliance'], ['docusign', 'DocuSign', 'E-signature center', 'docusign'], ['calls', 'Calls', 'Phone, voicemail and recordings', 'phone'], ['messages', 'Messages', 'Inbox', 'messages'], ['settings', 'Settings', 'Configuration', 'settings']];
     const candResults: any[] = this.CANDS.map((c: any) => ['cand', c.name, c.stage + ' · ' + c.carrier, 'hiring', c.id]);
     const results: any[] = [];
     navResults.forEach(([page, title, sub, icon]: any) => { if (!q || title.toLowerCase().includes(q)) results.push({ title, sub, icon: this.ic(icon, 15), bg: 'rgba(0,122,255,0.08)', fg: '#007AFF', onClick: () => this.go(page) }); });

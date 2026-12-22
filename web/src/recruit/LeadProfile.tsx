@@ -10,6 +10,7 @@ import {
 } from './store';
 import { bucketOf, hasActivity } from './boardModel';
 import { StageBar } from './parts';
+import { openPhone } from '../calls/store';
 
 const BG = '#F5F5F7';
 const ACT_ICON: Record<string, string> = { lead: 'plus', anna: 'sparkles', comm: 'phone', note: 'fileText', stage: 'arrowRight', assignment: 'users', document: 'fileText', task: 'listChecks', decision: 'checkCircle', archive: 'ban', consent: 'shield', system: 'alert' };
@@ -61,7 +62,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, move, modalOpen 
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
-          {[['phone', 'Log call', () => comm('call', 'outbound', 'connected')], ['message', 'Log SMS', () => comm('sms', 'outbound')], ['mail', 'Log email', () => comm('email', 'outbound')], ['listChecks', 'Activity', () => setModal({ kind: 'nextAction', id })]].map(([icon, label, fn]: any) =>
+          {[['phone', 'Call', () => (l.consent?.doNotContact ? toast('Blocked — Do-Not-Contact', 'error') : openPhone({ number: l.phone, name: l.name, leadId: id }))], ['message', 'Log SMS', () => comm('sms', 'outbound')], ['mail', 'Log email', () => comm('email', 'outbound')], ['listChecks', 'Activity', () => setModal({ kind: 'nextAction', id })]].map(([icon, label, fn]: any) =>
             <Hover key={label} as="button" onClick={fn} title={label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, width: 64, padding: '8px 0', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}><Icon name={icon} size={16} /><span style={{ fontSize: 10, fontWeight: 600, color: T.muted }}>{label}</span></Hover>)}
         </div>
       </div>

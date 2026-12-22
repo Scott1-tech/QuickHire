@@ -6,6 +6,7 @@ import { Icon, Menu, MenuItem, T } from '../tasks/lib';
 import { ghostBtn, inputStyle, primaryBtn } from '../esign/ui';
 import { svc, agingLevel, daysInStage, fmtDate, sourceMeta } from './store';
 import { OUTCOMES, STAGE_COLORS, outcomeOf, stageColor, textOn } from './boardModel';
+import { openPhone } from '../calls/store';
 import { ActivityLine, Check, OwnerDot, ViewProps, dragSet } from './parts';
 
 type Drag = { kind: 'leads'; ids: string[] } | { kind: 'stage'; id: string } | null;
@@ -136,7 +137,7 @@ function LeadCard({ l, on, selecting, toggle, onOpen, plan, dragging, onDragStar
       {dnc && <Tag color="#fff" bg="#B3261E">Do-Not-Contact</Tag>}
     </div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginTop: 10 }}>
-      {contact('phone', `tel:${l.phone}`, 'Call', l.phone)}{contact('mail', `mailto:${l.email}`, 'Email', l.email)}
+      {l.phone && !dnc ? <button aria-label={`Call ${l.name}`} title={`Call ${l.phone}`} onClick={(e) => { e.stopPropagation(); openPhone({ number: l.phone, name: l.name, leadId: l.id }); }} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: '#2B7DB8', display: 'inline-flex' }}><Icon name="phone" size={15} /></button> : contact('phone', '', 'Call', '')}{contact('mail', `mailto:${l.email}`, 'Email', l.email)}
       <span style={{ flex: 1 }} /><OwnerDot id={l.ownerId} />
     </div>
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 9, paddingTop: 8, borderTop: '1px solid #EDF1F3' }}>
