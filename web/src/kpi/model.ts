@@ -1,6 +1,7 @@
 /* KPI rules: pure functions over leads and calls. No React, no network. */
 import { Call, sameNumber } from '../calls/model';
 import { isClosed } from '../recruit/boardModel';
+import { QUALITY, rateLead } from '../recruit/quality';
 
 const DAY = 864e5;
 /** Call history from the server reaches back this far. */
@@ -9,7 +10,8 @@ export const PERIODS = [7, 30, 90];
 
 export type Kpi = { value: number | null; before: number | null };
 export type Bucket = { from: number; to: number; leads: number };
-export type Row = { key: string; leads: number; hires: number };
+export type Row = { key: string; leads: number; high: number; hires: number };
+export type Employee = Row & { contacted: number; firstContactHours: number | null; calls: number; hireRate: number | null; overdue: number };
 
 const at = (iso?: string) => (iso ? +new Date(iso) : NaN);
 const startOfDay = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
@@ -64,8 +66,8 @@ export function kpis(leads: any[], calls: Call[], days: number, now = Date.now()
   }
 
   const group = (keyOf: (l: any) => string): Row[] => {
-    const rows = new Map<string, Row>(); const row = (l: any) => { const key = keyOf(l) || ''; if (!rows.has(key)) rows.set(key, { key, leads: 0, hires: 0 }); return rows.get(key)!; };
-    leads.forEach((l) => { if (within(at(l.createdAt), from, to)) row(l).leads++; if (within(hiredAt(l), from, to)) row(l).hires++; });
+    const rows = new Map<string, Row>(); const row = (l: any) => { const key = keyOf(l) || ''; if (!rows.has(key)) rows.set(key, { key, leads: 0, high: 0, hires: 0 }); return rows.get(key)!; };
+    leads.forEach((l) => { if (within(at(l.createdAt), from, to)) { row(l).leads++; if (rateLead(l).label === 'High quality') row(l).high++; } if (within(hiredAt(l), from, to)) row(l).hires++; });
     return [...rows.values()].sort((a, b) => b.hires - a.hires || b.leads - a.leads);
   };
 
@@ -75,11 +77,31 @@ export function kpis(leads: any[], calls: Call[], days: number, now = Date.now()
     leads: pair('leads'), hires: pair('hires'), hireRate: pair('hireRate'), daysToHire: pair('daysToHire'),
     firstContactHours: { value: cur.firstContactHours, before: callsBefore ? prev.firstContactHours : null } as Kpi,
     calls: { value: cur.calls, before: callsBefore ? prev.calls : null } as Kpi,
-    buckets, sources: group((l) => l.source), recruiters: group((l) => l.ownerId),
+    buckets, sources: group((l) => l.source),
+    quality: QUALITY.map((label) => ({ label, leads: leads.filter((l) => within(at(l.createdAt), from, to) && rateLead(l).label === label).length })),
     openLeads: open.length,
-    overdue: open.filter((l) => !l.review && l.nextAction?.title && l.nextAction.status !== 'done' && at(l.nextAction.due) < now).length,
+    overdue: overdueCount(open, now),
     toReview: open.filter((l) => l.review).length,
   };
+}
+
+const overdueCount = (open: any[], now: number) => open.filter((l) => !l.review && l.nextAction?.title && l.nextAction.status !== 'done' && at(l.nextAction.due) < now).length;
+
+/** One employee's leads, and the calls made to them. Calls belong to whoever owns the lead. */
+export function ownedBy(id: string, leads: any[], calls: Call[]) {
+  const own = leads.filter((l) => l.ownerId === id);
+  return { leads: own, calls: calls.filter((c) => { const l = leads.find((x) => c.leadId && x.id === c.leadId) || leads.find((x) => sameNumber(x.phone, c.number)); return l?.ownerId === id; }) };
+}
+export function employees(ids: string[], leads: any[], calls: Call[], days: number, now = Date.now()): Employee[] {
+  return ids.map((id) => {
+    const own = ownedBy(id, leads, calls); const k = kpis(own.leads, own.calls, days, now);
+    return { key: id, leads: k.received, high: k.quality[0].leads, hires: k.hires.value!, contacted: k.contacted, firstContactHours: k.firstContactHours.value, calls: k.calls.value!, hireRate: k.hireRate.value, overdue: k.overdue };
+  }).sort((a, b) => b.hires - a.hires || b.leads - a.leads);
+}
+/** The best open leads nobody has contacted yet, longest wait first within a rating. */
+export function bestToCall(leads: any[], calls: Call[]): any[] {
+  return leads.filter((l) => !isClosed(l) && !l.consent?.doNotContact && ['High quality', 'Medium quality'].includes(rateLead(l).label) && Number.isNaN(firstContactAt(l, calls)))
+    .sort((a, b) => QUALITY.indexOf(rateLead(a).label) - QUALITY.indexOf(rateLead(b).label) || at(a.createdAt) - at(b.createdAt));
 }
 
 export function duration(hours: number): string {

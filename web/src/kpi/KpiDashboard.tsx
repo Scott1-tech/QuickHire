@@ -3,18 +3,21 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { T } from '../tasks/lib';
 import { Card } from '../esign/ui';
-import { hydrateRemote, owner, sourceMeta, useRecruit } from '../recruit/store';
-import { loadCalls, usePhone } from '../calls/store';
-import { axisTop, Bucket, CALL_HISTORY_DAYS, duration, Kpi, kpis, PERIODS, Row } from './model';
+import { fmtAgo, hydrateRemote, SCORE_META, sourceMeta, USERS, useRecruit } from '../recruit/store';
+import { rateLead } from '../recruit/quality';
+import { loadCalls, openPhone, usePhone } from '../calls/store';
+import { axisTop, bestToCall, Bucket, CALL_HISTORY_DAYS, duration, Employee, employees, Kpi, kpis, ownedBy, PERIODS, Row } from './model';
 
 const BLUE = '#007AFF';
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 export default function KpiDashboard({ go }: { go: (page: string) => void }) {
-  const { leads } = useRecruit(); const phone = usePhone();
+  const all = useRecruit().leads as any[]; const phone = usePhone();
+  const [who, setWho] = React.useState('');
   const [days, setDays] = React.useState(30);
   React.useEffect(() => { hydrateRemote(); loadCalls(); }, []);
-  const k = kpis(leads, phone.calls, days);
+  const { leads, calls } = who ? ownedBy(who, all, phone.calls) : { leads: all, calls: phone.calls };
+  const k = kpis(leads, calls, days); const best = bestToCall(leads, calls);
   const count = (n: number) => String(n);
 
   return <div style={{ maxWidth: 1180, margin: '0 auto', padding: '28px 32px 64px' }}>
@@ -23,9 +26,14 @@ export default function KpiDashboard({ go }: { go: (page: string) => void }) {
         <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' }}>KPIs</h1>
         <p style={{ margin: '4px 0 0', fontSize: 14, color: T.muted }}>{day(k.from)} to today, compared with the {days} days before</p>
       </div>
+ <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+      <select aria-label="Employee" value={who} onChange={(e) => setWho(e.target.value)} style={{ height: 36, padding: '0 10px', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', color: T.text, fontFamily: 'inherit', fontSize: 13, fontWeight: 600 }}>
+        <option value="">Whole team</option>{USERS.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+      </select>
       <div role="group" aria-label="Period" style={{ display: 'flex', gap: 2, padding: 3, background: '#E9E9EE', borderRadius: 10 }}>
         {PERIODS.map((d) => <button key={d} aria-pressed={d === days} onClick={() => setDays(d)} style={{ height: 30, padding: '0 14px', border: 'none', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: T.text, background: d === days ? '#fff' : 'transparent', boxShadow: d === days ? '0 1px 3px rgba(0,0,0,0.12)' : 'none' }}>{d} days</button>)}
       </div>
+     </div>
     </div>
 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
@@ -42,10 +50,34 @@ export default function KpiDashboard({ go }: { go: (page: string) => void }) {
       <Columns buckets={k.buckets} />
     </Card>
 
+    <Card style={{ padding: 18, marginTop: 16 }}>
+      <h2 style={h2}>Employees</h2>
+      <Employees rows={employees(USERS.map((u) => u.id), all, phone.calls, days)} selected={who} onSelect={(id) => setWho(id === who ? '' : id)} />
+      <p style={hint}>Leads, calls and hires count for whoever owns the lead. Hire rate covers only leads received in this period, so it can differ from hires. Overdue is right now. Compare people with a similar number of high-quality leads.{days > CALL_HISTORY_DAYS ? ` Calls cover the last ${CALL_HISTORY_DAYS} days.` : ''}</p>
+    </Card>
+
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, marginTop: 16, alignItems: 'start' }}>
-      <Card style={{ padding: 18 }}><h2 style={h2}>Where leads come from</h2><Table first="Source" rows={k.sources} name={(s) => sourceMeta(s).label} /></Card>
-      <Card style={{ padding: 18 }}><h2 style={h2}>Recruiters</h2><Table first="Recruiter" rows={k.recruiters} name={(id) => owner(id)?.name || 'Unassigned'} /></Card>
+      <Card style={{ padding: 18 }}>
+        <h2 style={h2}>Quality of new leads</h2>
+        {!k.received ? <div style={{ fontSize: 13, color: T.muted }}>No leads in this period.</div> : k.quality.map((q) => <div key={q.label} style={{ marginBottom: 12, fontSize: 13 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{q.label}</span><b>{q.leads}</b></div>
+          <div aria-hidden style={{ height: 8, marginTop: 5, width: `${(q.leads / k.received) * 100}%`, background: BAR[q.label], borderRadius: '0 4px 4px 0' }} />
+        </div>)}
+        <p style={hint}>Rated on license, experience, start date, interest, accidents and replies. Open a lead to see its reasons.</p>
+      </Card>
+      <Card style={{ padding: 18 }}><h2 style={h2}>Which sources bring good leads</h2><Sources rows={k.sources} /></Card>
     </div>
+
+    <Card style={{ padding: 18, marginTop: 16 }}>
+      <h2 style={h2}>Good leads nobody has contacted{best.length ? ` (${best.length})` : ''}</h2>
+      {!best.length && <div style={{ fontSize: 13, color: T.muted }}>None right now.</div>}
+      {best.slice(0, 5).map((l) => { const q = rateLead(l); return <div key={l.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 14px', padding: '10px 0', borderTop: `1px solid ${T.hair}`, fontSize: 13 }}>
+        <div style={{ flex: '1 1 240px', minWidth: 0 }}><b>{l.name}</b><div style={{ fontSize: 12.5, color: T.muted }}>{q.reasons.filter((r) => r.points > 0).slice(0, 3).map((r) => r.text).join(' · ')}</div></div>
+        <span style={{ fontSize: 12, fontWeight: 600, padding: '3px 9px', borderRadius: 999, color: SCORE_META[q.label].color, background: SCORE_META[q.label].bg }}>{q.label}</span>
+        <span style={{ fontSize: 12.5, color: T.muted, width: 80 }}>{fmtAgo(l.createdAt)}</span>
+        {l.phone && <Hover as="button" aria-label={`Call ${l.name}`} onClick={() => openPhone({ number: l.phone, name: l.name, leadId: l.id })} style={{ height: 30, padding: '0 14px', borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', color: T.text, fontFamily: 'inherit', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }} hover={{ background: T.hover }}>Call</Hover>}
+      </div>; })}
+    </Card>
 
     <Card style={{ padding: 18, marginTop: 16 }}>
       <h2 style={h2}>Right now</h2>
@@ -59,6 +91,8 @@ export default function KpiDashboard({ go }: { go: (page: string) => void }) {
   </div>;
 }
 
+const BAR: Record<string, string> = { 'High quality': '#1F9D45', 'Medium quality': '#D98200', 'Low quality': '#D93A30', 'Not enough info': '#8E8E93' };
+const hint: React.CSSProperties = { margin: '12px 0 0', fontSize: 12.5, color: T.muted, lineHeight: 1.5 };
 const h2: React.CSSProperties = { margin: '0 0 14px', fontSize: 15, fontWeight: 650 };
 
 function Tile({ label, kpi, show, better, note, empty }: { label: string; kpi: Kpi; show: (n: number) => string; better: 'up' | 'down'; note?: string; empty?: string }) {
@@ -100,14 +134,22 @@ function Columns({ buckets }: { buckets: Bucket[] }) {
   </div>;
 }
 
-function Table({ first, rows, name }: { first: string; rows: Row[]; name: (key: string) => string }) {
+const cell: React.CSSProperties = { textAlign: 'right', padding: '9px 0 9px 12px', fontVariantNumeric: 'tabular-nums' };
+function DataTable({ head, children }: { head: string[]; children: React.ReactNode }) {
+  return <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+    <thead><tr style={{ fontSize: 12, color: T.muted }}>{head.map((h, i) => <th key={h} style={{ ...cell, fontWeight: 600, paddingTop: 0, ...(i ? {} : { textAlign: 'left', paddingLeft: 0 }) }}>{h}</th>)}</tr></thead>
+    <tbody>{children}</tbody></table></div>;
+}
+function Sources({ rows }: { rows: Row[] }) {
   if (!rows.length) return <div style={{ fontSize: 13, color: T.muted }}>No leads or hires in this period.</div>;
-  const most = Math.max(...rows.map((r) => r.leads), 1);
-  const num: React.CSSProperties = { textAlign: 'right', width: 60, fontVariantNumeric: 'tabular-nums' };
-  return <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-    <thead><tr style={{ fontSize: 12, color: T.muted }}><th style={{ textAlign: 'left', fontWeight: 600, paddingBottom: 8 }}>{first}</th><th style={{ ...num, fontWeight: 600, paddingBottom: 8 }}>Leads</th><th style={{ ...num, fontWeight: 600, paddingBottom: 8 }}>Hires</th></tr></thead>
-    <tbody>{rows.map((r) => <tr key={r.key} style={{ borderTop: `1px solid ${T.hair}` }}>
-      <td style={{ padding: '9px 0' }}>{name(r.key)}<div aria-hidden style={{ height: 6, marginTop: 5, width: `${(r.leads / most) * 100}%`, background: BLUE, borderRadius: '0 4px 4px 0' }} /></td>
-      <td style={num}>{r.leads}</td><td style={{ ...num, fontWeight: 650 }}>{r.hires}</td></tr>)}</tbody>
-  </table>;
+  return <DataTable head={['Source', 'Leads', 'High quality', 'Hires']}>{rows.map((r) => <tr key={r.key} style={{ borderTop: `1px solid ${T.hair}` }}>
+    <td style={{ padding: '9px 0' }}>{sourceMeta(r.key).label}</td><td style={cell}>{r.leads}</td>
+    <td style={cell}>{r.high}{r.leads > 0 && <span style={{ color: T.muted }}> ({Math.round((r.high / r.leads) * 100)}%)</span>}</td><td style={{ ...cell, fontWeight: 650 }}>{r.hires}</td></tr>)}</DataTable>;
+}
+function Employees({ rows, selected, onSelect }: { rows: Employee[]; selected: string; onSelect: (id: string) => void }) {
+  return <DataTable head={['Employee', 'Leads', 'High quality', 'Contacted', 'First contact', 'Calls', 'Hires', 'Hire rate', 'Overdue']}>{rows.map((r) => <tr key={r.key} style={{ borderTop: `1px solid ${T.hair}`, background: r.key === selected ? '#EAF4FF' : undefined }}>
+    <td style={{ padding: '9px 0', whiteSpace: 'nowrap' }}><button aria-pressed={r.key === selected} onClick={() => onSelect(r.key)} style={{ border: 'none', background: 'none', padding: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 650, color: '#0062CC', cursor: 'pointer' }}>{USERS.find((u) => u.id === r.key)?.name}</button></td>
+    <td style={cell}>{r.leads}</td><td style={cell}>{r.high}</td><td style={cell}>{r.leads ? `${Math.round((r.contacted / r.leads) * 100)}%` : '—'}</td>
+    <td style={{ ...cell, whiteSpace: 'nowrap' }}>{r.firstContactHours === null ? '—' : duration(r.firstContactHours)}</td><td style={cell}>{r.calls}</td><td style={{ ...cell, fontWeight: 650 }}>{r.hires}</td>
+    <td style={cell}>{r.hireRate === null ? '—' : `${Math.round(r.hireRate)}%`}</td><td style={{ ...cell, color: r.overdue ? '#C62820' : T.text }}>{r.overdue}</td></tr>)}</DataTable>;
 }

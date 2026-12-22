@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_FILTER, STAGE_COLORS, bucketOf, compareBy, dayKey, daysUntil, localDay, matches, monthGrid, textOn } from './boardModel';
 
 const now = new Date(2026, 0, 14, 15, 0);
-const lead = (p: any = {}) => ({ name: 'Ann Lee', phone: '+1 (214) 555-0101', email: 'a@x.com', location: '', stageName: 'New Lead', ownerId: 'NP', source: 'meta', scoreLabel: 'Good Fit', score: 70, ...p });
+const lead = (p: any = {}) => ({ name: 'Ann Lee', phone: '+1 (214) 555-0101', email: 'a@x.com', location: '', stageName: 'New Lead', ownerId: 'NP', source: 'meta', scoreLabel: 'Medium quality', score: 70, ...p });
 const due = (d: string | null, status = 'open') => lead({ nextAction: { title: 'Call', due: d, status } });
 
 describe('due dates', () => {

@@ -4,7 +4,7 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { Icon, Menu, MenuItem, T } from '../tasks/lib';
 import { ghostBtn, inputStyle, primaryBtn } from '../esign/ui';
-import { svc, agingLevel, daysInStage, fmtDate, sourceMeta } from './store';
+import { svc, agingLevel, daysInStage, fmtDate, sourceMeta, SCORE_META } from './store';
 import { OUTCOMES, STAGE_COLORS, outcomeOf, stageColor, textOn } from './boardModel';
 import { openPhone } from '../calls/store';
 import { ActivityLine, Check, OwnerDot, ViewProps, dragSet } from './parts';
@@ -129,7 +129,7 @@ function LeadCard({ l, on, selecting, toggle, onOpen, plan, dragging, onDragStar
     <div style={{ fontSize: 12, color: T.muted, marginTop: 3 }}>{[l.licenseType, l.experienceYears != null && `${l.experienceYears} yrs`, l.location].filter(Boolean).join(' · ') || 'No details yet'}</div>
     <div style={{ fontSize: 12, color: T.muted, marginTop: 6 }}>{sourceMeta(l.source).label} · {fmtDate(l.createdAt)}</div>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
-      <Tag color="#535C69" bg="#EEF2F4">{l.scoreLabel}</Tag>
+      <Tag color={SCORE_META[l.scoreLabel].color} bg={SCORE_META[l.scoreLabel].bg}>{l.scoreLabel}</Tag>
       {l.review && <Tag color="#0058B0" bg="#E1F0FF">Needs review</Tag>}
       {aging === 'over' && <Tag color="#B3261E" bg="#FDE7E5">{daysInStage(l)}d in stage</Tag>}
       {flags.includes('escalated') && <Tag color="#B3261E" bg="#FDE7E5">Needs attention</Tag>}

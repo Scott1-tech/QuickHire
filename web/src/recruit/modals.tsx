@@ -42,9 +42,9 @@ export function RecruitModals({ modal, onClose, toast, onOpen, onDone }: any) {
         <Field label="Phone (primary key)"><Input value={v.phone} onChange={(e: any) => set('phone', e.target.value)} /></Field>
         <Field label="Email"><Input value={v.email} onChange={(e: any) => set('email', e.target.value)} /></Field>
         <Field label="Location"><Input value={v.location} onChange={(e: any) => set('location', e.target.value)} /></Field>
-        <Field label="License"><Select value={v.licenseType} onChange={(x: string) => set('licenseType', x)} options={[{ value: '', label: 'Unknown' }, 'Class A', 'Class B', 'Class C']} /></Field>
+        <Field label="License"><Select value={v.licenseType} onChange={(x: string) => set('licenseType', x)} options={[{ value: '', label: 'Unknown' }, 'Class A', 'Class B', 'Class C', 'No CDL']} /></Field>
         <Field label="Experience (yrs)"><Input type="number" value={v.experienceYears} onChange={(e: any) => set('experienceYears', e.target.value)} /></Field>
-        <Field label="Availability"><Select value={v.availability} onChange={(x: string) => set('availability', x)} options={[{ value: '', label: 'Unknown' }, { value: 'immediate', label: 'Immediate' }, { value: '2weeks', label: '2 weeks' }, { value: 'flexible', label: 'Flexible' }]} /></Field>
+        <Field label="Availability"><Select value={v.availability} onChange={(x: string) => set('availability', x)} options={[{ value: '', label: 'Unknown' }, { value: 'immediate', label: 'Immediate' }, { value: '2weeks', label: '2 weeks' }, { value: 'later', label: 'Later' }, { value: 'flexible', label: 'Flexible' }]} /></Field>
         <Field label="Source"><Select value={v.source} onChange={(x: string) => set('source', x)} options={SOURCES.map((s) => ({ value: s.key, label: s.label }))} /></Field>
       </div>
       {isAnna && <Field label="Interest level"><Select value={v.interest} onChange={(x: string) => set('interest', x)} options={Object.keys(INTEREST).map((key) => ({ value: key, label: INTEREST[key].label }))} /></Field>}
@@ -61,9 +61,9 @@ export function RecruitModals({ modal, onClose, toast, onOpen, onDone }: any) {
         {!l?.remote && <><Field label="Phone"><Input value={v.phone} onChange={(e: any) => set('phone', e.target.value)} /></Field>
         <Field label="Email"><Input value={v.email} onChange={(e: any) => set('email', e.target.value)} /></Field></>}
         <Field label="Location"><Input value={v.location} onChange={(e: any) => set('location', e.target.value)} /></Field>
-        <Field label="License"><Select value={v.licenseType} onChange={(x: string) => set('licenseType', x)} options={[{ value: '', label: 'Unknown' }, 'Class A', 'Class B', 'Class C']} /></Field>
+        <Field label="License"><Select value={v.licenseType} onChange={(x: string) => set('licenseType', x)} options={[{ value: '', label: 'Unknown' }, 'Class A', 'Class B', 'Class C', 'No CDL']} /></Field>
         <Field label="Experience (yrs)"><Input type="number" value={v.experienceYears} onChange={(e: any) => set('experienceYears', e.target.value)} /></Field>
-        <Field label="Availability"><Select value={v.availability} onChange={(x: string) => set('availability', x)} options={[{ value: '', label: 'Unknown' }, { value: 'immediate', label: 'Immediate' }, { value: '2weeks', label: '2 weeks' }, { value: 'flexible', label: 'Flexible' }]} /></Field>
+        <Field label="Availability"><Select value={v.availability} onChange={(x: string) => set('availability', x)} options={[{ value: '', label: 'Unknown' }, { value: 'immediate', label: 'Immediate' }, { value: '2weeks', label: '2 weeks' }, { value: 'later', label: 'Later' }, { value: 'flexible', label: 'Flexible' }]} /></Field>
       </div>
     </Modal>;
   }

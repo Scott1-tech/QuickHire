@@ -1,3 +1,4 @@
+import { rateLead } from './quality';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
@@ -53,7 +54,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, move, modalOpen 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>{l.name}</h1>
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel} · {l.score}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel}</span>
             {l.consent?.doNotContact && <span style={{ fontSize: 11, fontWeight: 600, color: '#C62820', background: 'rgba(255,69,58,0.1)', borderRadius: 999, padding: '3px 9px' }}>Do-Not-Contact</span>}
             <button onClick={() => setModal({ kind: 'editLead', id })} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="pencil" size={13} /></button>
           </div>
@@ -79,14 +80,15 @@ export function LeadProfile({ id, go, onClose, toast, setModal, move, modalOpen 
       {/* LEFT: score / AI / consent / next action */}
       <div style={{ width: 300, flex: 'none', borderRight: `1px solid ${T.hair}`, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Card style={{ padding: 16, borderColor: 'rgba(0,122,255,0.18)', background: 'linear-gradient(180deg,#F7FAFF,#FFFFFF)' }}>
-          <Label>Driver score</Label>
+          <Label>Lead quality</Label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Ring score={l.score} color={sm.color} />
+            {l.scoreLabel !== 'Not enough info' && <Ring score={l.score} color={sm.color} />}
             <div style={{ flex: 1 }}>
               <span style={{ fontSize: 11.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel}</span>
               <div style={{ fontSize: 11.5, color: T.faint, marginTop: 5 }}>Interest: {INTEREST[l.interest]?.label || l.interest}</div>
             </div>
           </div>
+          <QualityReasons l={l} />
           <div style={{ marginTop: 10, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>{l.annaSummary || 'No Anna conversation summary yet.'}</div>
           <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
             <Mini label="Edit summary" onClick={() => setModal({ kind: 'annaSummary', id })} />
@@ -201,4 +203,11 @@ function KV({ k, v }: any) { return <div style={{ display: 'flex', justifyConten
 function RowSel({ k, value, onChange, options }: any) { return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '4px 0' }}><span style={{ fontSize: 12.5, color: T.muted, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{k}</span><Select value={value} onChange={onChange} options={options} style={{ width: 130, height: 32 }} /></div>; }
 function Mini({ label, onClick }: any) { return <Hover as="button" onClick={onClick} style={{ height: 30, padding: '0 11px', borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}>{label}</Hover>; }
 const linkBtn: React.CSSProperties = { border: 'none', background: 'transparent', color: '#007AFF', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' };
+function QualityReasons({ l }: any) {
+  const q = rateLead(l);
+  return <div style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.6 }}>
+    {q.reasons.map((r) => <div key={r.text} style={{ display: 'flex', gap: 7 }}><b aria-label={r.points > 0 ? 'Good' : 'Bad'} style={{ width: 9, color: r.points > 0 ? '#1E7B34' : '#C62820' }}>{r.points > 0 ? '+' : '−'}</b>{r.text}</div>)}
+    {q.missing.length > 0 && <div style={{ color: T.muted, marginTop: 4 }}>Still to ask: {q.missing.join(', ')}</div>}
+  </div>;
+}
 function Ring({ score, color }: any) { const r = 23, c = 2 * Math.PI * r; return <div style={{ position: 'relative', width: 52, height: 52, flex: 'none' }}><svg width={52} height={52} style={{ transform: 'rotate(-90deg)' }}><circle cx={26} cy={26} r={r} fill="none" stroke="rgba(0,0,0,0.07)" strokeWidth={5} /><circle cx={26} cy={26} r={r} fill="none" stroke={color} strokeWidth={5} strokeDasharray={c} strokeDashoffset={c * (1 - score / 100)} strokeLinecap="round" /></svg><div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 700, color }}>{score}</div></div>; }

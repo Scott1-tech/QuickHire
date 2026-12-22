@@ -84,8 +84,8 @@ export default function RecruitPipeline({ go }: { go?: (p: string) => void }) {
         </div>
         <Select value={f.source} onChange={(source: string) => set({ source })} options={[{ value: 'all', label: 'All sources' }, ...SOURCES.map((s) => ({ value: s.key, label: s.label }))]} style={{ width: 142, height: 36 }} />
         <Select value={f.owner} onChange={(owner: string) => set({ owner })} options={[{ value: 'all', label: 'Everyone' }, ...USERS.map((u) => ({ value: u.id, label: u.name }))]} style={{ width: 124, height: 36 }} />
-        <Select value={f.score} onChange={(score: string) => set({ score })} options={[{ value: 'all', label: 'All scores' }, ...Object.keys(SCORE_META).map((s) => ({ value: s, label: s }))]} style={{ width: 132, height: 36 }} />
-        {view !== 'list' && <Select value={sort.key} onChange={(k: string) => setSort(SORTS[k])} options={[{ value: 'created', label: 'Newest first' }, { value: 'activity', label: 'Next activity' }, { value: 'score', label: 'Best score' }, { value: 'name', label: 'Name A–Z' }, ...(SORTS[sort.key] ? [] : [{ value: sort.key, label: 'List order' }])]} style={{ width: 136, height: 36 }} />}
+        <Select value={f.score} onChange={(score: string) => set({ score })} options={[{ value: 'all', label: 'Any quality' }, ...Object.keys(SCORE_META).map((s) => ({ value: s, label: s }))]} style={{ width: 132, height: 36 }} />
+        {view !== 'list' && <Select value={sort.key} onChange={(k: string) => setSort(SORTS[k])} options={[{ value: 'created', label: 'Newest first' }, { value: 'activity', label: 'Next activity' }, { value: 'score', label: 'Best quality' }, { value: 'name', label: 'Name A–Z' }, ...(SORTS[sort.key] ? [] : [{ value: sort.key, label: 'List order' }])]} style={{ width: 136, height: 36 }} />}
         {JSON.stringify(f) !== JSON.stringify(NO_FILTER) && <button onClick={() => setF(NO_FILTER)} style={{ border: 'none', background: 'none', color: '#0066CC', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Reset</button>}
       </div>
 

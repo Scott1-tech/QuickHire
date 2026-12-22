@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisTop, duration, kpis, median } from './model';
+import { axisTop, bestToCall, duration, employees, kpis, median } from './model';
 
 const now = +new Date(2026, 5, 15, 12);
 const ago = (d: number, h = 0) => new Date(now - d * 864e5 - h * 36e5).toISOString();
@@ -41,6 +41,28 @@ describe('kpis', () => {
   it('has no made-up values when there is no data', () => {
     const k = kpis([], [], 30, now);
     expect([k.hireRate.value, k.daysToHire.value, k.firstContactHours.value]).toEqual([null, null, null]);
+  });
+});
+
+describe('employees and lead quality', () => {
+  const good = { licenseType: 'Class A', experienceYears: 5, phone: '+1 512-555-0101' };
+  const leads = [lead('a', ago(2), { ...good, ...hired(ago(1)) }), lead('b', ago(3), { ownerId: 'DR', phone: '+1 512-555-0102' }), lead('c', ago(4), good), lead('d', ago(5), { ...good, consent: { doNotContact: true } })];
+
+  it('gives each employee their own leads, calls and hires', () => {
+    const [np, dr, sp] = employees(['SP', 'DR', 'NP'], leads, [{ ...call('', ago(1)), number: '5125550102' }, call('a', ago(1, 2)), { ...call('', ago(1)), number: '5125559999' }], 7, now);
+    expect([np.key, np.leads, np.high, np.hires, np.calls]).toEqual(['NP', 3, 2, 1, 1]);
+    expect([dr.key, dr.leads, dr.contacted, dr.calls, dr.hires]).toEqual(['DR', 1, 1, 1, 0]);
+    expect([sp.key, sp.leads, sp.hireRate]).toEqual(['SP', 0, null]);
+  });
+
+  it('puts every lead in one quality group', () => {
+    const q = kpis(leads, [], 7, now).quality;
+    expect(q.map((x) => x.leads)).toEqual([2, 0, 1, 1]);
+  });
+
+  it('lists only good leads nobody has contacted', () => {
+    expect(bestToCall(leads, []).map((l) => l.id)).toEqual(['c']);
+    expect(bestToCall(leads, [call('c', ago(1))])).toEqual([]);
   });
 });
 

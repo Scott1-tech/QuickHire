@@ -23,7 +23,7 @@ export function LeadList({ leads, selected, toggle, onOpen, move, sort, setSort,
         <td style={td}><button onClick={() => onOpen(l.id)} style={{ border: 'none', background: 'none', padding: 0, fontSize: 13.5, fontWeight: 650, color: '#1F6FA8', cursor: 'pointer' }}>{l.name}</button></td>
         <td style={td}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><i style={{ width: 10, height: 10, borderRadius: 3, background: stageColor(svc.stages().find((s: any) => s.name === l.stageName)) }} /><Select value={l.stageName} onChange={(v: string) => move([l.id], v)} options={svc.stages().map((s: any) => ({ value: s.name, label: s.name }))} style={{ width: 190, height: 32 }} /></span></td>
         <td style={{ ...td, maxWidth: 240 }}><ActivityLine l={l} /></td>
-        <td style={td}>{l.score} · {l.scoreLabel}</td><td style={td}>{sourceMeta(l.source).label}</td><td style={td}>{l.phone || '—'}</td>
+        <td style={td}>{l.scoreLabel}</td><td style={td}>{sourceMeta(l.source).label}</td><td style={td}>{l.phone || '—'}</td>
         <td style={td}><OwnerDot id={l.ownerId} /></td><td style={td}>{fmtDate(l.createdAt)}</td>
       </tr>)}</tbody>
     </table>

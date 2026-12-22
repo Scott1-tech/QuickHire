@@ -15,7 +15,7 @@ export function RecruitDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const dueToday = mine.filter((l: any) => l.nextAction?.status === 'open' && isToday(l.nextAction?.due));
   const overdueFollow = mine.filter((l: any) => l.nextAction?.status === 'open' && l.nextAction?.due && +new Date(l.nextAction.due) < Date.now());
   const assigned = mine.filter((l: any) => l.ownerId === me);
-  const hot = mine.filter((l: any) => l.scoreLabel === 'Hot Lead');
+  const hot = mine.filter((l: any) => l.scoreLabel === 'High quality');
   const waiting = mine.filter((l: any) => isOverdue(l));
   const ready = mine.filter((l: any) => l.stageName === 'Ready for Review');
   const archived = svc.visibleLeads(me).filter((l: any) => l.archived).sort((a: any, b: any) => +new Date(b.archiveReport?.archivedAt || 0) - +new Date(a.archiveReport?.archivedAt || 0)).slice(0, 6);
@@ -25,7 +25,7 @@ export function RecruitDashboard({ onOpen }: { onOpen: (id: string) => void }) {
     { label: 'My assigned', value: assigned.length, icon: 'user', color: '#007AFF' },
     { label: 'Due today', value: dueToday.length, icon: 'clock', color: '#FF9F0A' },
     { label: 'Overdue', value: overdueFollow.length, icon: 'alert', color: '#FF453A' },
-    { label: 'Hot leads', value: hot.length, icon: 'zap', color: '#FF375F' },
+    { label: 'High-quality leads', value: hot.length, icon: 'zap', color: '#FF375F' },
   ];
 
   return <div style={{ maxWidth: 1180, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -50,7 +50,7 @@ export function RecruitDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <ListCard title="Follow-ups due today" icon="clock" leads={dueToday} onOpen={onOpen} sub={(l: any) => dueLabel(l.nextAction?.due)} />
       <ListCard title="Overdue follow-ups" icon="alert" leads={overdueFollow} onOpen={onOpen} tone="#C62820" sub={(l: any) => dueLabel(l.nextAction?.due)} />
       <ListCard title="Drivers waiting too long" icon="clock" leads={waiting} onOpen={onOpen} sub={(l: any) => `${daysInStage(l)}d in ${l.stageName}`} />
-      <ListCard title="Hot leads" icon="zap" leads={hot} onOpen={onOpen} tone="#FF375F" sub={(l: any) => `Score ${l.score}`} />
+      <ListCard title="High-quality leads" icon="zap" leads={hot} onOpen={onOpen} tone="#FF375F" sub={(l: any) => `Score ${l.score}`} />
       <ListCard title="Ready for decision" icon="checkCircle" leads={ready} onOpen={onOpen} sub={(l: any) => l.stageName} />
       <ListCard title="Recently archived" icon="ban" leads={archived} onOpen={onOpen} sub={(l: any) => l.closeReason || 'archived'} />
     </div>
@@ -179,8 +179,8 @@ export function RecruitAutomations({ toast }: { toast: any }) {
       {last && <div style={{ marginTop: 12, fontSize: 12.5, color: T.muted, padding: '10px 12px', borderRadius: 10, background: '#F2F2F7' }}>Last run: {last.flagged} flagged · {last.escalated} escalated · {last.advanced} auto-advanced · {last.rescored} rescored.</div>}
     </Card>
     <Card style={{ padding: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}><Icon name="sparkles" size={16} style={{ color: '#007AFF' }} /><h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Anna scoring automation</h2></div>
-      <p style={{ margin: 0, fontSize: 13, color: T.muted }}>Driver scores update automatically from experience, license, availability, interest, location, consent and reply speed. Inbound replies raise the score; opt-outs drop it. Labels: Hot Lead ≥85, Good Fit ≥70, Needs Review ≥55, Low Fit ≥40, else Do Not Proceed.</p>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}><Icon name="sparkles" size={16} style={{ color: '#007AFF' }} /><h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Lead quality</h2></div>
+      <p style={{ margin: 0, fontSize: 13, color: T.muted }}>Every lead is rated from its license, experience, start date, interest, accidents, screening checks and replies. High quality is 75 or more, medium 50 to 74, low under 50. Until license and experience are known, a lead shows "Not enough info". Open a lead to see the reasons.</p>
     </Card>
   </div>;
 }

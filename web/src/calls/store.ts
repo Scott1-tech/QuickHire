@@ -3,6 +3,7 @@ import { api } from '../comms/api';
 import { store as recruit, svc as leads } from '../recruit/store';
 import { addDays, dayKey } from '../recruit/boardModel';
 import { connectLine, dialOut, disconnectLine, hangUp, InSession, line, ring, Session, setLineHooks, within } from './line';
+import { fromScreening } from '../recruit/quality';
 import { Call, callQueue, canDial, canTransfer, digits, formatPhone, Phase, sameNumber, screeningNotes, Text, Voicemail } from './model';
 
 /* One phone for the whole app: the call carries on while you change pages. */
@@ -250,6 +251,7 @@ export async function finishCall(outcomeLabel: string): Promise<boolean> {
     else await api.logCall({ to: a.number, name: a.name, leadId: a.leadId, outcome: a.outcome, notes, durationSec: a.seconds, direction: a.direction, browser: a.kind === 'browser', startedAt: a.startedAt });
   } catch { return false; }
   if (a.leadId && leads.lead(a.leadId)) {
+    if (Object.keys(a.answers).length) leads.update(a.leadId, fromScreening(leads.lead(a.leadId), a.answers));
     leads.logComm(a.leadId, { channel: 'call', direction: a.direction, outcome: outcomeLabel, duration: a.seconds, note: notes });
     if (a.followUp) leads.planActivity(a.leadId, dayKey(addDays(new Date(), Number(a.followUp))));
   }

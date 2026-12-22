@@ -6,6 +6,7 @@
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { api } from '../comms/api';
+import { rateLead } from './quality';
 import { isSamplePerson } from '../samplePeople';
 import { boardState, fromRemote, resolveStage } from './remote';
 import { daysUntil, hasActivity, outcomeOf, stageColor } from './boardModel';
@@ -32,29 +33,14 @@ export const DECISIONS = ['acceptable', 'not_acceptable', 'refused', 'hired', 'n
 export const CLOSE_REASONS = ['Not interested', 'Pay not acceptable', 'Location not acceptable', 'Schedule not acceptable', 'No required license', 'Failed screening', 'Missing documents', 'No response', 'Chose another company', 'Refused offer', 'Not a good fit', 'Other'];
 export const INTEREST = { high: { label: 'High interest', color: '#248A3D' }, medium: { label: 'Medium', color: '#A05A00' }, low: { label: 'Low', color: '#8E8E93' }, unknown: { label: 'Unknown', color: '#8E8E93' } } as Record<string, any>;
 
-/* ── score labels ── */
-export function scoreLabel(score: number) {
-  if (score >= 85) return 'Hot Lead'; if (score >= 70) return 'Good Fit'; if (score >= 55) return 'Needs Review'; if (score >= 40) return 'Low Fit'; return 'Do Not Proceed';
-}
+/* ── lead quality (rules in quality.ts) ── */
 export const SCORE_META: Record<string, { color: string; bg: string }> = {
-  'Hot Lead': { color: '#FF375F', bg: 'rgba(255,55,95,0.12)' },
-  'Good Fit': { color: '#248A3D', bg: 'rgba(48,209,88,0.14)' },
-  'Needs Review': { color: '#A05A00', bg: 'rgba(255,159,10,0.16)' },
-  'Low Fit': { color: '#6E6E73', bg: '#F2F2F7' },
-  'Do Not Proceed': { color: '#C62820', bg: 'rgba(255,69,58,0.12)' },
+  'High quality': { color: '#1E7B34', bg: 'rgba(48,209,88,0.14)' },
+  'Medium quality': { color: '#8A4B00', bg: 'rgba(255,159,10,0.16)' },
+  'Low quality': { color: '#C62820', bg: 'rgba(255,69,58,0.12)' },
+  'Not enough info': { color: '#535C69', bg: '#EEF2F4' },
 };
-export function computeScore(l: any) {
-  let s = 40;
-  s += Math.min(20, (l.experienceYears || 0) * 4);
-  if (l.licenseType && /A/i.test(l.licenseType)) s += 12; else if (l.licenseType) s += 6;
-  if (l.availability === 'immediate') s += 10; else if (l.availability === '2weeks') s += 6;
-  if (l.interest === 'high') s += 14; else if (l.interest === 'medium') s += 6; else if (l.interest === 'low') s -= 6;
-  if ((l.location || '').match(/TX|Dallas|Houston/i)) s += 6;
-  if (l.consent?.doNotContact) s -= 20;
-  const replied = (l.activities || []).some((a: any) => a.direction === 'inbound');
-  if (replied) s += 8;
-  return Math.max(0, Math.min(100, Math.round(s)));
-}
+function rescore(l: any) { const q = rateLead(l); l.score = q.score; l.scoreLabel = q.label; }
 
 /* ── default stages (editable) ── */
 const DEFAULT_STAGES = [
@@ -93,7 +79,7 @@ function mkLead(p: any) {
     flags: p.flags || [], createdAt: daysAgo(p.age ?? 0), stageSince: daysAgo(p.stageAge ?? 0),
     activities: p.activities || [{ id: uid('a'), type: 'lead', title: 'Lead created', detail: `Source: ${p.source || 'manual'}`, at: daysAgo(p.age ?? 0), user: 'System' }],
   } as any;
-  l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
+  rescore(l);
   return l;
 }
 /** Built-in stages keep their role when renamed, so automations and decisions still find them. */
@@ -109,11 +95,12 @@ export const store: any = { stages: [], leads: [], automations: [], syncError: f
   if (s && s.leads) { store.stages = s.stages || DEFAULT_STAGES; store.leads = s.leads.filter((l: any) => !isSamplePerson(l)); store.automations = s.automations || DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); }
   else { store.stages = DEFAULT_STAGES; store.leads = []; store.automations = DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); persist(); }
   withRoles(store.stages);
+  store.leads.forEach(rescore);
 })();
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
-const emit = () => { persist(); scheduleSync(); notify(); };
+const emit = () => { store.leads.forEach(rescore); persist(); scheduleSync(); notify(); };
 
 /* ── backend sync: real intake leads live on the server, not in localStorage ── */
 const saved = new Map<string, string>(); // lead id → board state the server has
@@ -184,7 +171,7 @@ export async function hydrateRemote(): Promise<void> {
     const l = fromRemote(r, store.stages); const cur: any = current.get(r.id);
     if (cur && isDirty(cur)) Object.assign(l, boardState(cur));
     else saved.set(l.id, snapshot(l));
-    l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
+    rescore(l);
     return l;
   });
   store.leads = [...remote, ...store.leads.filter((l: any) => !l.remote)];
@@ -257,7 +244,7 @@ export const svc = {
     return { ok: true };
   },
 
-  update(id: string, patch: any) { const l = this.lead(id); if (!l) return; Object.assign(l, patch); l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); emit(); },
+  update(id: string, patch: any) { const l = this.lead(id); if (!l) return; Object.assign(l, patch); emit(); },
 
   moveStage(id: string, stageName: string, opts: any = {}) {
     const l = this.lead(id); if (!l) return;
@@ -282,7 +269,6 @@ export const svc = {
     if (l.consent?.doNotContact && comm.direction === 'outbound') return { blocked: true };
     const label = `${comm.direction === 'inbound' ? 'Inbound' : 'Outbound'} ${comm.channel}${comm.outcome ? ' — ' + comm.outcome : ''}`;
     log(l, 'comm', label, comm.note || '', { channel: comm.channel, direction: comm.direction, outcome: comm.outcome, duration: comm.duration || 0 });
-    if (comm.direction === 'inbound') { l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); }
     emit(); return { ok: true };
   },
 
@@ -297,7 +283,7 @@ export const svc = {
 
   /* Anna AI */
   annaIntake(p: any) { return this.addLead({ ...p, source: 'anna', interest: p.interest || 'medium' }, { force: p.force }); },
-  annaSummarize(id: string, summary: string, interest?: string) { const l = this.lead(id); if (!l) return; l.annaSummary = summary; if (interest) l.interest = interest; l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); log(l, 'anna', 'Anna summarized conversation', summary, { user: 'Anna' }); emit(); },
+  annaSummarize(id: string, summary: string, interest?: string) { const l = this.lead(id); if (!l) return; l.annaSummary = summary; if (interest) l.interest = interest; log(l, 'anna', 'Anna summarized conversation', summary, { user: 'Anna' }); emit(); },
   escalate(id: string, reason: string) {
     const l = this.lead(id); if (!l) return;
     l.flags = [...new Set([...(l.flags || []), 'escalated'])];
@@ -389,7 +375,7 @@ export const svc = {
       if (on('sla_flag') && st?.maxDays && d > st.maxDays && !(l.flags || []).includes('no_response')) { this.flagNoResponse(l.id); res.flagged++; }
       if (on('escalate_stale') && st?.maxDays && d > st.maxDays * 2 && !(l.flags || []).includes('escalated')) { this.escalate(l.id, `Stalled ${d}d in ${l.stageName} (2× SLA)`); res.escalated++; }
       if (on('autoadvance') && l.stageName === roleName('Documents Received') && roleName('Ready for Review')) { this.moveStage(l.id, roleName('Ready for Review'), { detail: 'Auto-advanced by automation' }); res.advanced++; }
-      if (on('rescore')) { const before = l.score; l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); if (before !== l.score) res.rescored++; }
+      if (on('rescore')) { const before = l.score; rescore(l); if (before !== l.score) res.rescored++; }
     }
     emit();
     return res;
@@ -400,7 +386,7 @@ export const svc = {
     const recs: any[] = [];
     for (const l of leads) {
       if (l.consent?.doNotContact) continue;
-      if (l.scoreLabel === 'Hot Lead' && !['Approved', 'Hired', 'Ready for Review'].includes(l.stageName)) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} is a Hot Lead — fast-track: ${l.stageName === 'Documents Received' ? 'move to review' : 'send documents / schedule call'}.` });
+      if (l.scoreLabel === 'High quality' && !['Approved', 'Hired', 'Ready for Review'].includes(l.stageName)) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} is a high-quality lead — fast-track: ${l.stageName === 'Documents Received' ? 'move to review' : 'send documents / schedule call'}.` });
       else if (isOverdue(l)) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} is overdue in ${l.stageName} (${daysInStage(l)}d) — follow up today.` });
       else if (l.stageName === 'Ready for Review') recs.push({ leadId: l.id, name: l.name, priority: 'normal', text: `${l.name} is ready for a decision.` });
       else if ((l.flags || []).includes('escalated')) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} was escalated and needs attention.` });
