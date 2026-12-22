@@ -1,18 +1,22 @@
 /* Hiring data store — drivers/candidates, hiring steps, documents, activities,
    AI reviews, carriers + carrier-dependent trucks + insurance requirements.
-   Local-first (localStorage); carriers and trucks are seeded from CARRIER_LIST. */
-import { meName } from '../team/store';
+   Local-first (localStorage); seeded from the static CANDS / CARRIER_LIST. */
 import React from 'react';
-import { CARRIER_LIST } from '../data';
-import { isSamplePerson } from '../samplePeople';
+import { CANDS, CARRIER_LIST } from '../data';
+import { stageTitle } from '../pipes/config';
+import { MY_ID, MY_NAME, COMPANY } from '../shell/session';
 import { svc as shellSvc } from '../shell/store';
+import { HIRING_STAGES, HIRING_STAGE, normalizeHiringStage } from '../pipes/stages';
+import { EXAMPLE_DRIVER_SPECS, exampleLifecycleFields } from './lifecycleSeed';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nowIso = () => new Date().toISOString();
 const daysFromNow = (d: number) => new Date(Date.now() + d * 864e5).toISOString();
 
-export const STAGES = ['Lead', 'Screening', 'Background Check', 'Offer', 'Onboarding', 'Hired'];
-export const STAGE_DOT: Record<string, string> = { Lead: '#8E8E93', Screening: '#007AFF', 'Background Check': '#FF9F0A', Offer: '#5856D6', Onboarding: '#34C759', Hired: '#248A3D' };
+/** Hiring pipeline stages (the final "Withdrawn / Rejected" stage needs a reason
+    and is set from Pipelines). Legacy names (Lead, Screening, …) are migrated. */
+export const STAGES = HIRING_STAGES;
+export const STAGE_DOT: Record<string, string> = { [HIRING_STAGE.APPLICATION]: '#5AC8FA', [HIRING_STAGE.DOCS]: '#FF9F0A', [HIRING_STAGE.OFFER]: '#5856D6', [HIRING_STAGE.ORIENTATION]: '#007AFF', [HIRING_STAGE.HIRED]: '#34C759', [HIRING_STAGE.LOST]: '#FF3B30' };
 
 /* ───────── hiring step + document templates ───────── */
 export const STEP_GROUPS = ['Compliance & Eligibility', 'Risk Screening', 'Health & Safety', 'Employment Setup'];
@@ -69,8 +73,24 @@ function avatarColor(name: string) {
 }
 export const initials = (n: string) => (n || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase();
 
-const blankSteps = () => DEFAULT_STEPS.map(([group, name, icon, required], i) => ({ id: uid('st'), group, name, icon, required, status: 'not_started', due: daysFromNow(3 + i), owner: '', notes: '' }));
-const blankDocs = () => DEFAULT_DOCS.map(([name, required]) => ({ key: uid('doc'), name, required, status: 'missing', exp: null, step: null }));
+function seedSteps(missing: string) {
+  return DEFAULT_STEPS.map(([group, name, icon, required], i) => {
+    let status = 'not_started';
+    if (i < 3) status = 'complete';
+    else if (i < 5) status = 'in_progress';
+    if (missing && (name === 'Medical Card' || name === 'CDL Verification') && missing.toLowerCase().includes('medical') && name === 'Medical Card') status = 'missing_document';
+    return { id: uid('st'), group, name, icon, required, status, due: daysFromNow(3 + i), owner: MY_ID, notes: '' };
+  });
+}
+function seedDocs(missing: string) {
+  return DEFAULT_DOCS.map(([name, required]) => {
+    let status = 'collected';
+    if (missing && String(name).toLowerCase().includes(String(missing).toLowerCase().split(' ')[0])) status = 'missing';
+    else if (name === 'Insurance') status = 'pending';
+    else if (Math.random() < 0.12) status = 'pending';
+    return { key: uid('doc'), name, required, status, exp: name === 'Medical Card' || name === 'CDL Front' ? daysFromNow(120) : null, step: null };
+  });
+}
 
 function seedTrucks() {
   const trucks: any[] = [];
@@ -93,36 +113,122 @@ function seedCarriers() {
   }));
 }
 
-/** A driver as entered. Nothing is on file yet, so every check and document starts open. */
-function newDriver(c: any): any {
-  return {
+function seedDriver(c: any): any {
+  const exp = 2 + (c.score % 6);
+  return normalizeDriver({
     id: c.id, name: c.name, phone: c.phone, email: c.email, carrier: c.carrier, position: c.position,
-    ownerName: c.ownerName, stage: c.stage, risk: c.risk, score: c.score, missing: '',
-    cdlClass: c.cdlClass || '', cdlState: c.cdlState || '', endorsements: [], experienceYears: c.experienceYears ?? 0, location: c.location || '',
-    medicalCard: 'missing', mvr: { violations: 0, accidents: 0, dui: 0 }, psp: { crashes: 0, oos: 0 },
-    drugTest: 'missing', backgroundCheck: 'pending', clearinghouse: 'missing', stageSince: nowIso(),
-    assignedTruckId: null, steps: blankSteps(), documents: blankDocs(), activities: [],
-    aiReview: null, archived: false, application: { submitted: false, startDate: '', payRate: '', emergencyContact: '' },
+    ownerName: c.ownerName, stage: c.stage, risk: c.risk, score: c.score, missing: c.missing || '',
+    cdlClass: (c.cdl || 'TX · Class A').split('Class ')[1] || 'A', cdlState: (c.cdl || 'TX').split(' ')[0],
+    endorsements: c.position === 'Owner Operator' ? ['H', 'N', 'T'] : ['H'], experienceYears: exp, location: c.cdl?.startsWith('FL') ? 'Miami, FL' : 'Dallas, TX',
+    medicalCard: (c.missing || '').toLowerCase().includes('medical') ? 'missing' : 'valid',
+    mvr: { violations: c.risk === 'High' ? 3 : c.risk === 'Medium' ? 1 : 0, accidents: 0, dui: 0 },
+    psp: { crashes: 0, oos: c.risk === 'High' ? 2 : 0 },
+    drugTest: isEarlyStage(c.stage) ? 'missing' : 'passed', backgroundCheck: isEarlyStage(c.stage) || c.stage === 'Screening' ? 'pending' : 'clear',
+    clearinghouse: (c.missing || '').toLowerCase().includes('clearinghouse') ? 'missing' : isEarlyStage(c.stage) ? 'pending' : 'clear',
+    stageSince: daysFromNow(-(1 + (c.score % 8))),
+    assignedTruckId: null, steps: seedSteps(c.missing || ''), documents: seedDocs(c.missing || ''),
+    activities: [{ id: uid('a'), type: 'stage', title: `Entered ${c.stage}`, detail: '', at: daysFromNow(-2), user: c.ownerName }],
+    aiReview: null, archived: false, application: { submitted: !isEarlyStage(c.stage), startDate: '', payRate: '', emergencyContact: '' },
     avatarBg: avatarColor(c.name),
+  });
+}
+const isEarlyStage = (s: string) => s === 'Lead' || s === HIRING_STAGE.APPLICATION;
+
+/** Fill lifecycle defaults + migrate legacy stage names. Idempotent, so it runs
+    on every load and keeps older localStorage data working. */
+export function normalizeDriver(d: any): any {
+  d.stage = normalizeHiringStage(d.stage);
+  if (!d.lifecycle) d.lifecycle = 'hiring';
+  if (!d.appliedAt) {
+    const times = [d.stageSince, ...(d.activities || []).map((a: any) => a.at)].filter(Boolean).map((t: string) => +new Date(t)).filter((t: number) => isFinite(t));
+    d.appliedAt = times.length ? new Date(Math.min(...times)).toISOString() : nowIso();
+  }
+  if (!Array.isArray(d.tasks)) d.tasks = [];
+  if (!Array.isArray(d.checkIns)) d.checkIns = [];
+  if (!Array.isArray(d.tenures)) d.tenures = [];
+  if (!Array.isArray(d.activities)) d.activities = [];
+  if (d.nextStep === undefined) d.nextStep = null;
+  if (d.rehireEligible === undefined) d.rehireEligible = null;
+  if (d.reapplyCount === undefined) d.reapplyCount = 0;
+  if (!d.application) d.application = { submitted: false, startDate: '', payRate: '', emergencyContact: '' };
+  return d;
+}
+
+/* Build one example lifecycle driver (Active / Inactive / rehire demo data). */
+function exampleDriver(spec: any, now: number) {
+  const d = seedDriver({ id: spec.id, name: spec.name, phone: spec.phone, email: spec.email, carrier: spec.carrier, position: spec.position || 'Company Driver', ownerName: spec.owner, stage: HIRING_STAGE.HIRED, risk: spec.risk, score: spec.score, missing: '', cdl: spec.cdl });
+  d.documents.forEach((x: any) => { x.status = x.name === 'Insurance' ? 'pending' : 'collected'; });
+  d.steps.forEach((x: any) => { x.status = 'complete'; });
+  d.drugTest = 'passed'; d.backgroundCheck = 'clear'; d.clearinghouse = 'clear'; d.medicalCard = 'valid';
+  d.mvr = { violations: spec.risk === 'High' ? 3 : spec.risk === 'Medium' ? 1 : 0, accidents: 0, dui: 0 };
+  Object.assign(d, exampleLifecycleFields(spec, now));
+  if (spec.lifecycle === 'hiring' && spec.reapplied != null) {
+    ['MVR', 'PSP Report', 'Drug Test Consent', 'Clearinghouse Consent'].forEach((n) => { const x = d.documents.find((y: any) => y.name === n); if (x) x.status = 'missing'; });
+    d.drugTest = 'missing'; d.clearinghouse = 'pending';
+  }
+  const by = spec.owner;
+  d.activities = [
+    ...(spec.note ? [{ id: uid('a'), type: 'note', title: 'Note', detail: spec.note, at: new Date(now - 36e5).toISOString(), user: by }] : []),
+    ...(spec.riskReason ? [{ id: uid('a'), type: 'stage', title: `Moved: Active → At risk`, detail: `Risk: ${spec.riskReason}`, at: d.activeSince, user: by }] : []),
+    ...(spec.reapplied != null ? [{ id: uid('a'), type: 'lifecycle', title: 'Inactive → Hiring (re-applied)', detail: 'Rehire #1 — previous tenure kept. MVR, PSP, Clearinghouse and drug test reset.', at: d.lastReappliedAt, user: by }] : []),
+    ...(d.lifecycle === 'inactive' ? [{ id: uid('a'), type: 'lifecycle', title: `Active → Inactive (${d.quitType})`, detail: `Reason: ${d.quitReason}. Rehire eligible: ${d.rehireEligible === true ? 'Yes' : d.rehireEligible === false ? 'No' : 'Not reviewed'}`, at: d.inactiveSince, user: by }] : []),
+    ...(spec.lostReason ? [{ id: uid('a'), type: 'stage', title: `Moved to ${HIRING_STAGE.LOST}`, detail: spec.lostReason, at: d.stageSince, user: by }] : []),
+    ...(d.hireDate ? [{ id: uid('a'), type: 'lifecycle', title: 'Hiring → Active · First 90 days', detail: `Hire date ${fmtDate(d.hireDate)}`, at: d.hireDate, user: by }] : []),
+    { id: uid('a'), type: 'stage', title: 'Application received', detail: spec.lane, at: d.appliedAt, user: by },
+  ];
+  d.aiReview = null;
+  return d;
+}
+
+/* One-time schema v2 upgrade: lifecycle fields, example Active/Inactive drivers
+   and deterministic demo states (next steps, e-sign) on the stock seed drivers. */
+function upgradeToV2() {
+  const now = Date.now();
+  store.drivers.forEach(normalizeDriver);
+  const NEXT: Record<string, [string, number] | null> = {
+    p1: ['Request DOT medical card', -1], p2: null, p3: ['Review PSP & advance to offer', 1], p4: ['Follow up on offer e-sign', 0],
+    p5: ['Confirm orientation & truck', 1], p6: ['Send application link', 1], p7: null, p8: ['Pull PSP report', 1], p9: ['Confirm start date', 2], p10: ['Start 90-day onboarding', 0],
   };
+  store.drivers.forEach((d: any) => {
+    if (!(d.id in NEXT) || d.nextStep) return;
+    const n = NEXT[d.id];
+    d.nextStep = n ? { title: n[0], due: new Date(now + n[1] * 864e5).toISOString(), status: 'open' } : null;
+  });
+  const byId = (id: string, stage: string) => store.drivers.find((d: any) => d.id === id && d.stage === stage && d.lifecycle === 'hiring');
+  const p3 = byId('p3', HIRING_STAGE.DOCS);
+  if (p3) { ['CDL Front', 'CDL Back', 'Medical Card', 'MVR', 'PSP Report', 'Clearinghouse Consent', 'Drug Test Consent'].forEach((n) => { const x = p3.documents.find((y: any) => y.name === n); if (x) x.status = 'collected'; }); p3.drugTest = 'passed'; p3.clearinghouse = 'clear'; p3.medicalCard = 'valid'; }
+  const p4 = byId('p4', HIRING_STAGE.OFFER);
+  if (p4 && !p4.esign) p4.esign = { status: 'viewed', at: new Date(now - 5 * 36e5).toISOString(), title: 'Offer package' };
+  const p9 = byId('p9', HIRING_STAGE.OFFER);
+  if (p9 && !p9.esign) p9.esign = { status: 'sent', at: new Date(now - 864e5).toISOString(), title: 'Offer package' };
+  const p10 = byId('p10', HIRING_STAGE.HIRED);
+  if (p10 && !p10.assignedTruckId && !p10.truckNo) { p10.truckNo = '110'; const w9 = p10.documents.find((y: any) => y.name === 'W-9'); if (w9) w9.status = 'collected'; }
+  const names = new Set(store.drivers.map((d: any) => String(d.name).toLowerCase()));
+  EXAMPLE_DRIVER_SPECS.forEach((spec) => { if (!names.has(spec.name.toLowerCase())) store.drivers.push(exampleDriver(spec, now)); });
 }
 
 /* ───────── persistence ───────── */
 const LS = 'qh_hire_v1';
 function load(): any | null { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
-function persist() { try { localStorage.setItem(LS, JSON.stringify({ drivers: store.drivers, carriers: store.carriers, trucks: store.trucks })); } catch { /* quota */ } }
+const SCHEMA = 2;
+function persist() { try { localStorage.setItem(LS, JSON.stringify({ schema: SCHEMA, drivers: store.drivers, carriers: store.carriers, trucks: store.trucks })); } catch { /* quota */ } }
 
 export const store: any = { drivers: [], carriers: [], trucks: [] };
 (function init() {
   const s = load();
-  const all = s?.drivers || []; const samples = all.filter(isSamplePerson);
-  store.drivers = all.filter((d: any) => !isSamplePerson(d)); store.carriers = s?.carriers || seedCarriers(); store.trucks = s?.trucks || seedTrucks();
-  const freed = new Set(samples.map((d: any) => d.assignedTruckId).filter(Boolean));
-  store.trucks.forEach((t: any) => { if (freed.has(t.id)) t.status = 'Available'; });
-  if (!s || samples.length) persist();
+  if (s && Array.isArray(s.drivers)) {
+    store.drivers = s.drivers; store.carriers = s.carriers || seedCarriers(); store.trucks = s.trucks || seedTrucks();
+    if ((s.schema || 1) < SCHEMA) { upgradeToV2(); persist(); } else store.drivers.forEach(normalizeDriver);
+  } else { store.drivers = CANDS.map(seedDriver); store.carriers = seedCarriers(); store.trucks = seedTrucks(); upgradeToV2(); persist(); }
 })();
 
 const listeners = new Set<() => void>();
+function hydrate(s: any) { store.drivers = s.drivers || []; store.carriers = s.carriers || []; store.trucks = s.trucks || []; store.drivers.forEach(normalizeDriver); }
+/** Another tab, or a teammate's change arriving through sync. */
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => {
+  if (e.key !== LS || !e.newValue) return;
+  try { hydrate(JSON.parse(e.newValue)); listeners.forEach((l) => l()); } catch { /* ignore */ }
+});
 const emit = () => { persist(); listeners.forEach((l) => l()); };
 export function useHire() {
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -150,7 +256,7 @@ export function computeAIReview(d: any) {
   else if (d.mvr.violations > 0) { risks.push(`${d.mvr.violations} moving violation${d.mvr.violations > 1 ? 's' : ''} (within ${d.carrier} policy)`); score -= 4 * d.mvr.violations; }
   if (d.mvr.dui > pol.maxDUI) { conflicts.push('DUI on record exceeds carrier policy'); failed.push('MVR'); score -= 30; }
   if (d.psp.oos > 0) { risks.push(`${d.psp.oos} out-of-service inspection${d.psp.oos > 1 ? 's' : ''} on PSP`); score -= 5 * d.psp.oos; }
-  if (d.experienceYears < pol.minExperienceYears) { conflicts.push(`Experience ${d.experienceYears}y below ${pol.minExperienceYears}y minimum`); score -= 16; }
+  if (d.experienceYears != null && d.experienceYears < pol.minExperienceYears) { conflicts.push(`Experience ${d.experienceYears}y below ${pol.minExperienceYears}y minimum`); score -= 16; }
 
   // carrier insurance must be active for a driver to be cleared under it
   const activeIns = (carrier?.insurance || []).filter((i: any) => i.active);
@@ -211,17 +317,23 @@ export const svc = {
 
   log(id: string, type: string, title: string, detail = '') {
     const d = this.driver(id); if (!d) return;
-    d.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: meName() });
+    d.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: MY_NAME });
     shellSvc.logActivity(type, `${d.name}: ${title}`, detail, { type: 'driver', id });
     emit();
   },
   update(id: string, patch: any) { const d = this.driver(id); if (!d) return; Object.assign(d, patch); emit(); },
+  /** Replace a driver wholesale (used to restore an undo snapshot). */
+  replace(rec: any) { const i = store.drivers.findIndex((d: any) => d.id === rec.id); if (i >= 0) store.drivers[i] = rec; else store.drivers.unshift(rec); emit(); },
+  remove(id: string) { store.drivers = store.drivers.filter((d: any) => d.id !== id); emit(); },
+  replaceAll(drivers: any[]) { store.drivers = drivers; emit(); },
+  /** Persist + notify after a caller mutated a driver in place. */
+  touch() { emit(); },
 
   setStepStatus(id: string, stepId: string, status: string) {
     const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); if (!s) return;
     s.status = status; this.log(id, 'step', `${s.name} → ${STEP_STATUS_META[status]?.label || status}`);
   },
-  addStep(id: string, group: string, name: string) { const d = this.driver(id); if (!d) return; d.steps.push({ id: uid('st'), group, name, icon: 'fileText', required: false, status: 'not_started', due: daysFromNow(5), owner: '', notes: '' }); this.log(id, 'step', `Added step "${name}"`); },
+  addStep(id: string, group: string, name: string) { const d = this.driver(id); if (!d) return; d.steps.push({ id: uid('st'), group, name, icon: 'fileText', required: false, status: 'not_started', due: daysFromNow(5), owner: MY_ID, notes: '' }); this.log(id, 'step', `Added step "${name}"`); },
   removeStep(id: string, stepId: string) { const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); d.steps = d.steps.filter((x: any) => x.id !== stepId); this.log(id, 'step', `Removed step "${s?.name || ''}"`); },
   toggleStepRequired(id: string, stepId: string) { const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); if (s) { s.required = !s.required; emit(); } },
   moveStep(id: string, stepId: string, dir: number) {
@@ -251,19 +363,35 @@ export const svc = {
   },
   requestDocs(id: string, names: string[]) { const d = this.driver(id); if (!d) return; names.forEach((n) => { const doc = d.documents.find((x: any) => x.name === n); if (doc && doc.status === 'missing') doc.status = 'pending'; }); this.log(id, 'request', `Requested ${names.length} document${names.length > 1 ? 's' : ''} from driver`, names.join(', ')); },
 
-  assignTruck(id: string, truckId: string) { const d = this.driver(id); if (!d) return; d.assignedTruckId = truckId; const t = store.trucks.find((x: any) => x.id === truckId); if (t) t.status = 'Assigned'; this.log(id, 'truck', `Assigned truck — Unit ${t?.unit || ''}`); },
+  assignTruck(id: string, truckId: string) { const d = this.driver(id); if (!d) return; const old = store.trucks.find((x: any) => x.id === d.assignedTruckId); if (old && old.id !== truckId) old.status = 'Available'; d.assignedTruckId = truckId; const t = store.trucks.find((x: any) => x.id === truckId); if (t) t.status = 'Assigned'; this.log(id, 'truck', `Assigned truck — Unit ${t?.unit || ''}`); },
   changeCarrier(id: string, carrier: string) { const d = this.driver(id); if (!d) return; d.carrier = carrier; d.assignedTruckId = null; this.log(id, 'carrier', `Hiring carrier changed to ${carrier}`); },
 
-  moveStage(id: string, stage: string) { const d = this.driver(id); if (!d || d.stage === stage) return; d.stage = stage; d.stageSince = nowIso(); this.log(id, 'stage', `Moved to ${stage}`); },
+  moveStage(id: string, stage: string, detail = '') { const d = this.driver(id); if (!d) return; stage = normalizeHiringStage(stage); if (d.stage === stage) return; const from = d.stage; d.stage = stage; d.stageSince = nowIso(); this.log(id, 'stage', `Moved: ${stageTitle(from)} → ${stageTitle(stage)}`, detail); },
   archive(id: string, reason: string) { const d = this.driver(id); if (!d) return; d.archived = true; this.log(id, 'archive', 'Candidate archived', reason); },
   unarchive(id: string) { const d = this.driver(id); if (!d) return; d.archived = false; this.log(id, 'archive', 'Candidate restored'); },
 
-  addDriver(fields: any, stage = 'Lead') {
-    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', ownerName: meName(), stage, ...fields };
-    const d = newDriver(base);
+  addDriver(fields: any, stage: string = HIRING_STAGE.APPLICATION) {
+    stage = normalizeHiringStage(stage);
+    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', missing: '', cdl: `${(fields.cdlState || 'TX')} · Class ${fields.cdlClass || 'A'}`, ownerName: MY_NAME, ...fields, stage };
+    const d = seedDriver(base);
+    // keep extra lifecycle / profile fields (leadId, source, lifecycle, hireDate…)
+    const { cdl: _c, stage: _s, ...extra } = fields; void _c; void _s;
+    // a new person has nothing on file: only the examples come with made-up checks
+    Object.assign(d, {
+      cdlClass: fields.cdlClass || '', cdlState: fields.cdlState || '', endorsements: [], experienceYears: null, location: '', score: null, risk: '', missing: '',
+      medicalCard: 'missing', mvr: { violations: 0, accidents: 0, dui: 0 }, psp: { crashes: 0, oos: 0 }, drugTest: 'missing', backgroundCheck: 'pending', clearinghouse: 'pending',
+      steps: d.steps.map((s: any) => ({ ...s, status: 'not_started' })), documents: d.documents.map((x: any) => ({ ...x, status: 'missing', exp: null })),
+      application: { submitted: false, startDate: '', payRate: '', emergencyContact: '' },
+    });
+    Object.assign(d, extra);
+    if (!d.carrier) d.carrier = COMPANY;
+    d.stageSince = nowIso();
+    if (!fields.appliedAt) d.appliedAt = nowIso();
+    d.activities = [];
+    normalizeDriver(d);
     d.aiReview = computeAIReview(d);
     store.drivers.unshift(d);
-    this.log(d.id, 'stage', `Candidate created in ${stage}`);
+    this.log(d.id, 'stage', d.lifecycle === 'hiring' ? `Candidate created in ${stage}` : `Driver record created (${d.lifecycle})`);
     return d;
   },
 
@@ -276,7 +404,7 @@ export const svc = {
 
   /* carrier folders */
   carrier(id: string) { return store.carriers.find((c: any) => c.id === id); },
-  logCarrier(id: string, type: string, title: string, detail = '') { const c = this.carrier(id); if (!c) return; c.activities = c.activities || []; c.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: meName() }); shellSvc.logActivity(type, `${c.name}: ${title}`, detail, { type: 'carrier', id }); emit(); },
+  logCarrier(id: string, type: string, title: string, detail = '') { const c = this.carrier(id); if (!c) return; c.activities = c.activities || []; c.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: MY_NAME }); shellSvc.logActivity(type, `${c.name}: ${title}`, detail, { type: 'carrier', id }); emit(); },
   addCarrier(fields: any) {
     const c = { id: uid('car'), name: fields.name, dot: fields.dot || '', mc: fields.mc || '', status: fields.status || 'pending', address: fields.address || '', phone: fields.phone || '', dba: fields.dba || '', contact: fields.contact || '', email: fields.email || '', policy: { maxMovingViolations: 2, maxAccidents: 1, maxDUI: 0, minExperienceYears: 1 }, insurance: [], forms: [], notes: '', activities: [] };
     store.carriers.unshift(c); this.logCarrier(c.id, 'carrier', 'Carrier folder created'); return c;

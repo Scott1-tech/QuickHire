@@ -1,31 +1,33 @@
 import React from 'react';
-import { initials, meId } from '../team/store';
+import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { Card, EmptyState, primaryBtn, ghostBtn, Toggle } from '../esign/ui';
-import { useRecruit, svc, owner, SCORE_META, isOverdue, daysInStage, stageByName, fmtAgo, fmtDate, dueLabel } from './store';
+import { useRecruit, svc, USERS, SCORE_META, isOverdue, daysInStage, stageByName, fmtAgo, fmtDate, dueLabel } from './store';
+import { LEAD_STAGE } from '../pipes/stages';
 
+const owner = (id: string) => USERS.find((u) => u.id === id);
 function isToday(iso: string) { if (!iso) return false; const d = new Date(iso); const n = new Date(); return d.toDateString() === n.toDateString(); }
 
 /* ───────── Recruiter dashboard ───────── */
 export function RecruitDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const store = useRecruit(); void store;
-  const me = meId();
-  const mine = store.leads.filter((l: any) => !l.archived);
+  const me = MY_ID;
+  const mine = svc.visibleLeads(me).filter((l: any) => !l.archived && !stageByName(l.stageName)?.terminal);
   const dueToday = mine.filter((l: any) => l.nextAction?.status === 'open' && isToday(l.nextAction?.due));
   const overdueFollow = mine.filter((l: any) => l.nextAction?.status === 'open' && l.nextAction?.due && +new Date(l.nextAction.due) < Date.now());
-  const assigned = mine.filter((l: any) => !!me && l.ownerId === me);
-  const hot = mine.filter((l: any) => l.scoreLabel === 'High quality');
+  const assigned = mine.filter((l: any) => l.ownerId === me);
+  const hot = mine.filter((l: any) => l.scoreLabel === 'Hot Lead');
   const waiting = mine.filter((l: any) => isOverdue(l));
-  const ready = mine.filter((l: any) => l.stageName === 'Ready for Review');
-  const archived = store.leads.filter((l: any) => l.archived).sort((a: any, b: any) => +new Date(b.archiveReport?.archivedAt || 0) - +new Date(a.archiveReport?.archivedAt || 0)).slice(0, 6);
-  const recs = svc.recommendations();
+  const ready = mine.filter((l: any) => l.stageName === LEAD_STAGE.QUALIFIED);
+  const archived = svc.visibleLeads(me).filter((l: any) => l.archived).sort((a: any, b: any) => +new Date(b.archiveReport?.archivedAt || 0) - +new Date(a.archiveReport?.archivedAt || 0)).slice(0, 6);
+  const recs = svc.recommendations(me);
 
   const kpis = [
     { label: 'My assigned', value: assigned.length, icon: 'user', color: '#007AFF' },
     { label: 'Due today', value: dueToday.length, icon: 'clock', color: '#FF9F0A' },
     { label: 'Overdue', value: overdueFollow.length, icon: 'alert', color: '#FF453A' },
-    { label: 'High-quality leads', value: hot.length, icon: 'zap', color: '#FF375F' },
+    { label: 'Hot leads', value: hot.length, icon: 'zap', color: '#FF375F' },
   ];
 
   return <div style={{ maxWidth: 1180, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -50,8 +52,8 @@ export function RecruitDashboard({ onOpen }: { onOpen: (id: string) => void }) {
       <ListCard title="Follow-ups due today" icon="clock" leads={dueToday} onOpen={onOpen} sub={(l: any) => dueLabel(l.nextAction?.due)} />
       <ListCard title="Overdue follow-ups" icon="alert" leads={overdueFollow} onOpen={onOpen} tone="#C62820" sub={(l: any) => dueLabel(l.nextAction?.due)} />
       <ListCard title="Drivers waiting too long" icon="clock" leads={waiting} onOpen={onOpen} sub={(l: any) => `${daysInStage(l)}d in ${l.stageName}`} />
-      <ListCard title="High-quality leads" icon="zap" leads={hot} onOpen={onOpen} tone="#FF375F" sub={(l: any) => `Score ${l.score}`} />
-      <ListCard title="Ready for decision" icon="checkCircle" leads={ready} onOpen={onOpen} sub={(l: any) => l.stageName} />
+      <ListCard title="Hot leads" icon="zap" leads={hot} onOpen={onOpen} tone="#FF375F" sub={(l: any) => `Score ${l.score}`} />
+      <ListCard title="Qualified — move to Hiring" icon="checkCircle" leads={ready} onOpen={onOpen} sub={(l: any) => l.stageName} />
       <ListCard title="Recently archived" icon="ban" leads={archived} onOpen={onOpen} sub={(l: any) => l.closeReason || 'archived'} />
     </div>
   </div>;
@@ -61,7 +63,7 @@ function ListCard({ title, icon, leads, onOpen, sub, tone }: any) {
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}><Icon name={icon} size={15} style={{ color: tone || T.muted }} /><span style={{ fontSize: 13.5, fontWeight: 650 }}>{title}</span><span style={{ fontSize: 11.5, color: T.faint, marginLeft: 'auto' }}>{leads.length}</span></div>
     {leads.length === 0 ? <div style={{ fontSize: 12, color: T.faint, padding: '6px 0' }}>None</div>
       : leads.slice(0, 6).map((l: any) => <Hover key={l.id} as="button" onClick={() => onOpen(l.id)} style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', textAlign: 'left', padding: '7px 0', border: 'none', background: 'transparent', cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.03)' }}>
-        <span style={{ width: 24, height: 24, flex: 'none', borderRadius: 999, background: '#007AFF', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 650 }}>{owner(l.ownerId) ? initials(owner(l.ownerId)!.name) : '?'}</span>
+        <span style={{ width: 24, height: 24, flex: 'none', borderRadius: 999, background: '#007AFF', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 650 }}>{l.ownerId}</span>
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.name}</div><div style={{ fontSize: 11, color: tone || T.faint }}>{sub(l)}</div></div>
       </Hover>)}
   </Card>;
@@ -73,7 +75,7 @@ export function RecruitReports() {
   const a = svc.analytics();
   const kpis = [
     { label: 'Total leads', value: a.totalLeads }, { label: 'New leads', value: a.newLeads },
-    { label: 'Hired', value: a.hired, color: '#248A3D' }, { label: 'Rejected', value: a.rejected, color: '#C62820' },
+    { label: 'To Hiring', value: a.hired, color: '#248A3D' }, { label: 'Rejected', value: a.rejected, color: '#C62820' },
     { label: 'Refused', value: a.refused, color: '#A05A00' }, { label: 'Conversion', value: a.conversion + '%', color: '#007AFF' },
     { label: 'Avg time to hire', value: a.avgHoursToHire != null ? (a.avgHoursToHire >= 24 ? Math.round(a.avgHoursToHire / 24) + 'd' : a.avgHoursToHire + 'h') : '—' },
     { label: 'Anna conversion', value: a.annaConversion + '%', color: '#FF375F' },
@@ -107,12 +109,12 @@ export function RecruitReports() {
 
     <Card style={{ padding: 16 }}>
       <H>Recruiter performance</H>
-      <Table cols={['Recruiter', 'Leads', 'Active', 'Hired', 'Overdue']} rows={a.perRecruiter.map((r: any) => [r.name, r.leads, r.active, r.hired, r.overdue])} highlightLast="#C62820" />
+      <Table cols={['Recruiter', 'Leads', 'Open', 'To Hiring', 'Overdue']} rows={a.perRecruiter.map((r: any) => [r.name, r.leads, r.active, r.hired, r.overdue])} highlightLast="#C62820" />
     </Card>
     <Card style={{ padding: 16 }}>
       <H>Lead source performance</H>
-      <Table cols={['Source', 'Leads', 'Hired', 'Hire rate']} rows={a.perSource.map((s: any) => [s.source, s.leads, s.hired, s.leads ? Math.round((s.hired / s.leads) * 100) + '%' : '—'])} />
-      <div style={{ fontSize: 11.5, color: T.faint, marginTop: 10 }}>Anna AI: {a.annaLeads} leads · {a.annaHired} hired · {a.annaConversion}% conversion.</div>
+      <Table cols={['Source', 'Leads', 'To Hiring', 'Rate']} rows={a.perSource.map((s: any) => [s.source, s.leads, s.hired, s.leads ? Math.round((s.hired / s.leads) * 100) + '%' : '—'])} />
+      <div style={{ fontSize: 11.5, color: T.faint, marginTop: 10 }}>Anna AI: {a.annaLeads} leads · {a.annaHired} moved to Hiring · {a.annaConversion}% conversion.</div>
     </Card>
   </div>;
 }
@@ -132,7 +134,7 @@ function Table({ cols, rows, highlightLast }: any) {
 export function RecruitArchive({ onOpen, toast }: { onOpen: (id: string) => void; toast: any }) {
   const store = useRecruit(); void store;
   const [q, setQ] = React.useState('');
-  const archived = store.leads.filter((l: any) => l.archived && (!q || l.name.toLowerCase().includes(q.toLowerCase())))
+  const archived = svc.visibleLeads(MY_ID).filter((l: any) => l.archived && (!q || l.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a: any, b: any) => +new Date(b.archiveReport?.archivedAt || 0) - +new Date(a.archiveReport?.archivedAt || 0));
   return <div style={{ maxWidth: 1000, margin: '0 auto' }}>
     <div style={{ position: 'relative', maxWidth: 320, marginBottom: 14 }}>
@@ -148,7 +150,7 @@ export function RecruitArchive({ onOpen, toast }: { onOpen: (id: string) => void
               <span style={{ fontSize: 11, fontWeight: 600, color: '#6E6E73', background: '#F2F2F7', borderRadius: 999, padding: '2px 9px', textTransform: 'capitalize' }}>{(l.decision || 'archived').replace(/_/g, ' ')}</span>
               {l.canContactAgain ? <span style={{ fontSize: 10.5, fontWeight: 600, color: '#248A3D', background: 'rgba(52,199,89,0.12)', borderRadius: 999, padding: '2px 8px' }}>Can re-contact</span> : <span style={{ fontSize: 10.5, fontWeight: 600, color: '#C62820', background: 'rgba(255,69,58,0.1)', borderRadius: 999, padding: '2px 8px' }}>Do not contact</span>}
             </div>
-            <div style={{ fontSize: 12.5, color: T.muted, marginTop: 4 }}>Reason: {l.closeReason || '—'} · owner {owner(l.ownerId)?.name || 'nobody'} · archived {fmtDate(l.archiveReport?.archivedAt)}</div>
+            <div style={{ fontSize: 12.5, color: T.muted, marginTop: 4 }}>Reason: {l.closeReason || '—'} · owner {owner(l.ownerId)?.name} · archived {fmtDate(l.archiveReport?.archivedAt)}</div>
             <div style={{ fontSize: 11.5, color: T.faint, marginTop: 2 }}>{(l.archiveReport?.timeline || l.activities || []).length} timeline events · {(l.archiveReport?.documents || l.documents || []).length} documents</div>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -179,8 +181,8 @@ export function RecruitAutomations({ toast }: { toast: any }) {
       {last && <div style={{ marginTop: 12, fontSize: 12.5, color: T.muted, padding: '10px 12px', borderRadius: 10, background: '#F2F2F7' }}>Last run: {last.flagged} flagged · {last.escalated} escalated · {last.advanced} auto-advanced · {last.rescored} rescored.</div>}
     </Card>
     <Card style={{ padding: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}><Icon name="sparkles" size={16} style={{ color: '#007AFF' }} /><h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Lead quality</h2></div>
-      <p style={{ margin: 0, fontSize: 13, color: T.muted }}>Every lead is rated from its license, experience, start date, interest, accidents, screening checks and replies. High quality is 75 or more, medium 50 to 74, low under 50. Until license and experience are known, a lead shows "Not enough info". Open a lead to see the reasons.</p>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}><Icon name="sparkles" size={16} style={{ color: '#007AFF' }} /><h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Anna scoring automation</h2></div>
+      <p style={{ margin: 0, fontSize: 13, color: T.muted }}>Driver scores update automatically from experience, license, availability, interest, location, consent and reply speed. Inbound replies raise the score; opt-outs drop it. Labels: Hot Lead ≥85, Good Fit ≥70, Needs Review ≥55, Low Fit ≥40, else Do Not Proceed.</p>
     </Card>
   </div>;
 }

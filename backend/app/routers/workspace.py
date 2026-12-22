@@ -1,0 +1,122 @@
+"""Sync API: teammates push their changes and pull everyone else's."""
+import json
+from html import escape
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from .. import messaging
+from .. import workspace as ws
+from ..db import async_session
+from ..deps import require_user
+from ..errors import error
+from ..esign.engine import EMAIL
+from ..esign.service import shared_view, staff_edit
+from ..models import WsItem
+
+router = APIRouter()
+
+
+@router.get("/api/workspace/changes")
+async def pull(since: int = 0, _user=Depends(require_user)):
+    return await ws.changes(max(0, since))
+
+
+@router.post("/api/workspace/push")
+async def push(request: Request, user=Depends(require_user)):
+    try:
+        items = (await request.json())["items"]
+        assert isinstance(items, list) and len(items) <= 200
+    except (ValueError, KeyError, TypeError, AssertionError):
+        raise error(400, "Send up to 200 items")
+    for it in items:
+        if not isinstance(it, dict) or it.get("c") not in ws.COLLECTIONS or not ws.ID_RE.match(str(it.get("id") or "")):
+            raise error(400, "Unknown collection or invalid id")
+        if it.get("data") is not None and (not isinstance(it["data"], dict) or len(json.dumps(it["data"])) > ws.MAX_ITEM):
+            raise error(413, f"Record {it['id']} is too large")
+    results = []
+    async with ws.LOCK, async_session() as s:
+        await ws.hold(s)  # so nothing changes between the revision check and the write
+        for it in items:
+            row = await s.get(WsItem, (it["c"], it["id"]))
+            base, data = int(it.get("base") or 0), it.get("data")
+            if row and row.rev != base:
+                results.append({**ws.out(row), "conflict": True})
+                continue
+            if it["c"] == "esign.envelopes":
+                kept = await staff_edit(s, it["id"], data)
+                if kept is not None:  # sent envelopes belong to the server
+                    results.append({**ws.out(await ws.write(s, it["c"], it["id"], shared_view(kept), user.name)), "conflict": True})
+                    continue
+            if not row and data is None:
+                results.append({"c": it["c"], "id": it["id"], "rev": 0})
+                continue
+            row = await ws.write(s, it["c"], it["id"], data, user.name)
+            results.append({"c": it["c"], "id": it["id"], "rev": row.rev})
+        await s.commit()
+    return {"results": results}
+
+
+@router.put("/api/workspace/blobs/{bid}")
+async def upload(bid: str, request: Request, user=Depends(require_user)):
+    if not ws.ID_RE.match(bid) or bid.startswith(("signed_", "att_")):
+        raise error(400, "Invalid file id")
+    data = await read_limited(request, ws.MAX_BLOB)
+    try:
+        return {"id": bid, "sha256": await ws.put_blob(bid, request.headers.get("content-type") or "application/octet-stream", data, user.name)}
+    except ValueError as e:
+        raise error(409, str(e))
+
+
+@router.get("/api/workspace/blobs/{bid}")
+async def download(bid: str, _user=Depends(require_user)):
+    b = await ws.get_blob(bid)
+    if not b:
+        raise error(404, "File not found")
+    return file_response(b.bytes, b.type, b.id)
+
+
+@router.post("/api/messages/sms")
+async def send_sms(request: Request, user=Depends(require_user)):
+    try:
+        b = await request.json()
+        to, body = str(b["to"]).strip()[:40], str(b["body"]).strip()[:1600]
+    except (ValueError, KeyError, TypeError):
+        raise error(400, "Send a phone number and a message")
+    if not to or not body:
+        raise error(400, "Send a phone number and a message")
+    res = await messaging.deliver_sms(to, body)
+    if not res.get("sent"):
+        raise error(502, res.get("reason") or "The message could not be sent")
+    return {"sent": True}
+
+
+@router.post("/api/messages/email")
+async def send_email(request: Request, user=Depends(require_user)):
+    try:
+        b = await request.json()
+        to, subject, body = (str(b[k]).strip() for k in ("to", "subject", "body"))
+    except (ValueError, KeyError, TypeError):
+        raise error(400, "Send an address, a subject and a message")
+    if not EMAIL.match(to) or not body:
+        raise error(400, "This person has no email address" if not to else "Write a message to a valid address")
+    res = await messaging.deliver_email(to, subject[:300] or "(no subject)", f'<div style="font-family:Arial,sans-serif;white-space:pre-wrap">{escape(body[:20000])}</div>', body[:20000], reply_to=user.email)
+    if not res.get("sent"):
+        raise error(502, res.get("reason") or "The email could not be sent")
+    return {"sent": True}
+
+
+async def read_limited(request: Request, limit: int) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise error(413, f"Files can be up to {limit // 1024 // 1024} MB")
+    if not data:
+        raise error(400, "The file is empty")
+    return bytes(data)
+
+
+def file_response(data: bytes, kind: str, name: str) -> Response:
+    # Uploaded files are never rendered on our own origin.
+    return Response(data, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff",
+                                                    "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"})

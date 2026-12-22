@@ -1,494 +1,249 @@
-import { meId, meName } from '../team/store';
+/* One driver, one page: where they are, the next thing to do, the whole file,
+   and everything that was said. */
 import React from 'react';
-import { Hover } from '../lib/dc';
-import { T, Icon, Avatar, useToasts, ToastHost } from '../tasks/lib';
-import { Card, Modal, Field, Input, Select, Textarea, primaryBtn, ghostBtn, Toggle, EmptyState } from '../esign/ui';
-import { EmploymentVerification } from '../comms/pev';
-import { addExternalTask, makeTask } from '../tasks/bus';
-import { pickAndSave, openFile } from '../shell/files';
-import {
-  useHire, svc, AI_STATUS_META, STEP_STATUS_META, STEP_STATUSES, STEP_GROUPS, DOC_STATUS_META,
-  completeness, initials, fmtAgo, fmtDate, STAGES,
-} from './store';
-import { store as esignStore } from '../esign/store';
+import { COMPANY, session } from '../shell/session';
+import { Avatar, T, Icon, ToastHost, useToasts } from '../tasks/lib';
+import { Btn, Card, Dropdown, Input, MenuItem, MenuSep, Modal, Select, Textarea, inputStyle } from '../esign/ui';
+import { PhoneLink } from '../phone/PhoneLink';
+import { CopyText } from '../shell/CopyText';
+import { TimeAgo } from '../shell/TimeAgo';
+import { showUndo } from '../shell/undo';
+import { isTypingTarget } from '../shell/shortcuts';
+import { openFile, pickAndSave, removeFile, saveFile } from '../shell/files';
+import { appNav } from '../shell/nav';
+import { requestIntent } from '../shell/intents';
+import { SlaChip, useViewportWidth } from '../pipes/ui';
+import { StageBar } from '../pipes/StageBar';
+import { useMoveFlow } from '../pipes/MoveFlow';
+import { EditRow, Editable, customEditable, plain } from '../pipes/RecordCard';
+import { pipeCfg } from '../pipes/config';
+import { RECRUITERS } from '../pipes/stages';
+import { daysInStage, finalStages, fmtDay, nextStageOf, nextStepOf, ownerOf, pipeOfDriver, recordSla, stageDef, stageOf, suggestedNextStep, titleOf } from '../pipes/lifecycle';
+import * as S from '../pipes/service';
+import { useEsign } from '../esign/store';
+import { STATUS_META } from '../esign/model';
+import * as remote from '../esign/remote';
+import { CATALOG } from '../esign/catalog';
+import { svc as comms, useComms } from '../comms/store';
+import { svc, useHire } from './store';
+import { FileItem, GROUPS, ItemState, driverFile, nextFor, policyCheck, progress } from './file';
+import { canEmail, canText, prepareSigning, requestItems, requestText, sendEmail, sendText, setExpiry, setItem, unassignTruck } from './send';
+import { WorkHistory } from './WorkHistory';
 
-const BG = '#F5F6F8';
-const TABS = ['Overview', 'Application', 'Checklist', 'Documents', 'DocuSign', 'Messages', 'PEV', 'Activity'];
+type Toast = (t: string, k?: string) => void;
+const LOOK: Record<ItemState, { icon: string; color: string; bg: string; label: string }> = {
+  done: { icon: 'check', color: '#248A3D', bg: 'rgba(52,199,89,0.14)', label: 'Done' }, waiting: { icon: 'clock', color: '#0066CC', bg: 'rgba(0,122,255,0.11)', label: 'Waiting' },
+  expiring: { icon: 'clock', color: '#A05A00', bg: 'rgba(255,159,10,0.16)', label: 'Expiring' }, problem: { icon: 'alert', color: '#C62820', bg: 'rgba(255,59,48,0.12)', label: 'Problem' }, todo: { icon: 'circle', color: '#8E8E93', bg: '#F2F2F7', label: 'Needed' },
+};
+const FORMS = ['clearinghouse_consent', 'drug_testing_consent', 'mvr_consent', 'offer_letter', 'company_driver_agreement', 'owner_operator_agreement', 'equipment_lease', 'w9', 'psp_consent'];
 
-export default function DriverProfile({ driverId, go, onBack }: { driverId: string; go: (p: string) => void; onBack: () => void }) {
-  const store = useHire();
-  const { toasts, toast } = useToasts();
-  const [tab, setTab] = React.useState('Overview');
-  const [modal, setModal] = React.useState<any>(null);
-  const [anna, setAnna] = React.useState(false);
+export default function DriverProfile({ driverId, onBack }: { driverId: string; go: (p: string) => void; onBack: () => void }) {
+  useHire(); const es = useEsign(); useComms();
+  const { toasts, toast } = useToasts(); const vw = useViewportWidth(); const narrow = vw < 760, stacked = vw < 1120;
   const d = svc.driver(driverId);
-  React.useEffect(() => { if (d && !d.aiReview) { svc.runAIReview(driverId); } }, [driverId]); // eslint-disable-line
-  if (!d) return <div style={{ padding: 40 }}>Driver not found.</div>;
-  const review = d.aiReview || svc.ensureReview(driverId);
-  const comp = completeness(d);
+  const [tab, setTab] = React.useState<'file' | 'details' | 'history' | 'activity'>('file');
+  const [ask, setAsk] = React.useState<string[] | null>(null); const [sign, setSign] = React.useState<string[] | null>(null);
+  const [focus, setFocus] = React.useState<{ names: string[]; n: number }>({ names: [], n: 0 });
+  React.useEffect(() => { setTab('file'); setAsk(null); setSign(null); }, [driverId]);
+  const pipe = pipeOfDriver(d);
+  const say = (r: S.ActionResult) => { if (r.ok && r.undo) showUndo(r.message, r.undo.undo); else toast(r.message, r.kind === 'danger' ? 'error' : r.kind || 'success'); };
+  const onCheck = (a: any) => { if (a.kind === 'openProfile') setTab('details'); else say(S.runAction(pipe, driverId, a)); };
+  const flow = useMoveFlow(pipe, driverId, say, onCheck);
+  if (!d) return <div style={{ padding: 40, textAlign: 'center' }}><p style={{ color: T.muted }}>This driver was removed.</p><Btn onClick={onBack}>Back</Btn></div>;
 
-  const act = (type: string, label: string) => setModal({ kind: 'quick', type, label });
+  const envs = es.envelopes.filter((e) => !e.deletedAt && (e.driverId ? e.driverId === d.id : !session && (e.driverName || '').toLowerCase() === d.name.toLowerCase()));
+  const items = driverFile(d, envs); const next = nextFor(d, items); const stage = stageOf(pipe, d); const def = flow.def; const closed = !!stageDef(def, stage)?.final; const first = d.name.split(' ')[0];
+  const nextKey = nextStageOf(def, stage); const nextStage = nextKey ? stageDef(def, nextKey) : null;
+  const toSign = items.filter((i) => i.catalog && i.state === 'todo').map((i) => i.catalog!);
+  const lacking = items.filter((i) => i.group === 'driver' && i.required && i.state !== 'done').map((i) => i.name);
+  const remind = async (id: string) => { const r = await remote.remind(id); toast(r.ok ? remote.missedNote(r) || 'Reminder sent' : r.errors[0], r.ok && !r.undelivered?.length ? 'success' : 'warning'); };
+  const act = () => {
+    if (next.act === 'request') setAsk(next.names); else if (next.act === 'sign') setSign(items.filter((i) => next.names.includes(i.name) && i.catalog).map((i) => i.catalog!));
+    else if (next.act === 'remind' && next.envelopeId) void remind(next.envelopeId); else if (next.act === 'check') { setTab('file'); setFocus({ names: next.names, n: focus.n + 1 }); } else if (next.act === 'move' && nextKey) flow.move(nextKey);
+  };
+  const label = { request: 'Ask now', sign: 'Prepare to send', remind: 'Remind', check: 'Update', move: nextStage ? nextStage.label || `Move to ${titleOf(nextStage)}` : '', none: '' }[next.act];
+  const call = () => say(S.call(pipe, d.id));
+  const tabs = [['file', 'File'], ['details', 'Details'], ['history', 'Work history'], ...(stacked ? [['activity', 'Activity']] : [])] as [typeof tab, string][]; const shown = !stacked && tab === 'activity' ? 'file' : tab;
 
-  return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: BG }}>
+  return <div data-testid="driver-profile" style={{ minHeight: '100%', background: '#F5F6F8' }}>
     <ToastHost toasts={toasts} />
-    {/* header */}
-    <div style={{ flex: 'none', background: '#fff', borderBottom: `1px solid ${T.hair}`, padding: '14px 24px' }}>
-      <button onClick={onBack} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 600, color: T.muted, background: 'none', border: 'none', cursor: 'pointer', padding: 0, marginBottom: 12 }}><Icon name="chevronLeft" size={15} />Hiring Pipeline</button>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <span style={{ width: 56, height: 56, flex: 'none', borderRadius: 999, background: d.avatarBg, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, fontWeight: 650 }}>{initials(d.name)}</span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>{d.name}</h1>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 22, padding: '0 9px', borderRadius: 999, background: AI_STATUS_META[review.status].bg, color: AI_STATUS_META[review.status].color, fontSize: 11.5, fontWeight: 650 }}><Icon name="sparkles" size={12} />{AI_STATUS_META[review.status].label}</span>
-            <button onClick={() => setModal({ kind: 'editDriver' })} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="pencil" size={13} /></button>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 6, fontSize: 12.5, color: T.muted }}>
-            <Meta icon="user" v={`${d.stage}`} /><Meta icon="building" v={d.carrier} /><Meta icon="phone" v={d.phone} /><Meta icon="mail" v={d.email} /><Meta icon="sign" v={`CDL ${d.cdlClass}`} /><Meta icon="briefcase" v={d.position} /><Meta icon="gauge" v={`Risk: ${d.risk}`} />
+    <header style={{ background: '#fff', borderBottom: `1px solid ${T.hair}`, padding: narrow ? '12px 16px 14px' : '14px 24px 16px' }}>
+      <button type="button" onClick={onBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: 0, background: 'none', padding: '4px 6px 4px 0', color: T.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}><Icon name="chevronLeft" size={15} />Back</button>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 14px' }}>
+        <Avatar name={d.name} size={narrow ? 44 : 52} />
+        <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}><h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>{d.name}</h1>{d.archived ? <span style={{ fontSize: 12, fontWeight: 650, color: '#C62820' }}>Archived</span> : !closed && <SlaChip days={daysInStage(pipe, d)} level={recordSla(def, d)} />}</div>
+          <div style={{ display: 'flex', gap: '3px 14px', flexWrap: 'wrap', alignItems: 'center', marginTop: 4, fontSize: 13, color: T.muted }}>
+            <span>{[d.position, d.carrier].filter(Boolean).join(', ') || 'No carrier yet'}</span>{d.phone && <PhoneLink phone={d.phone} name={d.name} recordId={d.id} kind="driver" />}{d.email && <CopyText text={d.email} href={`mailto:${d.email}`} label="email" />}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {[['phone', 'Call', 'call'], ['message', 'Text', 'text'], ['mail', 'Email', 'email'], ['fileText', 'Note', 'note'], ['listChecks', 'Task', 'task']].map(([icon, label, type]) =>
-            <Hover key={type} as="button" onClick={() => type === 'task' ? setModal({ kind: 'task' }) : act(type, label)} title={label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, width: 54, padding: '8px 0', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}><Icon name={icon} size={16} /><span style={{ fontSize: 10, fontWeight: 600, color: T.muted }}>{label}</span></Hover>)}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Btn icon="phone" disabled={!d.phone} onClick={call}>Call</Btn><Btn icon="mail" onClick={() => setAsk(lacking)} data-testid="ask-docs">Ask for documents</Btn><Btn icon="sign" onClick={() => setSign(toSign)} data-testid="send-sign">Send to sign</Btn>
+          <Dropdown align="right" width={230} trigger={<Btn icon="more" aria-label="More actions" />}>{(close: any) => { const go = (fn: () => void) => () => { close(); fn(); }; return <>
+            <MenuItem icon="listChecks" label="New task" onClick={go(() => { appNav().go('tasks'); requestIntent('newTask'); })} />
+            <MenuSep />{finalStages(def).filter((s) => s.name !== stage).map((s) => <MenuItem key={s.name} icon={s.final === 'lost' ? 'ban' : 'arrowRight'} label={s.label || titleOf(s)} onClick={go(() => flow.move(s.name))} />)}
+            <MenuSep /><MenuItem icon="archive" label={d.archived ? 'Restore' : 'Archive'} onClick={go(() => { if (d.archived) svc.unarchive(d.id); else { svc.archive(d.id, ''); showUndo(`${d.name} archived`, () => svc.unarchive(d.id)); } })} />
+            <MenuItem icon="trash" danger label="Delete" onClick={go(() => { onBack(); say(S.removeRecord(pipe, d.id)); })} />
+          </>; }}</Dropdown>
         </div>
       </div>
+      <StageBar def={def} stage={stage} onMove={flow.move} />
+    </header>
+
+    <div style={{ display: 'grid', gridTemplateColumns: stacked ? 'minmax(0,1fr)' : 'minmax(0,1fr) 388px', gap: 20, padding: narrow ? '16px 12px 110px' : '20px 24px 110px', maxWidth: 1360, margin: '0 auto', alignItems: 'start' }}>
+      <main style={{ minWidth: 0 }}>
+        <section data-testid="next-step" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', background: '#fff', border: `1px solid ${next.tone === 'danger' ? 'rgba(255,59,48,0.35)' : T.border}`, borderRadius: 14, padding: '16px 18px', marginBottom: 18 }}>
+          <div style={{ flex: '1 1 240px', minWidth: 0 }}><div style={{ fontSize: 17, fontWeight: 700, letterSpacing: '-0.01em', color: next.tone === 'danger' ? '#B3261E' : T.text }}>{next.title}</div>{next.body && <div style={{ fontSize: 13.5, color: T.muted, marginTop: 3, lineHeight: 1.45 }}>{next.body}</div>}</div>
+          {label && !closed && <Btn kind="primary" onClick={act} data-testid="next-act">{label}</Btn>}
+        </section>
+        <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: `1px solid ${T.border}`, marginBottom: 16, overflowX: 'auto' }}>{tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={shown === k} onClick={() => setTab(k)} style={{ height: 40, padding: '0 14px', border: 0, borderBottom: `2px solid ${shown === k ? '#007AFF' : 'transparent'}`, marginBottom: -1, background: 'none', color: shown === k ? T.text : T.muted, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' }}>{l}</button>)}</div>
+        {shown === 'file' && <FileTab d={d} items={items} envs={envs} focus={focus} toast={toast} onAsk={(n) => setAsk(n)} onSign={(k) => setSign(k)} onRemind={remind} />}
+        {shown === 'details' && <DetailsTab d={d} items={items} pipe={pipe} toast={toast} />}
+        {shown === 'history' && <WorkHistory d={d} toast={toast} />}
+        {shown === 'activity' && <Timeline d={d} toast={toast} stage={stage} />}
+      </main>
+      {!stacked && <aside style={{ position: 'sticky', top: 20, maxHeight: 'calc(100vh - 104px)', overflowY: 'auto', borderRadius: 14 }}><Timeline d={d} toast={toast} stage={stage} /></aside>}
     </div>
-
-    {/* body: 3 columns */}
-    <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-      {/* LEFT */}
-      <div style={{ width: 312, flex: 'none', borderRight: `1px solid ${T.hair}`, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <AIPanel d={d} review={review} onRerun={() => { svc.runAIReview(driverId); toast('Anna re-reviewed this driver', 'success'); }} onAnna={() => setAnna(true)} />
-        <CarrierTruckPanel d={d} toast={toast} onEdit={() => setModal({ kind: 'carrierTruck' })} />
-        <Card style={{ padding: 14 }}>
-          <Label>Actions</Label>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {[['upload', 'Upload Document', () => setModal({ kind: 'upload' })], ['mail', 'Request Missing Documents', () => setModal({ kind: 'request' })], ['send', 'Send Application', () => setModal({ kind: 'application' })], ['briefcase', 'Send Offer Package', () => setModal({ kind: 'offer' })], ['shield', 'Start Compliance Check', () => { svc.startCompliance(driverId); toast('Compliance check started', 'success'); }], ['sign', 'Open DocuSign', () => go('docusign')], ['arrowRight', 'Move Stage', () => setModal({ kind: 'stage' })], ['ban', 'Archive Candidate', () => setModal({ kind: 'archive' })]].map(([icon, label, fn]: any) =>
-              <Hover key={label} as="button" onClick={fn} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '9px 10px', border: 'none', background: 'transparent', borderRadius: 9, fontSize: 13, cursor: 'pointer', color: label === 'Archive Candidate' ? '#C62820' : T.text }} hover={{ background: label === 'Archive Candidate' ? 'rgba(255,59,48,0.07)' : 'rgba(0,0,0,0.05)' }}><Icon name={icon} size={16} style={{ color: label === 'Archive Candidate' ? '#C62820' : T.muted }} />{label}</Hover>)}
-          </div>
-        </Card>
-      </div>
-
-      {/* MIDDLE */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <div style={{ flex: 'none', display: 'flex', gap: 2, padding: '0 18px', borderBottom: `1px solid ${T.hair}`, background: '#fff', overflowX: 'auto' }}>
-          {TABS.map((t) => <button key={t} onClick={() => setTab(t)} style={{ height: 44, padding: '0 14px', border: 'none', background: 'transparent', borderBottom: `2px solid ${tab === t ? '#007AFF' : 'transparent'}`, color: tab === t ? '#007AFF' : T.muted, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>{t}</button>)}
-        </div>
-        <div style={{ flex: 1, overflowY: 'auto', padding: 18 }}>
-          {tab === 'Overview' && <Overview d={d} review={review} comp={comp} toast={toast} setModal={setModal} />}
-          {tab === 'Application' && <Application d={d} toast={toast} />}
-          {tab === 'Checklist' && <Checklist d={d} toast={toast} />}
-          {tab === 'Documents' && <Documents d={d} toast={toast} setModal={setModal} />}
-          {tab === 'DocuSign' && <DocuSignTab d={d} go={go} toast={toast} setModal={setModal} />}
-          {tab === 'Messages' && <Messages d={d} toast={toast} />}
-          {tab === 'PEV' && <EmploymentVerification contact={{ id: d.id, name: d.name, phone: d.phone, email: d.email }} />}
-          {tab === 'Activity' && <ActivityTab d={d} />}
-        </div>
-      </div>
-
-      {/* RIGHT activity */}
-      <div style={{ width: 320, flex: 'none', borderLeft: `1px solid ${T.hair}`, background: '#fff', overflowY: 'auto', padding: 16 }}>
-        <ActivityPanel d={d} toast={toast} onAdd={(type: string) => act(type, type[0].toUpperCase() + type.slice(1))} onTask={() => setModal({ kind: 'task' })} />
-      </div>
-    </div>
-
-    {/* floating */}
-    <div style={{ position: 'absolute', right: 26, bottom: 24, display: 'flex', flexDirection: 'column', gap: 10, zIndex: 30 }}>
-      <Hover as="button" onClick={() => setModal({ kind: 'task' })} title="New task" style={{ display: 'flex', alignItems: 'center', gap: 8, height: 44, padding: '0 16px', borderRadius: 999, border: `1px solid ${T.border}`, background: '#fff', boxShadow: '0 8px 24px rgba(0,0,0,0.14)', cursor: 'pointer', fontSize: 13.5, fontWeight: 600 }} hover={{ background: T.hover }}><Icon name="plus" size={17} />Task</Hover>
-      <Hover as="button" onClick={() => setAnna(true)} title="Ask Anna" style={{ display: 'flex', alignItems: 'center', gap: 8, height: 48, padding: '0 18px', borderRadius: 999, border: 'none', background: 'linear-gradient(135deg,#007AFF,#5856D6)', color: '#fff', boxShadow: '0 10px 28px rgba(0,122,255,0.4)', cursor: 'pointer', fontSize: 14, fontWeight: 650 }} hover={{ opacity: 0.94 }}><Icon name="sparkles" size={18} />Anna AI</Hover>
-    </div>
-
-    {anna && <AnnaDrawer d={d} review={review} go={go} toast={toast} onClose={() => setAnna(false)} setModal={setModal} />}
-    {modal && <ProfileModals modal={modal} d={d} go={go} toast={toast} onClose={() => setModal(null)} />}
+    {ask && <AskModal d={d} items={items} start={ask} onClose={() => setAsk(null)} toast={toast} />}
+    {sign && <SignModal d={d} items={items} start={sign} first={first} onClose={() => setSign(null)} toast={toast} />}
+    {flow.modal}
   </div>;
 }
 
-function Meta({ icon, v }: any) { return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Icon name={icon} size={13} style={{ color: '#C7C7CC' }} />{v}</span>; }
-function Label({ children, right }: any) { return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}><span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: T.faint }}>{children}</span>{right}</div>; }
-
-/* ───────── AI eligibility ───────── */
-function AIPanel({ d, review, onRerun, onAnna }: any) {
-  const m = AI_STATUS_META[review.status];
-  return <Card style={{ padding: 16, borderColor: 'rgba(0,122,255,0.18)', background: 'linear-gradient(180deg,#F7FAFF,#FFFFFF)' }}>
-    <Label right={<button onClick={onRerun} title="Re-run Anna review" style={{ display: 'flex', alignItems: 'center', gap: 4, border: 'none', background: 'transparent', color: '#007AFF', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}><Icon name="refresh" size={12} />Rerun</button>}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Icon name="sparkles" size={12} style={{ color: '#007AFF' }} />AI Eligibility</span></Label>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-      <div style={{ position: 'relative', width: 52, height: 52, flex: 'none' }}>
-        <svg width={52} height={52} style={{ transform: 'rotate(-90deg)' }}><circle cx={26} cy={26} r={23} fill="none" stroke="rgba(0,0,0,0.07)" strokeWidth={5} /><circle cx={26} cy={26} r={23} fill="none" stroke={m.color} strokeWidth={5} strokeDasharray={2 * Math.PI * 23} strokeDashoffset={2 * Math.PI * 23 * (1 - review.score / 100)} strokeLinecap="round" /></svg>
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 700, color: m.color }}>{review.score}</div>
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', height: 22, padding: '0 9px', borderRadius: 999, background: m.bg, color: m.color, fontSize: 11.5, fontWeight: 650 }}>{m.label}</span>
-        <div style={{ fontSize: 11, color: T.faint, marginTop: 4 }}>Reviewed {fmtAgo(review.reviewedAt)}</div>
-      </div>
-    </div>
-    <div style={{ fontSize: 12.5, color: T.muted, lineHeight: 1.5, marginTop: 10 }}>{review.summary}</div>
-    {review.missing.length > 0 && <Block icon="alert" color="#C62820" title="Missing items" items={review.missing} />}
-    {review.conflicts.length > 0 && <Block icon="ban" color="#C62820" title="Policy conflicts" items={review.conflicts} />}
-    {review.risks.length > 0 && <Block icon="gauge" color="#A05A00" title="Risk factors" items={review.risks} />}
-    <div style={{ marginTop: 10, padding: '9px 11px', borderRadius: 10, background: 'rgba(0,122,255,0.06)' }}>
-      <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: '#007AFF', letterSpacing: '0.04em' }}>Suggested next action</div>
-      <div style={{ fontSize: 12.5, fontWeight: 600, marginTop: 3 }}>{review.suggestedAction}</div>
-    </div>
-    <div style={{ display: 'flex', gap: 12, marginTop: 10, fontSize: 11.5 }}>
-      <div style={{ flex: 1 }}><div style={{ color: T.faint }}>Best-fit carrier</div><div style={{ fontWeight: 600 }}>{review.bestCarrier}</div></div>
-      <div style={{ flex: 1 }}><div style={{ color: T.faint }}>Best-fit truck</div><div style={{ fontWeight: 600 }}>{review.bestTruck}</div></div>
-    </div>
-    <Hover as="button" onClick={onAnna} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, width: '100%', height: 34, marginTop: 12, borderRadius: 9, border: 'none', background: 'linear-gradient(135deg,#007AFF,#5856D6)', color: '#fff', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }} hover={{ opacity: 0.93 }}><Icon name="sparkles" size={14} />Ask Anna about this driver</Hover>
-  </Card>;
-}
-function Block({ icon, color, title, items }: any) {
-  return <div style={{ marginTop: 10 }}>
-    <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', color: T.faint, letterSpacing: '0.04em', marginBottom: 4 }}>{title}</div>
-    {items.map((it: string, i: number) => <div key={i} style={{ display: 'flex', gap: 7, fontSize: 12, color: T.muted, padding: '2px 0' }}><Icon name={icon} size={13} style={{ color, flex: 'none', marginTop: 1 }} />{it}</div>)}
+/* ───────── the file ───────── */
+function FileTab({ d, items, envs, focus, toast, onAsk, onSign, onRemind }: { d: any; items: FileItem[]; envs: any[]; focus: { names: string[]; n: number }; toast: Toast; onAsk: (n: string[]) => void; onSign: (k: string[]) => void; onRemind: (id: string) => void }) {
+  const p = progress(items); const root = React.useRef<HTMLDivElement>(null); const [add, setAdd] = React.useState<string | null>(null);
+  React.useEffect(() => { if (focus.n) root.current?.querySelector(`[data-item="${CSS.escape(focus.names[0] || '')}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [focus.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePasteToUpload(d.id, toast);
+  const upload = (i: FileItem) => pickAndSave('application/pdf,image/*', (f) => { if (i.doc) svc.setDocFile(d.id, i.doc.key, f.id, f.name); else svc.addDocument(d.id, i.name, 'collected', f.id, f.name); if (i.group !== 'check') setItem(d.id, i, 'done'); toast(`${i.name} saved`, 'success'); }, (m) => toast(m, 'error'));
+  return <div ref={root} data-testid="driver-file">
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}><div role="progressbar" aria-valuenow={p.have} aria-valuemax={p.total} aria-label="Driver file" style={{ flex: 1, height: 7, borderRadius: 9, background: '#E2E4E9', overflow: 'hidden' }}><div style={{ width: `${p.total ? (p.have / p.total) * 100 : 0}%`, height: 7, background: p.have === p.total ? '#34C759' : '#007AFF' }} /></div><span style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{p.have} of {p.total} done</span></div>
+    {GROUPS.map((g) => { const list = items.filter((i) => i.group === g.key); if (!list.length) return null; const order: ItemState[] = ['problem', 'expiring', 'todo', 'waiting', 'done']; list.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+      const forms = list.filter((i) => i.catalog && i.state === 'todo').map((i) => i.catalog!); const want = g.key === 'driver' ? list.filter((i) => i.state === 'todo' || i.state === 'problem').map((i) => i.name) : [];
+      return <section key={g.key} style={{ marginBottom: 20 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}><h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{g.title}</h2><span style={{ flex: 1, fontSize: 12.5, color: T.faint }}>{g.hint}</span>
+          {want.length > 1 && <LinkBtn onClick={() => onAsk(want)}>Ask for all {want.length}</LinkBtn>}{forms.length > 1 && <LinkBtn onClick={() => onSign(forms)}>Send all {forms.length}</LinkBtn>}{g.key === 'driver' && <LinkBtn onClick={() => setAdd('')}>Add a document</LinkBtn>}</div>
+        <Card style={{ overflow: 'hidden' }}>{list.map((i, n) => <ItemRow key={i.key} d={d} i={i} first={!n} lit={focus.names.includes(i.name)} upload={() => upload(i)} onAsk={() => onAsk([i.name])} onSign={() => onSign([i.catalog || i.consent!])} onRemind={onRemind} toast={toast} />)}</Card>
+      </section>; })}
+    {envs.length > 0 && <section><h2 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 700 }}>Sent for signature</h2><Card style={{ overflow: 'hidden' }}>{envs.slice(0, 12).map((e, n) => { const m = STATUS_META[e.status]; return <button key={e.id} type="button" onClick={() => { appNav().go('docusign'); requestIntent(e.status === 'draft' ? 'prepareEnvelope' : 'openEnvelope', e.id); }} style={{ display: 'flex', width: '100%', gap: 10, alignItems: 'center', textAlign: 'left', padding: '12px 16px', border: 0, borderTop: n ? `1px solid ${T.hair}` : 0, background: 'none', cursor: 'pointer', fontFamily: 'inherit', color: T.text }}><span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600 }}>{e.title}</span><span style={{ fontSize: 12.5, fontWeight: 600, color: m?.color }}>{m?.label || e.status}</span><Icon name="chevronRight" size={15} style={{ color: T.faint }} /></button>; })}</Card></section>}
+    {add != null && <Modal title="Add a document" onClose={() => setAdd(null)} width={400} footer={<><Btn onClick={() => setAdd(null)}>Cancel</Btn><Btn kind="primary" disabled={!add.trim()} onClick={() => { svc.addDocument(d.id, add.trim(), 'missing'); setAdd(null); }}>Add</Btn></>}><Input autoFocus aria-label="Document name" placeholder="For example, Hazmat certificate" value={add} onChange={(e: any) => setAdd(e.target.value)} /></Modal>}
   </div>;
 }
-
-/* ───────── carrier + truck ───────── */
-function CarrierTruckPanel({ d, toast, onEdit }: any) {
-  const carrier = svc.carrierByName(d.carrier);
-  const trucks = svc.trucksForCarrier(d.carrier);
-  const assigned = d.assignedTruckId ? trucks.find((t: any) => t.id === d.assignedTruckId) : null;
-  return <Card style={{ padding: 14 }}>
-    <Label right={<button onClick={onEdit} style={{ border: 'none', background: 'transparent', color: '#007AFF', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>Edit</button>}>Company / Carrier / Truck</Label>
-    <Row k="Hiring company" v={d.carrier} />
-    <Row k="DOT / MC" v={`${carrier?.dot || '—'} · ${carrier?.mc || '—'}`} />
-    <Row k="Carrier status" v={carrier?.status || '—'} chip={carrier?.status === 'active' ? 'ok' : 'warn'} />
-    <Row k="Position" v={d.position} />
-    <div style={{ borderTop: `1px solid ${T.hair}`, margin: '10px 0', paddingTop: 10 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: T.faint, marginBottom: 8 }}>ASSIGNED TRUCK</div>
-      {assigned ? <>
-        <Row k="Unit" v={assigned.unit} /><Row k="VIN" v={assigned.vin} /><Row k="Plate" v={assigned.plate} />{assigned.trailer && <Row k="Trailer" v={assigned.trailer} />}<Row k="Status" v={assigned.status} chip={assigned.status === 'Available' || assigned.status === 'Assigned' ? 'ok' : 'warn'} />
-      </> : <div style={{ fontSize: 12, color: T.faint, marginBottom: 8 }}>No truck assigned.</div>}
-      <Select value={d.assignedTruckId || ''} onChange={(v: string) => { if (v) { svc.assignTruck(d.id, v); toast('Truck assigned', 'success'); } }}
-        options={[{ value: '', label: assigned ? 'Change truck…' : 'Assign a truck…' }, ...trucks.filter((t: any) => t.status === 'Available' || t.id === d.assignedTruckId).map((t: any) => ({ value: t.id, label: `Unit ${t.unit} · ${t.status}` }))]} style={{ marginTop: 6, height: 34 }} />
-      <div style={{ fontSize: 11, color: T.faint, marginTop: 5 }}>Trucks shown are from {d.carrier}.</div>
+function ItemRow({ d, i, first, lit, upload, onAsk, onSign, onRemind, toast }: { d: any; i: FileItem; first: boolean; lit: boolean; upload: () => void; onAsk: () => void; onSign: () => void; onRemind: (id: string) => void; toast: Toast }) {
+  const look = LOOK[i.state]; const check = i.group === 'check'; const [date, setDate] = React.useState(false); const has = !!i.doc?.fileId; const open = i.state !== 'done' && i.state !== 'expiring';
+  const mark = (to: 'done' | 'waiting' | 'problem' | 'todo') => { const snap = JSON.parse(JSON.stringify(svc.driver(d.id))); setItem(d.id, i, to); showUndo(`${i.name} updated`, () => svc.replace(snap)); };
+  const word = check ? { done: 'Clear', waiting: 'Ordered', problem: 'Did not pass', todo: 'Not ordered', expiring: 'Clear' }[i.state] : i.group === 'sign' ? { done: 'Signed', waiting: 'Out for signature', problem: 'Problem', todo: 'Not sent', expiring: 'Signed' }[i.state] : i.state === 'waiting' ? (i.doc?.requestedAt ? `Asked ${fmtDay(i.doc.requestedAt)}` : 'Asked') : look.label;
+  return <div data-item={i.name} data-state={i.state} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', borderTop: first ? 0 : `1px solid ${T.hair}`, flexWrap: 'wrap', background: lit ? 'rgba(0,122,255,0.05)' : undefined }}>
+    <span aria-hidden style={{ width: 26, height: 26, flex: 'none', borderRadius: 99, background: look.bg, color: look.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={look.icon} size={13} /></span>
+    <div style={{ flex: '1 1 190px', minWidth: 0 }}><div style={{ fontSize: 13.5, fontWeight: 600 }}>{i.name}{!i.required && <span style={{ fontWeight: 500, color: T.faint }}> (optional)</span>}</div><div style={{ fontSize: 12.5, color: i.state === 'done' ? T.faint : look.color, overflowWrap: 'anywhere' }}>{[word, i.note].filter(Boolean).join('. ')}</div></div>
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+      {date && i.doc && <input type="date" autoFocus aria-label={`${i.name} expires`} defaultValue={i.exp ? new Date(i.exp).toISOString().slice(0, 10) : ''} onBlur={(e) => { setExpiry(d.id, i, e.target.value); setDate(false); }} style={{ ...inputStyle, height: 32, width: 146, fontSize: 12.5 }} />}
+      {has && <Btn size="sm" onClick={() => { if (!openFile(i.doc.fileId)) toast('This file is not on this device yet', 'info'); }}>View</Btn>}
+      {i.envelopeId ? <Btn size="sm" onClick={() => onRemind(i.envelopeId!)}>Remind</Btn> : i.catalog && open ? <Btn size="sm" onClick={onSign}>Send</Btn> : i.group === 'driver' && open ? <><Btn size="sm" onClick={upload}>Upload</Btn>{i.state !== 'waiting' && <Btn size="sm" onClick={onAsk}>Ask</Btn>}</> : null}
+      {check && open && <Select value={i.state === 'expiring' ? 'done' : i.state} aria-label={`${i.name} result`} onChange={mark} options={[{ value: 'todo', label: 'Not ordered' }, { value: 'waiting', label: 'Ordered' }, { value: 'done', label: 'Clear' }, { value: 'problem', label: 'Did not pass' }]} style={{ width: 124, height: 32, fontSize: 12.5 }} />}
+      <Dropdown align="right" width={216} trigger={<Btn size="sm" kind="plain" icon="more" aria-label={`More for ${i.name}`} />}>{(close: any) => { const go = (fn: () => void) => () => { close(); fn(); }; return <>
+        <MenuItem icon="upload" label={has ? 'Replace file' : check ? 'Attach the report' : 'Upload'} onClick={go(upload)} />
+        {i.consent && <MenuItem icon="sign" label="Send its consent form" onClick={go(onSign)} />}
+        {i.doc && i.group !== 'sign' && <MenuItem icon="calendar" label={i.exp ? 'Change expiry date' : 'Set expiry date'} onClick={go(() => setDate(true))} />}
+        {open ? <MenuItem icon="check" label={check ? 'Mark clear' : i.group === 'sign' ? 'Signed on paper' : 'Mark done'} onClick={go(() => mark('done'))} /> : <MenuItem icon="repeat" label="Reopen" onClick={go(() => mark('todo'))} />}
+        {i.doc && <MenuItem icon="flag" label={i.required ? 'Make optional' : 'Make required'} onClick={go(() => { i.doc.required = !i.doc.required; if (i.step) i.step.required = i.doc.required; svc.touch(); })} />}
+        {i.doc && <MenuItem icon="trash" danger label="Remove from file" onClick={go(() => { const snap = JSON.parse(JSON.stringify(svc.driver(d.id))); d.documents = d.documents.filter((x: any) => x.key !== i.doc.key); if (i.step) d.steps = d.steps.filter((x: any) => x.id !== i.step.id); svc.log(d.id, 'document', `${i.name} removed from the file`); showUndo(`${i.name} removed`, () => svc.replace(snap)); })} />}
+      </>; }}</Dropdown>
     </div>
-  </Card>;
-}
-function Row({ k, v, chip }: any) {
-  return <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '5px 0', fontSize: 12.5 }}>
-    <span style={{ color: T.faint }}>{k}</span>
-    {chip ? <span style={{ display: 'inline-flex', alignItems: 'center', height: 20, padding: '0 8px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: chip === 'ok' ? 'rgba(52,199,89,0.12)' : 'rgba(255,159,10,0.14)', color: chip === 'ok' ? '#248A3D' : '#A05A00', textTransform: 'capitalize' }}>{v}</span>
-      : <span style={{ fontWeight: 600, textAlign: 'right', wordBreak: 'break-word' }}>{v}</span>}
   </div>;
 }
 
-/* ───────── overview: hiring progress module ───────── */
-function Overview({ d, review, comp, toast, setModal }: any) {
-  const [customize, setCustomize] = React.useState(false);
-  const [open, setOpen] = React.useState<Record<string, boolean>>({});
-  const groups = STEP_GROUPS.map((g) => ({ g, steps: d.steps.filter((s: any) => s.group === g) }));
-  const done = d.steps.filter((s: any) => s.status === 'complete').length;
-  return <div style={{ maxWidth: 860 }}>
-    <Card style={{ padding: 16, marginBottom: 14 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 6 }}><span style={{ fontWeight: 650 }}>Profile completeness</span><span style={{ fontWeight: 700 }}>{comp}%</span></div>
-          <div style={{ height: 8, borderRadius: 999, background: '#F2F2F7', overflow: 'hidden' }}><div style={{ width: `${comp}%`, height: '100%', borderRadius: 999, background: comp >= 80 ? '#34C759' : comp >= 50 ? '#FF9F0A' : '#FF3B30' }} /></div>
-          <div style={{ fontSize: 11.5, color: T.faint, marginTop: 6 }}>{done} of {d.steps.length} hiring steps complete</div>
-        </div>
-      </div>
-    </Card>
-
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-      <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Hiring Progress</h2>
-      <Hover as="button" onClick={() => setCustomize((c) => !c)} style={{ ...ghostBtn, height: 32, padding: '0 12px', fontSize: 12.5 }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="settings" size={14} />{customize ? 'Done' : 'Customize'}</Hover>
-    </div>
-
-    {groups.map(({ g, steps }) => <div key={g} style={{ marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text }}>{g}</span>
-        <span style={{ fontSize: 11, color: T.faint }}>{steps.filter((s: any) => s.status === 'complete').length}/{steps.length}</span>
-        {customize && <button onClick={() => setModal({ kind: 'addStep', group: g })} style={{ marginLeft: 'auto', border: 'none', background: 'transparent', color: '#007AFF', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}><Icon name="plus" size={12} />Add step</button>}
-      </div>
-      <Card style={{ overflow: 'hidden' }}>
-        {steps.length === 0 && <div style={{ fontSize: 12.5, color: T.faint, padding: 14 }}>No steps.</div>}
-        {steps.map((s: any, i: number) => <StepRow key={s.id} d={d} s={s} first={i === 0} expanded={!!open[s.id]} customize={customize} onToggle={() => setOpen((o) => ({ ...o, [s.id]: !o[s.id] }))} toast={toast} />)}
-      </Card>
-    </div>)}
-  </div>;
-}
-function StepRow({ d, s, first, expanded, customize, onToggle, toast }: any) {
-  const m = STEP_STATUS_META[s.status];
-  const cycle = () => { const i = STEP_STATUSES.indexOf(s.status); svc.setStepStatus(d.id, s.id, STEP_STATUSES[(i + 1) % STEP_STATUSES.length]); };
-  return <div style={{ borderTop: first ? 'none' : `1px solid ${T.hair}` }}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px' }}>
-      <span style={{ width: 30, height: 30, flex: 'none', borderRadius: 8, background: '#F2F2F7', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={s.icon} size={15} /></span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 600 }}>{s.name}{s.required && <span style={{ color: '#FF3B30', marginLeft: 4 }}>*</span>}</div>
-        <div style={{ fontSize: 11.5, color: T.faint }}>Due {fmtDate(s.due)} · {s.owner}</div>
-      </div>
-      <button onClick={cycle} title="Change status" style={{ display: 'inline-flex', alignItems: 'center', height: 24, padding: '0 9px', borderRadius: 999, border: 'none', background: m.bg, color: m.color, fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>{m.label}</button>
-      {!customize && <>
-        <button onClick={() => { svc.setStepStatus(d.id, s.id, 'complete'); toast(`${s.name} marked complete`, 'success'); }} title="Run / complete" style={iconBtn}><Icon name="checkCircle" size={16} /></button>
-        <button onClick={onToggle} style={iconBtn}><Icon name="chevronDown" size={15} style={{ transform: expanded ? 'rotate(180deg)' : 'none' }} /></button>
-      </>}
-      {customize && <>
-        <button onClick={() => svc.moveStep(d.id, s.id, -1)} style={iconBtn}><Icon name="chevronDown" size={14} style={{ transform: 'rotate(180deg)' }} /></button>
-        <button onClick={() => svc.moveStep(d.id, s.id, 1)} style={iconBtn}><Icon name="chevronDown" size={14} /></button>
-        <button onClick={() => svc.toggleStepRequired(d.id, s.id)} title="Required" style={{ ...iconBtn, color: s.required ? '#007AFF' : T.faint }}><Icon name="flag" size={14} /></button>
-        <button onClick={() => svc.removeStep(d.id, s.id)} style={{ ...iconBtn, color: '#C62820' }}><Icon name="trash" size={14} /></button>
-      </>}
-    </div>
-    {expanded && !customize && <div style={{ padding: '0 14px 14px 56px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <SmallBtn icon="zap" label="Run check" onClick={() => { svc.setStepStatus(d.id, s.id, 'in_progress'); toast(`${s.name} running`, 'info'); }} />
-        <SmallBtn icon="upload" label="Upload" onClick={() => pickAndSave('application/pdf,image/*', (f) => { svc.addDocument(d.id, s.name, 'collected', f.id, f.name); toast(`${f.name} attached to ${s.name}`, 'success'); }, (m) => toast(m, 'error'))} />
-        <SmallBtn icon="eye" label="View" onClick={() => { const doc = d.documents.find((x: any) => x.name === s.name && x.fileId); if (!openFile(doc?.fileId)) toast('No file attached to this step yet', 'info'); }} />
-      </div>
-      <Textarea rows={2} placeholder="Add notes…" defaultValue={s.notes} onBlur={(e: any) => { s.notes = e.target.value; }} />
-    </div>}
-  </div>;
-}
-const iconBtn: React.CSSProperties = { width: 30, height: 30, borderRadius: 8, border: 'none', background: 'transparent', color: T.muted, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
-function SmallBtn({ icon, label, onClick }: any) { return <Hover as="button" onClick={onClick} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 11px', borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', fontSize: 12, fontWeight: 600, cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}><Icon name={icon} size={13} />{label}</Hover>; }
-
-/* ───────── tabs ───────── */
-function Application({ d, toast }: any) {
-  const [app, setApp] = React.useState(d.application);
-  const set = (k: string, v: any) => { const n = { ...app, [k]: v }; setApp(n); svc.update(d.id, { application: n }); };
-  return <div style={{ maxWidth: 640 }}>
-    <Card style={{ padding: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Driver Application</h2>
-        <span style={{ display: 'inline-flex', alignItems: 'center', height: 22, padding: '0 9px', borderRadius: 999, background: app.submitted ? 'rgba(52,199,89,0.12)' : 'rgba(255,159,10,0.14)', color: app.submitted ? '#248A3D' : '#A05A00', fontSize: 11.5, fontWeight: 600 }}>{app.submitted ? 'Submitted' : 'Not submitted'}</span>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <Field label="Full name"><Input defaultValue={d.name} disabled /></Field>
-        <Field label="Phone"><Input defaultValue={d.phone} /></Field>
-        <Field label="Email"><Input defaultValue={d.email} /></Field>
-        <Field label="CDL class"><Input defaultValue={d.cdlClass} /></Field>
-        <Field label="Start date"><Input type="date" value={app.startDate} onChange={(e: any) => set('startDate', e.target.value)} /></Field>
-        <Field label="Pay rate"><Input value={app.payRate} onChange={(e: any) => set('payRate', e.target.value)} placeholder="$0.60/mi" /></Field>
-      </div>
-      <Field label="Emergency contact"><Input value={app.emergencyContact} onChange={(e: any) => set('emergencyContact', e.target.value)} /></Field>
-      <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-        <Hover as="button" onClick={() => { set('submitted', true); svc.log(d.id, 'application', 'Application marked submitted'); toast('Application saved', 'success'); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save application</Hover>
-        <Hover as="button" onClick={() => toast('Application PDF downloaded (simulated)', 'success')} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="download" size={15} />Download PDF</Hover>
-      </div>
-    </Card>
-  </div>;
-}
-function Checklist({ d, toast }: any) {
-  return <div style={{ maxWidth: 720 }}>
-    <Card style={{ overflow: 'hidden' }}>
-      {d.steps.map((s: any, i: number) => { const m = STEP_STATUS_META[s.status]; const isDone = s.status === 'complete'; return <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 16px', borderTop: i ? `1px solid ${T.hair}` : 'none' }}>
-        <button onClick={() => { svc.setStepStatus(d.id, s.id, isDone ? 'not_started' : 'complete'); toast(`${s.name} ${isDone ? 'reopened' : 'complete'}`, 'success'); }} style={{ width: 22, height: 22, flex: 'none', borderRadius: 999, border: `1.5px solid ${isDone ? '#34C759' : 'rgba(0,0,0,0.25)'}`, background: isDone ? '#34C759' : '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', padding: 0 }}>{isDone && <Icon name="check" size={14} />}</button>
-        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5, fontWeight: 600 }}>{s.name}</div><div style={{ fontSize: 11.5, color: T.faint }}>{s.group} · due {fmtDate(s.due)}</div></div>
-        <span style={{ display: 'inline-flex', height: 22, padding: '0 9px', borderRadius: 999, background: m.bg, color: m.color, fontSize: 11.5, fontWeight: 600, alignItems: 'center' }}>{m.label}</span>
-      </div>; })}
-    </Card>
-  </div>;
-}
-function Documents({ d, toast, setModal }: any) {
-  return <div>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Documents</h2>
-      <Hover as="button" onClick={() => setModal({ kind: 'addDoc' })} style={{ ...ghostBtn, height: 32, padding: '0 12px', fontSize: 12.5 }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="plus" size={14} />Add requirement</Hover>
-    </div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
-      {d.documents.map((doc: any) => { const m = DOC_STATUS_META[doc.status]; return <Card key={doc.key} style={{ padding: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-          <span style={{ width: 34, height: 34, flex: 'none', borderRadius: 9, background: m.bg, color: m.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="fileText" size={16} /></span>
-          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: 650 }}>{doc.name}</div><div style={{ fontSize: 11, color: T.faint }}>{doc.required ? 'Required' : 'Optional'}{doc.exp ? ` · exp ${fmtDate(doc.exp)}` : ''}</div></div>
-        </div>
-        <div style={{ marginTop: 10 }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 22, padding: '0 9px', borderRadius: 999, background: m.bg, color: m.color, fontSize: 11.5, fontWeight: 600 }}><span style={{ width: 6, height: 6, borderRadius: 999, background: m.color }} />{m.label}</span></div>
-        {doc.fileName && <div style={{ fontSize: 11, color: T.faint, marginTop: 8, display: 'flex', alignItems: 'center', gap: 5 }}><Icon name="paperclip" size={11} />{doc.fileName}</div>}
-        <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
-          {doc.status === 'missing'
-            ? <><SmallBtn icon="upload" label="Upload" onClick={() => pickAndSave('application/pdf,image/*', (f) => { svc.setDocFile(d.id, doc.key, f.id, f.name); toast(`${doc.name} uploaded — ${f.name}`, 'success'); }, (m) => toast(m, 'error'))} /><SmallBtn icon="mail" label="Request" onClick={() => { svc.setDocStatus(d.id, doc.key, 'pending'); svc.log(d.id, 'request', `Requested ${doc.name}`); toast('Requested from driver', 'success'); }} /></>
-            : <><SmallBtn icon="eye" label="View" onClick={() => { if (!openFile(doc.fileId)) toast('No file attached yet — use Replace to upload one', 'info'); }} /><SmallBtn icon="repeat" label="Replace" onClick={() => pickAndSave('application/pdf,image/*', (f) => { svc.setDocFile(d.id, doc.key, f.id, f.name); toast(`Replaced with ${f.name}`, 'success'); }, (m) => toast(m, 'error'))} /></>}
-        </div>
-      </Card>; })}
-    </div>
-  </div>;
-}
-function DocuSignTab({ d, go, toast, setModal }: any) {
-  const envs = (esignStore.envelopes || []).filter((e: any) => (e.driverName || '').toLowerCase() === d.name.toLowerCase());
-  return <div style={{ maxWidth: 760 }}>
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>DocuSign</h2>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <Hover as="button" onClick={() => setModal({ kind: 'offer' })} style={{ ...ghostBtn, height: 32, padding: '0 12px', fontSize: 12.5 }} hover={{ background: 'rgba(0,0,0,0.04)' }}>Send package</Hover>
-        <Hover as="button" onClick={() => go('docusign')} style={{ ...primaryBtn, height: 32, padding: '0 12px', fontSize: 12.5 }} hover={{ background: '#0066D6' }}>Open e-Signature</Hover>
-      </div>
-    </div>
-    {envs.length === 0 ? <Card><EmptyState icon="sign" title="No envelopes yet" body="Send an offer package or start an envelope in e-Signature." action={<Hover as="button" onClick={() => go('docusign')} style={primaryBtn} hover={{ background: '#0066D6' }}>Open e-Signature</Hover>} /></Card>
-      : <Card style={{ overflow: 'hidden' }}>{envs.map((e: any, i: number) => <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderTop: i ? `1px solid ${T.hair}` : 'none' }}>
-        <Icon name="fileText" size={16} style={{ color: T.faint }} />
-        <div style={{ flex: 1 }}><div style={{ fontSize: 13.5, fontWeight: 600 }}>{e.title}</div><div style={{ fontSize: 11.5, color: T.faint }}>{e.status}</div></div>
-        <Hover as="button" onClick={() => go('docusign')} style={{ ...ghostBtn, height: 30, padding: '0 11px', fontSize: 12 }} hover={{ background: 'rgba(0,0,0,0.04)' }}>Open</Hover>
-      </div>)}</Card>}
-  </div>;
-}
-function Messages({ d, toast }: any) {
-  const store = useHire(); void store;
-  const [chan, setChan] = React.useState('text');
-  const [body, setBody] = React.useState('');
-  const msgs = d.activities.filter((a: any) => a.type === 'text' || a.type === 'email' || a.type === 'call');
-  const send = () => { if (!body.trim()) return; svc.log(d.id, chan, `${chan === 'email' ? 'Email' : chan === 'call' ? 'Call note' : 'Text'} to ${d.name}`, body); setBody(''); toast(`${chan === 'email' ? 'Email' : 'Message'} logged`, 'success'); };
-  return <div style={{ maxWidth: 680, display: 'flex', flexDirection: 'column', height: '100%' }}>
-    <Card style={{ flex: 1, minHeight: 220, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {msgs.length === 0 && <div style={{ fontSize: 12.5, color: T.faint, textAlign: 'center', padding: 20 }}>No messages yet. Send a text or email below.</div>}
-        {msgs.slice().reverse().map((m: any) => <div key={m.id} style={{ alignSelf: 'flex-end', maxWidth: '80%' }}>
-          <div style={{ padding: '9px 12px', borderRadius: 14, borderTopRightRadius: 4, background: '#007AFF', color: '#fff', fontSize: 13 }}>{m.detail || m.title}</div>
-          <div style={{ fontSize: 10.5, color: T.faint, textAlign: 'right', marginTop: 2 }}>{m.type} · {fmtAgo(m.at)}</div>
-        </div>)}
-      </div>
-      <div style={{ flex: 'none', borderTop: `1px solid ${T.hair}`, padding: 10, display: 'flex', gap: 8, alignItems: 'center' }}>
-        <Select value={chan} onChange={setChan} options={[{ value: 'text', label: 'SMS' }, { value: 'email', label: 'Email' }, { value: 'call', label: 'Call note' }]} style={{ width: 110, height: 36 }} />
-        <input value={body} onChange={(e) => setBody(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send(); }} placeholder={`Message ${d.name.split(' ')[0]}…`} style={{ flex: 1, height: 36, borderRadius: 9, border: `1px solid ${T.border}`, padding: '0 11px', fontSize: 13, outline: 'none' }} />
-        <Hover as="button" onClick={send} style={{ ...primaryBtn, height: 36 }} hover={{ background: '#0066D6' }}><Icon name="send" size={15} /></Hover>
-      </div>
-    </Card>
-  </div>;
-}
-function ActivityTab({ d }: any) {
-  const [filter, setFilter] = React.useState('all');
-  const types = ['all', ...Array.from(new Set(d.activities.map((a: any) => a.type)))];
-  const items = d.activities.filter((a: any) => filter === 'all' || a.type === filter);
-  return <div style={{ maxWidth: 720 }}>
-    <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
-      {types.map((t: any) => <button key={t} onClick={() => setFilter(t)} style={{ height: 28, padding: '0 11px', borderRadius: 999, border: `1px solid ${filter === t ? '#007AFF' : T.border}`, background: filter === t ? 'rgba(0,122,255,0.08)' : '#fff', color: filter === t ? '#007AFF' : T.muted, fontSize: 12, fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize' }}>{t}</button>)}
-    </div>
-    <Card style={{ padding: 16 }}>{items.length === 0 ? <div style={{ fontSize: 12.5, color: T.faint }}>No activity.</div> : items.map((a: any, i: number) => <ActivityRow key={a.id} a={a} first={i === 0} />)}</Card>
-  </div>;
-}
-function ActivityRow({ a, first }: any) {
-  return <div style={{ display: 'flex', gap: 11, padding: '10px 0', borderTop: first ? 'none' : `1px solid ${T.hair}` }}>
-    <span style={{ width: 26, height: 26, flex: 'none', borderRadius: 999, background: '#F2F2F7', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={ACT_ICON[a.type] || 'circle'} size={13} /></span>
-    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13 }}>{a.title}</div>{a.detail && <div style={{ fontSize: 12, color: T.muted, marginTop: 1 }}>{a.detail}</div>}<div style={{ fontSize: 11, color: T.faint, marginTop: 2 }}>{a.user} · {fmtAgo(a.at)}</div></div>
-  </div>;
-}
-const ACT_ICON: Record<string, string> = { stage: 'arrowRight', step: 'checkCircle', document: 'fileText', request: 'mail', truck: 'truck', carrier: 'building', ai: 'sparkles', application: 'send', offer: 'briefcase', compliance: 'shield', archive: 'ban', call: 'phone', text: 'message', email: 'mail', note: 'fileText', task: 'listChecks' };
-
-/* right activity panel */
-function ActivityPanel({ d, onAdd, onTask }: any) {
-  return <>
-    <Label right={<button onClick={onTask} style={{ border: 'none', background: 'transparent', color: '#007AFF', fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }}>+ Task</button>}>Activity</Label>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 6, marginBottom: 14 }}>
-      {[['fileText', 'Note', 'note'], ['phone', 'Call', 'call'], ['message', 'Text', 'text'], ['mail', 'Email', 'email']].map(([icon, label, type]) =>
-        <Hover key={type} as="button" onClick={() => onAdd(type)} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '8px 0', borderRadius: 9, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer' }} hover={{ background: T.hover }}><Icon name={icon} size={15} /><span style={{ fontSize: 10, fontWeight: 600, color: T.muted }}>{label}</span></Hover>)}
-    </div>
-    <div>{d.activities.length === 0 ? <div style={{ fontSize: 12.5, color: T.faint }}>No activity yet.</div> : d.activities.slice(0, 30).map((a: any, i: number) => <ActivityRow key={a.id} a={a} first={i === 0} />)}</div>
-  </>;
-}
-
-/* ───────── Anna drawer ───────── */
-function AnnaDrawer({ d, review, go, toast, onClose, setModal }: any) {
-  const [log, setLog] = React.useState<any[]>([{ who: 'anna', text: `Here's my read on ${d.name}: ${review.summary}` }]);
-  const run = (label: string, fn: () => string) => { setLog((l) => [...l, { who: 'you', text: label }, { who: 'anna', text: fn() }]); };
-  const actions = [
-    ['Enroll MVR', () => { svc.setStepStatus(d.id, d.steps.find((s: any) => s.name === 'MVR Check')?.id, 'in_progress'); return 'Enrolled the MVR check — running now and logged to activity.'; }],
-    ['Enroll PSP', () => { svc.setStepStatus(d.id, d.steps.find((s: any) => s.name === 'PSP Report')?.id, 'in_progress'); return 'Enrolled the PSP report request.'; }],
-    ['Enroll Clearinghouse', () => { svc.setStepStatus(d.id, d.steps.find((s: any) => s.name === 'Clearinghouse Query')?.id, 'in_progress'); return 'Submitted the Clearinghouse limited query.'; }],
-    ['Review missing documents', () => review.missing.length ? `Missing: ${review.missing.join(', ')}. I can request these from the driver.` : 'No required documents are missing.'],
-    ['Review eligibility', () => `${AI_STATUS_META[review.status].label} (score ${review.score}). ${review.summary}`],
-    ['Compare to carrier policy', () => review.conflicts.length ? `Policy conflicts with ${d.carrier}: ${review.conflicts.join('; ')}.` : `Meets all ${d.carrier} policy thresholds (MVR, accidents, DUI, experience).`],
-    ['Recommend carrier', () => `Best fit: ${review.bestCarrier}. The driver's CDL class, endorsements and record align with this carrier's hiring and insurance rules.`],
-    ['Recommend truck', () => `Suggested: ${review.bestTruck} from ${d.carrier}.`],
-    ['Suggest next action', () => review.suggestedAction],
-    ['Draft message to driver', () => `Hi ${d.name.split(' ')[0]}, to keep your onboarding moving we still need: ${review.missing[0] || 'your signed documents'}. You can upload it from the link we sent. — ${d.ownerName}`],
-    ['Create task', () => { setModal({ kind: 'task' }); return 'Opening the task form linked to this driver.'; }],
-    ['Summarize profile', () => `${d.name} · ${d.position} for ${d.carrier} · stage ${d.stage} · ${completeness(d)}% complete · ${AI_STATUS_META[review.status].label}.`],
+/* ───────── details ───────── */
+function DetailsTab({ d, items, pipe, toast }: { d: any; items: FileItem[]; pipe: any; toast: Toast }) {
+  const save = (patch: any) => svc.update(d.id, patch); const app = (key: string, label: string, type?: any): Editable => ({ key, label, type, get: (r) => String(r.application?.[key] || ''), set: (v) => (r: any) => ({ application: { ...r.application, [key]: v } }) });
+  const pick = (key: string, label: string, options: string[]): Editable => ({ ...plain(key, label, 'select'), options: options.map((o) => ({ value: o, label: o })) });
+  const num = (key: string, label: string): Editable => ({ key, label, type: 'number', get: (r) => String(r.mvr?.[key] ?? ''), set: (v) => (r: any) => ({ mvr: { ...r.mvr, [key]: Math.max(0, +v || 0) } }) });
+  const custom = (pipeCfg(pipe).custom || []).map(customEditable);
+  const carriers = [...new Set([COMPANY, ...svc.carriers().map((c: any) => c.name), d.carrier].filter(Boolean))] as string[];
+  const blocks: [string, Editable[]][] = [
+    ['Contact', [{ ...plain('name', 'Name'), set: (v) => (v ? { name: v } : {}) }, plain('phone', 'Phone', 'tel'), plain('email', 'Email', 'email'), plain('address', 'Home address'), app('emergencyContact', 'Emergency contact')]],
+    ['License', [plain('cdlNumber', 'CDL number'), plain('cdlState', 'CDL state'), pick('cdlClass', 'CDL class', ['A', 'B', 'C']), { key: 'endorsements', label: 'Endorsements', get: (r) => (r.endorsements || []).join(', '), set: (v) => ({ endorsements: v.toUpperCase().split(/[\s,]+/).filter(Boolean) }) }, plain('experienceYears', 'Experience, years', 'number')]],
+    ['Job', [pick('carrier', 'Carrier', carriers), pick('position', 'Position', ['Company Driver', 'Owner Operator']), app('payRate', 'Pay rate'), app('startDate', 'Start date', 'date'), plain('lane', 'Lane'), { key: 'owner', label: 'Responsible', type: 'select', options: RECRUITERS.map((u) => ({ value: u.id, label: u.name })), get: (x) => ownerOf(pipe, x), set: (v) => ({ owner: v }) }]],
+    ['Driving record', [num('violations', 'Moving violations'), num('accidents', 'Accidents'), num('dui', 'DUI')]], ...(custom.length ? [['Your fields', custom] as [string, Editable[]]] : []),
   ];
-  return <div style={{ position: 'fixed', inset: 0, zIndex: 80, display: 'flex', justifyContent: 'flex-end' }}>
-    <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.28)', backdropFilter: 'blur(2px)' }} />
-    <div style={{ position: 'relative', width: 420, maxWidth: '94vw', height: '100%', background: '#fff', boxShadow: '-8px 0 40px rgba(0,0,0,0.18)', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10, padding: '16px 18px', borderBottom: `1px solid ${T.hair}` }}>
-        <span style={{ width: 34, height: 34, borderRadius: 9, background: 'linear-gradient(135deg,#007AFF,#5856D6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="sparkles" size={17} /></span>
-        <div style={{ flex: 1 }}><div style={{ fontSize: 15, fontWeight: 700 }}>Anna</div><div style={{ fontSize: 11.5, color: T.faint }}>Helping with {d.name}</div></div>
-        <button onClick={onClose} style={{ ...iconBtn, width: 32, height: 32 }}><Icon name="x" size={16} /></button>
-      </div>
-      <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {log.map((m, i) => <div key={i} style={{ alignSelf: m.who === 'you' ? 'flex-end' : 'flex-start', maxWidth: '85%' }}>
-          <div style={{ padding: '9px 12px', borderRadius: 14, fontSize: 13, lineHeight: 1.5, background: m.who === 'you' ? '#007AFF' : '#F2F2F7', color: m.who === 'you' ? '#fff' : T.text, borderTopRightRadius: m.who === 'you' ? 4 : 14, borderTopLeftRadius: m.who === 'you' ? 14 : 4 }}>{m.text}</div>
-        </div>)}
-      </div>
-      <div style={{ flex: 'none', borderTop: `1px solid ${T.hair}`, padding: 12, display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-        {actions.map(([label, fn]: any) => <button key={label} onClick={() => run(label, fn)} style={{ height: 30, padding: '0 11px', borderRadius: 999, border: `1px solid ${T.border}`, background: '#fff', fontSize: 12, fontWeight: 600, color: T.text, cursor: 'pointer' }}>{label}</button>)}
-      </div>
-    </div>
+  const pol = svc.carrierByName(d.carrier)?.policy; const rules = policyCheck(d, items, pol); const trucks = svc.trucksForCarrier(d.carrier).filter((t: any) => t.status === 'Available' || t.id === d.assignedTruckId);
+  return <div data-testid="driver-details" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 290px), 1fr))', gap: 14, alignItems: 'start' }}>
+    {blocks.map(([title, rows]) => <Card key={title} style={{ padding: '14px 16px' }}><h2 style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 700 }}>{title}</h2>{rows.map((f) => <EditRow key={f.key} f={f} r={d} onSave={(p) => (p.owner ? S.assign(pipe, d.id, p.owner) : save(p))} />)}</Card>)}
+    <Card style={{ padding: '14px 16px' }}><h2 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 700 }}>Truck</h2>
+      <Select aria-label="Truck" value={d.assignedTruckId || ''} onChange={(v: string) => { if (v) { svc.assignTruck(d.id, v); svc.update(d.id, { truckNo: svc.trucksForCarrier(d.carrier).find((t: any) => t.id === v)?.unit || '' }); toast('Truck assigned', 'success'); } else unassignTruck(d.id); }} options={[{ value: '', label: 'No truck' }, ...trucks.map((t: any) => ({ value: t.id, label: `Unit ${t.unit}` }))]} />
+      {!trucks.length && <div style={{ fontSize: 12.5, color: T.faint, marginTop: 8 }}>{d.truckNo ? `Unit ${d.truckNo}. ` : ''}No free trucks for this carrier.</div>}</Card>
+    {rules.length > 0 && <Card style={{ padding: '14px 16px' }}><h2 style={{ margin: '0 0 2px', fontSize: 14, fontWeight: 700 }}>Hiring rules</h2><div style={{ fontSize: 12.5, color: T.faint, marginBottom: 8 }}>{d.carrier}</div>{rules.map((r) => <div key={r.label} style={{ display: 'flex', gap: 10, padding: '6px 0', fontSize: 13, alignItems: 'baseline' }}><span style={{ flex: 1, color: T.muted }}>{r.label}</span><span style={{ textAlign: 'right', fontWeight: 600, color: r.ok === false ? '#C62820' : r.ok ? '#248A3D' : T.faint }}>{r.value}{r.ok === false ? ', over the rule' : ''}</span></div>)}</Card>}
   </div>;
 }
 
-/* ───────── modals ───────── */
-function ProfileModals({ modal, d, go, toast, onClose }: any) {
-  const k = modal.kind;
-  if (k === 'quick') {
-    const cfg: any = { call: ['Log call', 'Outcome & notes'], text: ['Send text', 'Message'], email: ['Send email', 'Message'], note: ['Add note', 'Note'] };
-    const [c, l] = cfg[modal.type] || ['Log', 'Notes'];
-    let val = '';
-    return <Modal title={`${c} — ${d.name}`} width={460} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { svc.log(d.id, modal.type, `${c}`, val); toast(`${c} logged`, 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save</Hover></>}>
-      <Field label={l}><Textarea rows={4} onChange={(e: any) => { val = e.target.value; }} placeholder={`${l}…`} /></Field>
-    </Modal>;
-  }
-  if (k === 'task') {
-    let title = '', due = '', priority = 'normal';
-    return <Modal title="New task" subtitle={`Linked to ${d.name}`} width={480} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!title.trim()) { toast('Add a title', 'error'); return; } addExternalTask(makeTask({ title, due: due || null, priority, related: d.name, relatedType: 'driver', assignee: meId(), createdBy: meName() })); svc.log(d.id, 'task', `Task created — ${title}`); toast('Task created', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Create task</Hover></>}>
-      <Field label="Task title"><Input onChange={(e: any) => { title = e.target.value; }} placeholder="Follow up on…" /></Field>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <Field label="Due date"><Input type="date" onChange={(e: any) => { due = e.target.value; }} /></Field>
-        <Field label="Priority"><Select value={priority} onChange={(v: string) => { priority = v; }} options={[{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' }]} /></Field>
-      </div>
-    </Modal>;
-  }
-  if (k === 'stage') {
-    return <Modal title="Move stage" subtitle={`${d.name} is in ${d.stage}`} width={420} onClose={onClose}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {STAGES.map((s) => <Hover key={s} as="button" onClick={() => { svc.moveStage(d.id, s); toast(`Moved to ${s}`, 'success'); onClose(); }} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 12px', borderRadius: 10, border: `1px solid ${s === d.stage ? '#007AFF' : T.border}`, background: s === d.stage ? 'rgba(0,122,255,0.06)' : '#fff', cursor: 'pointer', fontSize: 13.5, fontWeight: 600 }} hover={{ background: T.hover }}>{s}{s === d.stage && <span style={{ fontSize: 11, color: '#007AFF' }}>Current</span>}</Hover>)}
-      </div>
-    </Modal>;
-  }
-  if (k === 'archive') {
-    let reason = '';
-    return <Modal title="Archive candidate" width={440} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!reason.trim()) { toast('A reason is required', 'error'); return; } svc.archive(d.id, reason); toast('Candidate archived', 'info'); onClose(); }} style={{ ...primaryBtn, background: '#FF3B30' }} hover={{ background: '#E0301F' }}>Archive</Hover></>}>
-      <div style={{ fontSize: 13, color: T.muted, marginBottom: 12 }}>Archiving removes {d.name} from the active pipeline. This is logged.</div>
-      <Field label="Reason (required)"><Textarea rows={3} onChange={(e: any) => { reason = e.target.value; }} placeholder="e.g. Withdrew, hired elsewhere…" /></Field>
-    </Modal>;
-  }
-  if (k === 'request') {
-    const missing = d.documents.filter((x: any) => x.status === 'missing');
-    const sel = new Set<string>(missing.map((m: any) => m.name));
-    const Comp = () => { const [, f] = React.useReducer((x) => x + 1, 0); return <>
-      {missing.length === 0 ? <div style={{ fontSize: 13, color: T.muted }}>No missing documents 🎉</div> : missing.map((m: any) => <label key={m.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', cursor: 'pointer' }}>
-        <input type="checkbox" defaultChecked onChange={(e) => { e.target.checked ? sel.add(m.name) : sel.delete(m.name); f(); }} />{m.name}</label>)}
-    </>; };
-    return <Modal title="Request documents" subtitle={`Send a request to ${d.name}`} width={460} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { svc.requestDocs(d.id, [...sel]); toast(`Requested ${sel.size} document${sel.size > 1 ? 's' : ''}`, 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Send request</Hover></>}><Comp /></Modal>;
-  }
-  if (k === 'upload') {
-    return <Modal title="Upload document" subtitle="Pick which requirement this file belongs to — the file is stored and viewable." width={440} onClose={onClose}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {d.documents.map((doc: any) => <Hover key={doc.key} as="button" onClick={() => pickAndSave('application/pdf,image/*', (f) => { svc.setDocFile(d.id, doc.key, f.id, f.name); toast(`${doc.name} uploaded — ${f.name}`, 'success'); onClose(); }, (m) => toast(m, 'error'))} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', fontSize: 13 }} hover={{ background: T.hover }}><Icon name="upload" size={15} style={{ color: T.muted }} />{doc.name}<span style={{ marginLeft: 'auto', fontSize: 11, color: T.faint }}>{doc.fileName || DOC_STATUS_META[doc.status].label}</span></Hover>)}
-      </div>
-    </Modal>;
-  }
-  if (k === 'application' || k === 'offer') {
-    const isOffer = k === 'offer';
-    return <Modal title={isOffer ? 'Send offer package' : 'Send application'} subtitle={`To ${d.name}`} width={460} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { isOffer ? svc.sendOffer(d.id) : svc.sendApplication(d.id); toast(isOffer ? 'Offer package sent' : 'Application sent', 'success'); onClose(); if (isOffer) go('docusign'); }} style={primaryBtn} hover={{ background: '#0066D6' }}>{isOffer ? 'Send package' : 'Send'}</Hover></>}>
-      <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.5 }}>{isOffer ? `Sends the onboarding DocuSign package (Offer Letter, Driver Agreement, W-9, Drug Test Consent) to ${d.email}.` : `Emails a driver application link to ${d.email}. Status updates as they complete it.`}</div>
-    </Modal>;
-  }
-  if (k === 'addStep') { let name = ''; return <Modal title="Add hiring step" subtitle={modal.group} width={420} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!name.trim()) { toast('Name the step', 'error'); return; } svc.addStep(d.id, modal.group, name); toast('Step added', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Add</Hover></>}><Field label="Step name"><Input onChange={(e: any) => { name = e.target.value; }} placeholder="e.g. Road Test" /></Field></Modal>; }
-  if (k === 'addDoc') { let name = ''; return <Modal title="Add document requirement" width={420} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!name.trim()) { toast('Name the document', 'error'); return; } svc.addDocument(d.id, name, 'missing'); toast('Requirement added', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Add</Hover></>}><Field label="Document name"><Input onChange={(e: any) => { name = e.target.value; }} placeholder="e.g. TWIC Card" /></Field></Modal>; }
-  if (k === 'editDriver') {
-    const [v, setV] = React.useState({ phone: d.phone, email: d.email, cdlClass: d.cdlClass, position: d.position, risk: d.risk });
-    return <Modal title="Edit driver" width={480} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { svc.update(d.id, v); svc.runAIReview(d.id); toast('Driver updated', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save</Hover></>}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <Field label="Phone"><Input value={v.phone} onChange={(e: any) => setV({ ...v, phone: e.target.value })} /></Field>
-        <Field label="Email"><Input value={v.email} onChange={(e: any) => setV({ ...v, email: e.target.value })} /></Field>
-        <Field label="CDL class"><Select value={v.cdlClass} onChange={(x: string) => setV({ ...v, cdlClass: x })} options={['A', 'B', 'C']} /></Field>
-        <Field label="Risk"><Select value={v.risk} onChange={(x: string) => setV({ ...v, risk: x })} options={['Low', 'Medium', 'High']} /></Field>
-        <Field label="Position"><Select value={v.position} onChange={(x: string) => setV({ ...v, position: x })} options={['Company Driver', 'Owner Operator']} /></Field>
-      </div>
-    </Modal>;
-  }
-  if (k === 'carrierTruck') {
-    const [carrier, setCarrier] = React.useState(d.carrier);
-    return <Modal title="Carrier & truck" subtitle="Changing the carrier updates the available truck list" width={460} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (carrier !== d.carrier) { svc.changeCarrier(d.id, carrier); svc.runAIReview(d.id); } toast('Saved', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save</Hover></>}>
-      <Field label="Hiring carrier"><Select value={carrier} onChange={setCarrier} options={svc.carriers().map((c: any) => ({ value: c.name, label: c.name }))} /></Field>
-      <div style={{ fontSize: 12, color: T.faint }}>Available trucks for {carrier}: {svc.trucksForCarrier(carrier).filter((t: any) => t.status === 'Available').length}. Assign one from the carrier panel after saving.</div>
-    </Modal>;
-  }
-  return null;
+/* ───────── timeline ───────── */
+type Mode = 'note' | 'text' | 'email' | 'plan';
+const ICON: Record<string, string> = { lifecycle: 'repeat', assignment: 'users', stage: 'arrowRight', step: 'checkCircle', document: 'fileText', request: 'mail', truck: 'truck', compliance: 'shield', archive: 'archive', call: 'phone', text: 'message', sms: 'message', email: 'mail', note: 'pencil', task: 'listChecks', docusign: 'sign', voicemail: 'phone' };
+function Timeline({ d, toast, stage }: { d: any; toast: Toast; stage: string }) {
+  const [mode, setMode] = React.useState<Mode>('note'); const [body, setBody] = React.useState(''); const [subject, setSubject] = React.useState(''); const soon = () => { const x = new Date(Date.now() + 864e5); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; }; const [due, setDue] = React.useState(soon);
+  const [only, setOnly] = React.useState<'all' | 'talk' | 'note'>('all'); const [limit, setLimit] = React.useState(25); const pipe = pipeOfDriver(d);
+  React.useEffect(() => { setBody(''); setSubject(''); setMode('note'); setLimit(25); }, [d.id]);
+  const next = nextStepOf(pipe, d); const say = (r: { ok: boolean; message: string }) => { toast(r.message, r.ok ? 'success' : 'warning'); if (r.ok) { setBody(''); setSubject(''); } };
+  const send = () => { if (!body.trim()) return; if (mode === 'note') say(S.addNote(pipe, d.id, body)); else if (mode === 'text') say(sendText(d.id, body)); else if (mode === 'email') say(sendEmail(d.id, subject, body)); else say(S.planNext(pipe, d.id, body.trim(), new Date(`${due}T09:00:00`))); };
+  // sent and received messages come from the inbox; the log keeps the rest
+  const msgs = comms.messagesFor(d.id).filter((m: any) => m.channel !== 'internal_note'); const bodies = new Set(msgs.map((m: any) => m.body));
+  const rows = [...msgs.map((m: any) => ({ id: m.id, at: m.time, type: m.channel, title: m.subject || (m.direction === 'inbound' ? d.name : m.recruiter), detail: m.body, talk: true, inbound: m.direction === 'inbound', status: m.status, error: m.error, user: '' })),
+    ...(d.activities || []).filter((a: any) => !((a.type === 'text' || a.type === 'email') && bodies.has(a.detail))).map((a: any) => ({ ...a, talk: ['text', 'email', 'call'].includes(a.type) }))].sort((a, b) => +new Date(b.at) - +new Date(a.at)).filter((r) => only === 'all' || (only === 'talk' ? r.talk : r.type === 'note'));
+  const off = mode === 'text' ? (!d.phone ? 'Add a phone number first.' : !canText() ? 'Texting isn’t connected on the server yet.' : '') : mode === 'email' ? (!d.email ? 'Add an email address first.' : !canEmail() ? 'Email isn’t connected on the server yet.' : '') : '';
+  return <div data-testid="timeline" style={{ background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14 }}>
+    <div style={{ padding: 14, borderBottom: `1px solid ${T.hair}` }}>
+      <div role="tablist" aria-label="Write" style={{ display: 'flex', gap: 2, marginBottom: 10 }}>{([['note', 'Note'], ['text', 'Text'], ['email', 'Email'], ['plan', 'Plan']] as [Mode, string][]).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => { setMode(k); if (k === 'plan' && !body) setBody(suggestedNextStep(stage)); }} style={{ border: 0, borderRadius: 8, padding: '7px 12px', fontSize: 13, fontWeight: 600, background: mode === k ? '#EDEFF3' : 'none', color: mode === k ? T.text : T.muted, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>)}</div>
+      {mode === 'email' && <Input value={subject} onChange={(e: any) => setSubject(e.target.value)} placeholder="Subject" aria-label="Subject" style={{ marginBottom: 8 }} />}
+      <Textarea rows={mode === 'plan' ? 1 : 3} value={body} onChange={(e: any) => setBody(e.target.value)} onKeyDown={(e: any) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }} aria-label={{ note: 'Note', text: 'Text message', email: 'Email', plan: 'What to do' }[mode]} placeholder={{ note: 'Write a note for the team', text: `Text ${d.name.split(' ')[0]}`, email: `Email ${d.name.split(' ')[0]}`, plan: 'What to do' }[mode]} style={{ minHeight: mode === 'plan' ? 40 : 76 }} />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>{mode === 'plan' && <input type="date" aria-label="Date" value={due} onChange={(e) => setDue(e.target.value)} style={{ ...inputStyle, height: 34, width: 150 }} />}<span style={{ flex: 1, fontSize: 12.5, color: '#A05A00' }}>{off}</span><Btn kind="primary" size="sm" disabled={!body.trim() || !!off} onClick={send}>{{ note: 'Save note', text: 'Send text', email: 'Send email', plan: 'Plan it' }[mode]}</Btn></div>
+    </div>
+    {next && <div style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '12px 14px', borderBottom: `1px solid ${T.hair}` }}><Icon name="calendar" size={16} style={{ color: '#007AFF' }} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13.5, fontWeight: 600 }}>{next.title}</div>{next.due && <div style={{ fontSize: 12.5, color: +new Date(next.due) < new Date().setHours(0, 0, 0, 0) ? '#C62820' : T.muted }}>{fmtDay(next.due)}</div>}</div><Btn size="sm" onClick={() => say(S.completeNextStep(pipe, d.id))}>Done</Btn></div>}
+    <div style={{ padding: '10px 14px 4px', display: 'flex', gap: 14 }}>{([['all', 'Everything'], ['talk', 'Calls and messages'], ['note', 'Notes']] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={only === k} onClick={() => setOnly(k)} style={{ border: 0, background: 'none', padding: '4px 0', fontSize: 12.5, fontWeight: 600, color: only === k ? '#007AFF' : T.faint, cursor: 'pointer', fontFamily: 'inherit' }}>{l}</button>)}</div>
+    <div style={{ padding: '0 14px 14px' }}>{!rows.length && <p style={{ margin: '14px 0', fontSize: 13, color: T.faint }}>Nothing here yet.</p>}
+      {rows.slice(0, limit).map((r: any) => <div key={r.id} style={{ display: 'flex', gap: 10, padding: '10px 0', borderTop: `1px solid ${T.hair}` }}><Icon name={ICON[r.type] || 'circle'} size={15} style={{ color: r.inbound ? '#007AFF' : T.faint, marginTop: 2, flex: 'none' }} />
+        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 13, fontWeight: r.type === 'note' ? 500 : 600, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{r.type === 'note' ? r.detail || r.title : r.title}</div>{r.detail && r.type !== 'note' && <div style={{ fontSize: 13, color: T.muted, marginTop: 2, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.45 }}>{r.detail}</div>}
+          <div style={{ fontSize: 12, color: r.status === 'failed' ? '#C62820' : T.faint, marginTop: 3 }}>{r.status === 'failed' ? `Not sent${r.error ? `: ${r.error}` : ''}. ` : r.status === 'sending' ? 'Sending. ' : ''}{r.user ? `${r.user}, ` : ''}<TimeAgo iso={r.at} /></div></div></div>)}
+      {rows.length > limit && <LinkBtn onClick={() => setLimit(limit + 40)}>Show older</LinkBtn>}</div>
+  </div>;
+}
+
+/* ───────── ask / sign ───────── */
+function AskModal({ d, items, start, onClose, toast }: { d: any; items: FileItem[]; start: string[]; onClose: () => void; toast: Toast }) {
+  const list = items.filter((i) => i.group === 'driver'); const [on, setOn] = React.useState(start); const [how, setHow] = React.useState<'text' | 'email'>(d.phone && canText() ? 'text' : d.email && canEmail() ? 'email' : 'text');
+  const [own, setOwn] = React.useState<string | null>(null); const body = own ?? requestText(d, on.length ? on : ['…']);
+  return <Modal title={`Ask ${d.name.split(' ')[0]} for documents`} onClose={onClose} width={520} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" icon="send" disabled={!on.length} data-testid="ask-send" onClick={() => { const r = requestItems(d.id, on, how, body); toast(r.message, r.ok ? 'success' : 'error'); if (r.ok) onClose(); }}>{how === 'text' ? 'Send text' : 'Send email'}</Btn></>}>
+    <Picks options={list.map((i) => ({ key: i.name, label: i.name, note: i.state === 'done' ? 'On file' : i.note }))} on={on} set={setOn} />
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '14px 0 8px' }}><Select value={how} aria-label="Send by" onChange={setHow} options={[{ value: 'text', label: `Text ${d.phone || '(no number)'}` }, { value: 'email', label: `Email ${d.email || '(no address)'}` }]} /></div>
+    <Textarea rows={4} aria-label="Message" value={body} onChange={(e: any) => setOwn(e.target.value)} />
+  </Modal>;
+}
+function SignModal({ d, items, start, first, onClose, toast }: { d: any; items: FileItem[]; start: string[]; first: string; onClose: () => void; toast: Toast }) {
+  const [on, setOn] = React.useState(start); const owner = /owner/i.test(d.position || ''); const psp = on.includes('psp_consent');
+  const keys = FORMS.filter((k) => (k === 'company_driver_agreement' ? !owner : k === 'owner_operator_agreement' ? owner : true)); const state = (k: string) => items.find((i) => i.catalog === k);
+  return <Modal title={`Send papers to ${first}`} subtitle="Driver and company details fill in by themselves. You check everything before it goes out." onClose={onClose} width={520} footer={<><Btn onClick={() => { appNav().go('docusign'); requestIntent('sendEnvelope'); }}>Use my own document</Btn><span style={{ flex: 1 }} /><Btn kind="primary" disabled={!on.length} data-testid="sign-prepare" onClick={() => { const r = prepareSigning(d.id, on); if (!r.ok) toast(r.message, 'error'); }}>Check and send</Btn></>}>
+    <Picks options={keys.map((k) => ({ key: k, label: CATALOG[k].name, note: { done: 'Signed', expiring: 'Signed', waiting: 'Already out', problem: '', todo: '' }[state(k)?.state || 'todo'] }))} on={on} set={setOn} />
+    {psp && on.length > 1 && <p style={{ margin: '12px 0 0', fontSize: 13, color: '#A05A00', lineHeight: 1.5 }}>FMCSA wants the PSP form sent by itself. It goes first; send the others right after.</p>}
+  </Modal>;
+}
+function Picks({ options, on, set }: { options: { key: string; label: string; note?: string }[]; on: string[]; set: (v: string[]) => void }) {
+  return <div style={{ border: `1px solid ${T.border}`, borderRadius: 11, maxHeight: 280, overflowY: 'auto' }}>{options.map((o, n) => <label key={o.key} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderTop: n ? `1px solid ${T.hair}` : 0, cursor: 'pointer', fontSize: 13.5 }}><input type="checkbox" checked={on.includes(o.key)} onChange={() => set(on.includes(o.key) ? on.filter((x) => x !== o.key) : [...on, o.key])} style={{ width: 17, height: 17, accentColor: '#007AFF' }} /><span style={{ flex: 1 }}>{o.label}</span><span style={{ fontSize: 12.5, color: T.faint }}>{o.note}</span></label>)}</div>;
+}
+const LinkBtn = ({ children, onClick }: any) => <button type="button" onClick={onClick} style={{ border: 0, background: 'none', padding: '4px 0', color: '#0066CC', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>{children}</button>;
+
+/** Paste a photo or PDF anywhere on the page to file it on the driver. */
+function usePasteToUpload(driverId: string, toast: Toast) {
+  React.useEffect(() => {
+    const onPaste = async (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      const files = Array.from(e.clipboardData?.files || []).filter((f) => /^image\//.test(f.type) || f.type === 'application/pdf'); if (!files.length) return;
+      e.preventDefault();
+      for (const raw of files) {
+        const ext = raw.type === 'application/pdf' ? 'pdf' : (raw.type.split('/')[1] || 'png').replace('jpeg', 'jpg'); const stamp = new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/[/:]/g, '.');
+        const file = !raw.name || /^image\.(png|jpe?g|gif|webp)$/i.test(raw.name) ? new File([raw], `Pasted ${ext === 'pdf' ? 'PDF' : 'image'} ${stamp}.${ext}`, { type: raw.type }) : raw;
+        try { const before = JSON.parse(JSON.stringify(svc.driver(driverId))); const rec = await saveFile(file); svc.addDocument(driverId, rec.name.replace(/\.[a-z0-9]+$/i, ''), 'collected', rec.id, rec.name); showUndo(`${rec.name} added`, () => { svc.replace(before); removeFile(rec.id); }); }
+        catch { toast('Could not read the pasted file', 'error'); }
+      }
+    };
+    document.addEventListener('paste', onPaste); return () => document.removeEventListener('paste', onPaste);
+  }, [driverId]); // eslint-disable-line react-hooks/exhaustive-deps
 }

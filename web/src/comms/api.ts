@@ -35,31 +35,9 @@ export const api = {
   watchlist: () => req('GET', '/fmcsa/watchlist'),
   addWatch: (s: any) => req('POST', '/fmcsa/watchlist', s),
   removeWatch: (id: string) => req('DELETE', `/fmcsa/watchlist/${id}`),
-  // Phone calls through RingCentral
-  calls: () => req('GET', '/calls'),
-  placeCall: (b: any) => req('POST', '/calls', b),
-  logCall: (b: any) => req('POST', '/calls/log', b),
-  callStatus: (id: string) => req('GET', `/calls/${id}/status`),
-  cancelCall: (id: string) => req('POST', `/calls/${id}/cancel`),
-  browserPhone: (fresh: boolean) => req('POST', '/calls/browser-phone', { fresh }),
-  texts: () => req('GET', '/calls/texts'),
-  sendText: (b: any) => req('POST', '/calls/texts', b),
-  readTexts: (ids: string[]) => req('POST', '/calls/texts/read', { ids }),
-  saveCall: (id: string, b: any) => req('PATCH', `/calls/${id}`, b),
-  callAudio: async (kind: 'recording' | 'voicemail', id: string) => {
-    const r = await fetch(`${BASE}/calls/audio/${kind}/${id}`, { headers: headers() });
-    if (!r.ok) throw new Error(`audio → ${r.status}`);
-    return URL.createObjectURL(await r.blob());
-  },
   // Lead intake (Meta / Indeed / Zapier-generic / CSV)
-  team: () => req('GET', '/team'),
-  saveTeam: (rev: number, members: any[]) => req('PUT', '/team', { rev, members }),
   leadsStatus: () => req('GET', '/leads/status'),
   leadInbox: () => req('GET', '/leads/inbox'),
-  leadPipeline: () => req('GET', '/leads/pipeline'),
-  saveLeadBoard: (id: string, board: any) => req('PUT', `/leads/${id}/board`, board),
-  leadStages: () => req('GET', '/leads/stages'),
-  saveLeadStages: (rev: number, stages: any[]) => req('PUT', '/leads/stages', { rev, stages }),
   convertLead: (id: string, b: any = {}) => req('POST', `/leads/${id}/convert`, b),
   dismissLead: (id: string, b: any = {}) => req('POST', `/leads/${id}/dismiss`, b),
   testLead: (source: string) => req('POST', '/leads/test', { source }),

@@ -1,14 +1,23 @@
 """Screening, Telegram, Twilio inbound, FMCSA lookup, compliance, RingCentral, and notifications."""
+import base64
+import hashlib
+import hmac
+import re
+import secrets
+
 import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
 from .. import config
+from .. import workspace as ws
 from ..ai import screen_heuristic, screen_with_ai
+from ..db import async_session
 from ..definitions import MAIN_DOCS, STEP_IDS, expiring_docs, now_iso
-from ..deps import require_admin
+from ..deps import base_url, require_admin
 from ..errors import error
 from ..messaging import mark_optout_activity
+from ..models import WsItem
 from ..store import add_activity, add_optout, find_by_id, read_all, remove_optout, upsert
 
 router = APIRouter()
@@ -63,10 +72,32 @@ async def telegram(cid: str):
 
 # ── Twilio inbound ───────────────────────────────────────────────────────────
 
+def _from_twilio(request: Request, form) -> bool:
+    """Only Twilio can sign with our auth token; anything else is not a message."""
+    if not config.TWILIO_AUTH_TOKEN:
+        return False
+    text = f"{base_url(request)}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "") + "".join(k + str(form[k]) for k in sorted(form.keys()))
+    want = base64.b64encode(hmac.new(config.TWILIO_AUTH_TOKEN.encode(), text.encode(), hashlib.sha1).digest()).decode()
+    return hmac.compare_digest(want.encode(), (request.headers.get("x-twilio-signature") or "").encode())
+
+
+async def _keep_inbound(from_: str, to: str, body: str, sid: str) -> None:
+    mid = "in_" + (re.sub(r"[^A-Za-z0-9]", "", sid) or secrets.token_hex(8))
+    async with ws.LOCK, async_session() as s:
+        if await s.get(WsItem, ("comms.messages", mid)):
+            return  # Twilio retries
+        await ws.write(s, "comms.messages", mid, {"id": mid, "contactId": "", "channel": "sms", "direction": "inbound", "from": from_, "to": to, "via": "company", "recruiter": "",
+                                                  "body": body[:2000], "status": "received", "time": now_iso(), "read": False, "needsReply": True, "attachments": []}, "Twilio")
+        await s.commit()
+
+
 @router.post("/api/twilio/inbound")
 async def twilio_inbound(request: Request):
     form = await request.form()
-    from_ = form.get("From") or ""
+    from_ = str(form.get("From") or "")
+    text = str(form.get("Body") or "").strip()
+    if text and _from_twilio(request, form):
+        await _keep_inbound(from_, str(form.get("To") or ""), text, str(form.get("MessageSid") or ""))
     body = str(form.get("Body") or "").strip().upper()
     stop = {"STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"}
     start = {"START", "YES", "UNSTOP"}
