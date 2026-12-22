@@ -3,7 +3,7 @@
    bulk actions and the e-sign completion listener. Every change is logged on
    the record timeline (and mirrored to the global activity log by the stores). */
 import { store as rStore, svc as rSvc, norm } from '../recruit/store';
-import { MY_ID, session } from '../shell/session';
+import { COMPANY, MY_ID, session } from '../shell/session';
 import { getStore as commsStore, svc as commsSvc } from '../comms/store';
 import { store as hStore, svc as hSvc } from '../hire/store';
 import { svc as shellSvc } from '../shell/store';
@@ -150,7 +150,7 @@ export function leadToHiring(leadId: string): ActionResult {
     else { hSvc.log(existing.id, 'lifecycle', 'Linked to lead', `${l.source} lead linked to this ${pipeOfDriver(existing)} record`); msg = `${l.name} is already in ${pipeOfDriver(existing) === 'active' ? 'Active' : 'Hiring'} — linked`; }
   } else {
     const d = hSvc.addDriver({
-      name: l.name, phone: l.phone, email: l.email || '', carrier: l.carrier || 'GRAND ONE LLC', position: 'Company Driver',
+      name: l.name, phone: l.phone, email: l.email || '', carrier: l.carrier || COMPANY, position: 'Company Driver',
       cdlClass: l.licenseType ? cdlClassOf(l.licenseType) : '', ownerName: recruiterName(l.ownerId), experienceYears: l.experienceYears ?? null, location: l.location || '', source: l.source, lane: l.lane || '',
       leadId: l.id, lifecycle: 'hiring', example: !!l.example, score: l.score || 70,
       nextStep: { title: suggestedNextStep(HIRING_STAGE.APPLICATION), due: new Date(Date.now() + DAY).toISOString(), status: 'open' },

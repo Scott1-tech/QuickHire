@@ -62,7 +62,7 @@ export default class QuickHire extends QuickHireLogic {
               <div style={css('width:22px; height:22px; border-radius:6px; background:rgba(0,122,255,0.14); color:#007AFF; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex:none;')}>{v.carrierBadge}</div>
               <div style={css('flex:1; min-width:0; text-align:left;')}>
                 <div style={{ ...css('font-size:12.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'), color: v.sidebarStrong }}>{v.carrierName}</div>
-                <div style={{ ...css('font-size:11px;'), color: v.sidebarFaint }}>DOT {v.carrierDot}</div>
+                <div style={{ ...css('font-size:11px;'), color: v.sidebarFaint }}>{v.carrierDot ? `DOT ${v.carrierDot}` : 'Workspace'}</div>
               </div>
               <span style={{ color: v.sidebarFaint, display: 'flex' }}>{v.icChevDown}</span>
             </button>

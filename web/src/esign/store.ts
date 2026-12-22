@@ -11,7 +11,7 @@ import { api, session, signerPage, MY_NAME, MY_EMAIL, COMPANY } from '../shell/s
 import {
   Envelope, Template, TemplateRole, Recipient, Field, EDoc, Person, Values, Signature, EnvStatus, ViewKey,
   uid, nowIso, daysFromNow, colorForIndex, advanceRouting, deriveStatus, activeRecipients, completion, autoValue, isDone,
-  validateForSend, instantiateTemplate, cloneFields, personMergeData, fillMerge, formDataCsv, inView, migrateEnvelopeV1, migrateTemplateV1,
+  validateForSend, instantiateTemplate, cloneFields, personMergeData, systemMergeData, fillMerge, formDataCsv, inView, migrateEnvelopeV1, migrateTemplateV1,
   FIELD_DEFS, STATUS_META, IN_FLIGHT, isInputType, fmtAgo, fmtDate, daysUntil, PAGE_W,
 } from './model';
 import { CATALOG, CATALOG_KEYS, catalogFields, catalogPages } from './catalog';
@@ -117,8 +117,8 @@ function setStatus(env: Envelope, next: EnvStatus) {
 function sync(call: () => Promise<any> | undefined) { if (session || signerPage) return; if (store.settings.simulationMode && !(globalThis as any).__QH_ESIGN_SYNC__) return; try { bg(call()); } catch { /* offline */ } }
 const sanitizeForApi = (env: Envelope) => ({ ...env, documents: env.documents.map((d) => ({ ...d, legacyImages: undefined })) });
 
-export function catalogDoc(key: string, carrier = 'GRAND ONE LLC'): EDoc {
-  return { id: uid('doc'), name: CATALOG[key]?.name || key, source: 'catalog', catalogKey: key, carrier, pages: catalogPages() };
+export function catalogDoc(key: string, carrier = COMPANY): EDoc {
+  return { id: uid('doc'), name: CATALOG[key]?.name || key, source: 'catalog', catalogKey: key, carrier, pages: catalogPages(key) };
 }
 
 function normalize(e: any): Envelope {
@@ -163,8 +163,10 @@ function seedTemplates(): Template[] {
       ['owner_operator_agreement', 'equipment_lease', 'clearinghouse_consent'],
       [role('role_oo', 'Owner-Operator', 0), role('role_dt', 'DT National Representative', 1, { name: 'Sam Pike', email: 'sam.pike@dtnational.example' })],
       'DT NATIONAL owner-operator documents for {driver}'),
-    packetTemplate('FMCSA Screening Consents', 'Driving record, Clearinghouse and drug & alcohol testing consents. Add the official PSP form yourself.', 'Compliance', g1,
+    packetTemplate('FMCSA Screening Consents', 'Driving record, Clearinghouse and drug & alcohol testing consents. The PSP form goes separately.', 'Compliance', g1,
       ['mvr_consent', 'clearinghouse_consent', 'drug_testing_consent'], [role('role_driver', 'Driver', 0)], 'Screening consent forms for {driver}'),
+    packetTemplate('PSP Authorization (FMCSA form)', 'FMCSA’s own disclosure and authorization, sent by itself as the agency requires.', 'Compliance', g1, ['psp_consent'], [role('role_driver', 'Driver', 0)], 'PSP disclosure and authorization for {driver}'),
+    packetTemplate('IRS Form W-9', 'The official IRS form, ready to fill in and sign.', 'Compliance', g1, ['w9'], [role('role_driver', 'Driver', 0)], 'Form W-9 for {driver}'),
     packetTemplate('Offer Letter', 'Single offer letter with carrier countersignature.', 'Onboarding', g1, ['offer_letter'],
       [role('role_driver', 'Driver', 0), role('role_carrier', 'Carrier Representative', 1, { name: 'Dana Reed', email: 'dana.reed@grandone.example' })], 'Your offer from {carrier}'),
     packetTemplate('Rehire Packet', 'Streamlined set for returning drivers.', 'Rehire', g1, ['offer_letter', 'drug_testing_consent', 'mvr_consent'],
@@ -179,7 +181,7 @@ function seedEnvelopes(templates: Template[]): Envelope[] {
   const make = (tName: string, cand: string, hoursAgo: number, progress: (e: Envelope, t0: number) => void) => {
     const c = byName(cand); const p = candPerson(c);
     const t = tpl(tName);
-    const inst = instantiateTemplate(t, { [t.roles[0].id]: { name: p.name, email: p.email || '', phone: p.phone, driverId: p.id } }, personMergeData(p));
+    const inst = instantiateTemplate(t, { [t.roles[0].id]: { name: p.name, email: p.email || '', phone: p.phone, driverId: p.id } }, mergeFor(p));
     const t0 = Date.now() - hoursAgo * H; const at = (h: number) => new Date(t0 + h * H).toISOString();
     const env = normalize({ id: uid('env'), title: t.name.replace(/^.* — /, '') + ` — ${p.name}`, documents: inst.documents, recipients: inst.recipients, fields: inst.fields, subject: inst.subject, message: inst.message, templateId: t.id, driverId: p.id, driverName: p.name, carrier: p.carrierInfo?.name || p.carrier || '', createdAt: at(0), updatedAt: at(0), lastActivity: at(0) });
     env.audit.push({ id: uid('a'), at: at(0), event: 'created', actor: 'Nina Patel', detail: `Created from template "${t.name}"` });
@@ -246,7 +248,7 @@ function hydrate(saved: any) {
       ...(v1.templates || []).map((t: any) => migrateTemplateV1(t, catalog)),
       ...(v1.packages || []).map((p: any) => migrateTemplateV1(p, catalog, true)),
     ];
-    for (const t of store.templates) for (const d of t.documents) if (d.source === 'catalog' && !d.carrier) d.carrier = t.carrier || 'GRAND ONE LLC';
+    for (const t of store.templates) for (const d of t.documents) if (d.source === 'catalog' && !d.carrier) d.carrier = t.carrier || COMPANY;
     if (v1.settings?.simulationMode === false) store.settings.simulationMode = false;
     store.notifications = v1.notifications || [];
     persistNow();
@@ -281,7 +283,9 @@ export async function gcBlobs() {
 }
 
 /* ───────────────────────── service ───────────────────────── */
+function mergeFor(p?: Person | null) { return { ...systemMergeData({ name: MY_NAME, email: MY_EMAIL }), ...personMergeData(p) }; }
 export const svc = {
+  mergeFor,
   touch() { emit(); },
   /** Replaced on the signing page, where files go to the server. */
   attach: null as null | ((f: File) => Promise<{ blobId: string; name: string }>),
@@ -321,7 +325,7 @@ export const svc = {
   linkPerson(id: string, p: Person | null) {
     const e = svc.envelope(id); if (!e) return { missing: [] as string[] };
     if (!p) { svc.updateEnvelope(id, { driverId: undefined, leadId: undefined, driverName: '' }); return { missing: [] }; }
-    const data = personMergeData(p);
+    const data = mergeFor(p);
     const filled = fillMerge(e.fields, data);
     const recipients = [...e.recipients];
     const first = recipients.find((r) => r.action === 'sign' || r.action === 'in_person');
@@ -551,7 +555,7 @@ export const svc = {
     const lead = svc.driverRole(t);
     const assign: any = { ...extra };
     if (person && lead) assign[lead.id] = { name: person.name, email: person.email || '', phone: person.phone, driverId: person.id };
-    const inst = instantiateTemplate(t, assign, personMergeData(person));
+    const inst = instantiateTemplate(t, assign, mergeFor(person));
     if (person) inst.documents.forEach((d) => { if (d.source === 'catalog' && person.carrierInfo?.name) d.carrier = person.carrierInfo.name; });
     t.usageCount++; t.lastUsed = nowIso();
     const env = svc.createEnvelope({ title: person ? `${t.name.replace(/^.* — /, '')} — ${person.name}` : t.name, documents: inst.documents, recipients: inst.recipients, fields: inst.fields, subject: inst.subject || `Please sign: ${t.name}`, message: inst.message, signingOrder: t.signingOrder, reminders: { ...t.reminders }, expireDays: t.expireDays, templateId: t.id, driverId: person?.kind === 'lead' ? undefined : person?.id, leadId: person?.kind === 'lead' ? person.id : undefined, driverName: person?.name || '', carrier: person?.carrierInfo?.name || person?.carrier || t.carrier || '' });

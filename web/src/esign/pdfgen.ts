@@ -4,10 +4,12 @@
    - flattening: field values, signatures and attachments burned onto the
      original pages (handles CropBox offsets and 90/180/270 page rotation)
    - Certificate of Completion with recipient evidence and the audit trail. */
+import { OFFICIAL, officialBytes } from './official';
 import type { PDFDocument as PDFDocT, PDFFont, PDFPage, RGB } from 'pdf-lib';
-import { Envelope, EDoc, Field, FIELD_DEFS, PAGE_W, LETTER, isVisible, isChecked, evalFormula, numericByLabel, fmtDateTime, actionLabel, Values, Recipient, STATUS_META, splitName } from './model';
+import { Envelope, EDoc, Field, FIELD_DEFS, PAGE_W, LETTER, isVisible, isChecked, evalFormula, numericByLabel, fmtDateTime, actionLabel, Values, Recipient, STATUS_META, splitName, combChars } from './model';
 import { CATALOG, L, rowPos, sigYs, bodyTop, checksTop } from './catalog';
 import { getBlob, dataUrlToBytes, sha256Hex } from './blobs';
+import { COMPANY } from '../shell/session';
 import { getFile } from '../shell/files';
 
 type PL = typeof import('pdf-lib');
@@ -42,12 +44,13 @@ function wrap(font: PDFFont, text: string, size: number, width: number): string[
 
 /* ── catalog documents ── */
 const catalogCache = new Map<string, Promise<Uint8Array>>();
-export function buildCatalogPdf(key: string, carrier = 'GRAND ONE LLC'): Promise<Uint8Array> {
+export function buildCatalogPdf(key: string, carrier = COMPANY): Promise<Uint8Array> {
   const ck = key + '|' + carrier;
   if (!catalogCache.has(ck)) catalogCache.set(ck, buildCatalogPdfUncached(key, carrier));
   return catalogCache.get(ck)!;
 }
 async function buildCatalogPdfUncached(key: string, carrier: string): Promise<Uint8Array> {
+  if (OFFICIAL[key]) return officialBytes(key);
   const { PDFDocument, StandardFonts, rgb } = await pdfLib();
   const def = CATALOG[key];
   const pdf = await PDFDocument.create();
@@ -117,7 +120,7 @@ async function buildImagesPdf(doc: EDoc): Promise<Uint8Array> {
 /** Bytes of a document's original PDF, whatever its source. */
 export async function getDocBytes(doc: EDoc): Promise<Uint8Array> {
   if (doc.source === 'pdf') { const b = await getBlob(doc.blobId); if (!b) throw new Error('Document file is missing on this device'); return b.bytes; }
-  if (doc.source === 'catalog') return buildCatalogPdf(doc.catalogKey || '', doc.carrier || 'GRAND ONE LLC');
+  if (doc.source === 'catalog') return buildCatalogPdf(doc.catalogKey || '', doc.carrier || COMPANY);
   return buildImagesPdf(doc);
 }
 
@@ -234,6 +237,11 @@ export async function flattenEnvelope(env: Envelope, opts: FlattenOpts = {}): Pr
         if (!txt && f.type === 'fullName' && r) txt = r.name;
         if (!txt) continue;
         txt = safeText(font, txt);
+        if (f.comb) {
+          const cell = f.w / f.comb.length, sz = Math.min(f.h * 0.62, 12) * S;
+          for (const [ch, i] of combChars(f.comb, txt)) { const a = anchor(cell * (i + 0.5) - font.widthOfTextAtSize(ch, sz) / S / 2, f.h / 2 + (sz / S) * 0.36); page.drawText(ch, { x: a.x, y: a.y, size: sz, font, color: rgb(0.08, 0.08, 0.1), rotate }); }
+          continue;
+        }
         let size = (f.fontSize || 11) * 0.9 * S;
         const maxW = (f.w - 4) * S;
         while (size > 5 && font.widthOfTextAtSize(txt, size) > maxW) size -= 0.25;

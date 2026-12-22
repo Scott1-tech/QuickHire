@@ -1,4 +1,5 @@
 import React from 'react';
+import { COMPANY } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { Modal, Field, Input, Select, Textarea, Toggle, primaryBtn, ghostBtn } from '../esign/ui';
@@ -104,7 +105,7 @@ export function NoteModal({ title, label, placeholder, okLabel = 'Save', onConfi
 /** Primary "add" action for Hiring / Active / Inactive. */
 export function AddDriverModal({ pipe, onCreate, onClose }: { pipe: PipeKey; onCreate: (fields: any) => void; onClose: () => void }) {
   const carriers = hSvc.carriers();
-  const [v, setV] = React.useState<any>({ name: '', phone: '', email: '', carrier: carriers.find((c: any) => /GRAND ONE/i.test(c.name))?.name || carriers[0]?.name || 'GRAND ONE LLC', cdlClass: 'A', owner: ME, truckNo: '', reason: QUIT_REASONS[0], eligible: true, lane: 'OTR · Dry van' });
+  const [v, setV] = React.useState<any>({ name: '', phone: '', email: '', carrier: carriers.find((c: any) => c.name === COMPANY)?.name || carriers[0]?.name || COMPANY, cdlClass: 'A', owner: ME, truckNo: '', reason: QUIT_REASONS[0], eligible: true, lane: 'OTR · Dry van' });
   const set = (k: string, x: any) => setV((s: any) => ({ ...s, [k]: x }));
   const title = pipe === 'hiring' ? 'Add candidate' : pipe === 'active' ? 'Add active driver' : 'Add former driver';
   const ok = () => { if (!v.name.trim()) return; onCreate(v); };

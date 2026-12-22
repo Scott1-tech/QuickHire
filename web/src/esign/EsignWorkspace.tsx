@@ -11,6 +11,9 @@ import { SendFlow, BuilderKind } from './builder';
 import { SigningSession } from './signing';
 import * as remote from './remote';
 import { ManageView, EnvelopeDrawer, ManageApi, SessionReq, primaryAction } from './manage';
+import { svc as hireSvc } from '../hire/store';
+import { NewTemplateModal } from './newTemplate';
+import { syncCustomMerge } from './integrations';
 import { TemplatesView, UseTemplateModal, BulkSendModal, TemplatesApi } from './templates';
 import { EsignStyles } from './pages';
 import { useIntent } from '../shell/intents';
@@ -25,6 +28,8 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
   const [tab, setTab] = React.useState<'home' | 'manage' | 'templates' | 'settings'>('home');
   const [view, setView] = React.useState('pending');
   const [flow, setFlow] = React.useState<Flow>(null);
+  const [newTpl, setNewTpl] = React.useState(false);
+  syncCustomMerge();
   const [drawer, setDrawer] = React.useState<string | null>(null);
   const [session, setSession] = React.useState<SessionReq | null>(null);
   const [useTpl, setUseTpl] = React.useState<{ id?: string } | null>(null);
@@ -52,7 +57,7 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
   const tplApi: TemplatesApi = {
     toast,
     edit: (id) => setFlow({ kind: 'template', id }),
-    create: () => { const t = svc.createTemplate({ name: 'Untitled template' }); setFlow({ kind: 'template', id: t.id }); },
+    create: () => setNewTpl(true),
     use: (id) => setUseTpl({ id }),
     bulk: (id) => setBulk({ id }),
     openSession: openAny,
@@ -99,6 +104,7 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
     {drawer && <EnvelopeDrawer id={drawer} api={manageApi} onClose={() => setDrawer(null)} />}
     {flow && <SendFlow key={flow.kind + flow.id} kind={flow.kind} id={flow.id} startAt={flow.startAt} toast={toast} onClose={() => { setFlow(null); if (flow.kind !== 'template') setTab((t) => (t === 'home' ? t : 'manage')); }} onOpenEnvelope={(id) => { setTab('manage'); setDrawer(id); }} />}
     {session && <SigningSession key={session.envId + session.rid} envId={session.envId} recipientId={session.rid} mode={session.mode} toast={toast} onClose={() => setSession(null)} />}
+    {newTpl && <NewTemplateModal toast={toast} onClose={() => setNewTpl(false)} onCreated={(id, prepare) => { setNewTpl(false); setFlow({ kind: 'template', id, startAt: prepare ? 'prepare' : 'setup' }); }} />}
     {useTpl && <UseTemplateModal tplId={useTpl.id} toast={toast} onClose={() => setUseTpl(null)} onCreated={(id) => { setUseTpl(null); setFlow({ kind: 'envelope', id }); }} />}
     {bulk && <BulkSendModal tplId={bulk.id} api={tplApi} onClose={() => setBulk(null)} />}
     <ToastHost toasts={toasts} dismiss={dismiss} />
@@ -158,6 +164,18 @@ function Home({ api, onView, onStart, onTemplate, onSelf, onBulk }: { api: Manag
 }
 
 /* ───────────────────────── SETTINGS ───────────────────────── */
+/** The companies contracts are made for. Their numbers and address fill in by themselves. */
+function CompaniesCard() {
+  const [, redraw] = React.useReducer((x) => x + 1, 0);
+  const list: any[] = hireSvc.carriers();
+  const field = (c: any, key: string, label: string, hint: string) => <FormField label={label}><Input value={c[key] || ''} placeholder={hint} aria-label={`${label}, ${c.name || 'new company'}`} onChange={(e: any) => { hireSvc.updateCarrier(c.id, { [key]: e.target.value }); redraw(); }} /></FormField>;
+  return <Card style={{ padding: 20 }}>
+    <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}><div style={{ flex: 1 }}><div style={{ fontSize: 15, fontWeight: 700 }}>Companies in your contracts</div><div style={{ fontSize: 12.5, color: T.muted, marginTop: 3 }}>Name, DOT, MC and address fill in by themselves. Use the legal name.</div></div><Btn size="sm" icon="plus" onClick={() => { hireSvc.addCarrier({ name: '' }); redraw(); }}>Add company</Btn></div>
+    {list.map((c, i) => <div key={c.id} data-testid="company-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0 12px', paddingTop: i ? 14 : 0, borderTop: i ? `1px solid ${T.hair}` : 'none' }}>
+      {field(c, 'name', 'Legal name', 'Company LLC')}{field(c, 'dot', 'DOT number', 'Not set')}{field(c, 'mc', 'MC number', 'Not set')}{field(c, 'address', 'Address', 'Street, city, state, ZIP')}
+    </div>)}
+  </Card>;
+}
 function SettingsView({ toast }: { toast: any }) {
   const st = useEsign();
   const s = st.settings;
@@ -172,6 +190,7 @@ function SettingsView({ toast }: { toast: any }) {
       </div>
       <FormField label="Default message" hint="{first}, {driver}, {carrier} are filled from the driver record."><Textarea rows={2} value={s.defaultMessage} onChange={(e: any) => set('defaultMessage', e.target.value)} /></FormField>
     </Card>
+    <CompaniesCard />
     <Card style={{ padding: '6px 20px 14px' }}>
       <div style={{ fontSize: 15, fontWeight: 700, padding: '14px 0 6px' }}>Defaults</div>
       <SettingRow label="Automatic reminders" desc="For new envelopes"><Toggle on={s.reminders.enabled} onChange={(v: boolean) => set('reminders.enabled', v)} /></SettingRow>

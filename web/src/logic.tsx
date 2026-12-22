@@ -1,5 +1,5 @@
 import * as live from './live';
-import { session } from './shell/session';
+import { COMPANY, session } from './shell/session';
 import { remind as remindSigner, missedNote } from './esign/remote';
 import { stageTitle } from './pipes/config';
 import { fmtDay } from './pipes/lifecycle';
@@ -213,7 +213,7 @@ export class QuickHireLogic extends React.Component<any, any> {
   }
   /** Open a driver profile by name, creating the record on demand so every
       roster/compliance row leads to a real profile. */
-  openDriverByName(name: string, carrier = 'GRAND ONE LLC', stage = 'Hired') {
+  openDriverByName(name: string, carrier = COMPANY, stage = 'Hired') {
     let d = hireStore.drivers.find((x: any) => x.name.toLowerCase() === name.toLowerCase());
     // roster drivers ("Hired") are current fleet drivers → Active lifecycle
     const fleet = stage === 'Hired' ? { lifecycle: 'active', activeStage: 'Active', activeSince: new Date().toISOString(), hireDate: new Date().toISOString() } : {};
@@ -301,7 +301,8 @@ export class QuickHireLogic extends React.Component<any, any> {
       };
     });
 
-    const carrier = this.CARRIERS[S.carrierIdx];
+    const own = session ? hireSvc.carriers().find((c: any) => c.name === COMPANY) : null;
+    const carrier: any = session ? { name: COMPANY, dot: own?.dot || '', badge: COMPANY[0]?.toUpperCase() || 'Q' } : this.CARRIERS[S.carrierIdx];
     const carrierSwitchStyle: any = { display: 'flex', alignItems: 'center', gap: '9px', margin: '4px 12px 6px', padding: '8px 10px', borderRadius: '10px', cursor: 'pointer', width: 'calc(100% - 24px)', border: dark ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(0,0,0,0.07)', background: dark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.02)' };
     const themeBtnStyle: any = { width: '30px', height: '30px', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px', border: 'none', cursor: 'pointer', background: dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)', color: dark ? '#F5F5F7' : '#6E6E73' };
 
@@ -328,7 +329,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       narrow: !!S.narrow, helpOpen: !!S.helpOpen,
       closeSidebar: () => this.setState({ collapsed: true }),
       carrierName: carrier.name, carrierDot: carrier.dot, carrierBadge: carrier.badge,
-      cycleCarrier: () => this.setState((s: any) => ({ carrierIdx: (s.carrierIdx + 1) % this.CARRIERS.length })),
+      cycleCarrier: () => !session && this.setState((s: any) => ({ carrierIdx: (s.carrierIdx + 1) % this.CARRIERS.length })),
       toggleTheme: () => this.setState({ theme: dark ? 'light' : 'dark' }),
       toggleCollapse: () => this.setState((s: any) => ({ collapsed: !s.collapsed })),
       pageTitle: titles[S.page] || 'QuickHire',
@@ -567,7 +568,7 @@ export class QuickHireLogic extends React.Component<any, any> {
         { label: 'Two-factor authentication', desc: 'Require 2FA for all team members', isToggle: true, k: 'twofa' },
         { label: 'Single sign-on (SSO)', desc: 'Allow SAML / Google Workspace login', isToggle: true, k: 'sso' },
         { label: 'Audit logging', desc: 'Record all record changes', isToggle: true, k: 'audit' },
-        { label: 'Default carrier', desc: 'Applied to new candidates', isValue: true, value: 'GRAND ONE LLC' },
+        { label: 'Default carrier', desc: 'Applied to new candidates', isValue: true, value: COMPANY },
       ].map((f: any) => f.isToggle ? { ...f, onToggle: () => this.setState((s: any) => ({ settingsToggles: { ...s.settingsToggles, [f.k]: !s.settingsToggles[f.k] } })), toggleTrack: this.toggleStyle(S.settingsToggles[f.k]), toggleKnob: this.knobStyle() } : f);
       out.saveSettings = () => this.toast('Settings saved', '', 'success');
     }
@@ -579,7 +580,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       out.addDriverLabel = v === 'drivers' ? 'Add Driver' : 'Add Truck';
       out.addDriver = () => {
         if (v === 'drivers') { this.go('pipeline'); this.toast('Add a driver', 'Use “Add candidate” in Pipelines → Hiring', 'info'); }
-        else { const t = hireSvc.addTruck('GRAND ONE LLC'); this.toast('Truck added', `Unit ${t.unit} · GRAND ONE LLC — visible in the carrier folder and truck pickers`, 'success'); }
+        else { const t = hireSvc.addTruck(COMPANY); this.toast('Truck added', `Unit ${t.unit} · ${COMPANY} — visible in the carrier folder and truck pickers`, 'success'); }
       };
       out.driverSeg = [['drivers', 'Drivers'], ['trucks', 'Trucks']].map(([k, l]: any) => ({ label: l, onClick: () => this.setState({ driverView: k }), style: { height: '30px', padding: '0 16px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', border: 'none', cursor: 'pointer', background: v === k ? '#fff' : 'transparent', color: v === k ? '#1D1D1F' : '#6E6E73', boxShadow: v === k ? '0 1px 2px rgba(0,0,0,0.10)' : 'none' } }));
       out.driverRows = (session ? live.driverRows() : this.DRIVERS_TBL).map((d: any) => { const sc = this.statusChipFor(d.status); const cc = this.statusChipFor(d.comp); return { ...d, initials: this.initials(d.name), avatarBg: this.avatarColor(d.name), medColor: d.medOk ? '#6E6E73' : '#C62820', statusChip: sc.style, statusDot: sc.dot, compChip: cc.style, compDot: cc.dot, onView: () => (d.id ? this.openCand(d.id) : this.openDriverByName(d.name, d.carrier, 'Hired')) }; });

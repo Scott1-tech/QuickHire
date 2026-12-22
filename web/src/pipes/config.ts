@@ -49,6 +49,8 @@ const RESERVED = ['New lead', 'Attempting contact', 'Contacted', 'Qualified', 'N
 function allKeys() { return new Set([...RESERVED, ...Object.values(config).flatMap((p) => (p.stages || []).map((s) => s.key))]); }
 function freeKey(title: string, used: Set<string>) { const t = title.trim() || 'New stage'; let k = t; for (let n = 2; used.has(k); n++) k = `${t} ${n}`; return k; }
 
+/** Custom fields of every pipeline, once each. */
+export const allCustomFields = (): CustomField[] => [...new Map(Object.values(config).flatMap((c: any) => c?.custom || []).map((f: CustomField) => [f.id, f])).values()];
 export const isCustomStage = (id: string, key: string) => (config[id]?.stages || []).some((s) => s.custom && s.key === key);
 export const customLeadStages = () => Object.values(config).filter((p) => p.id === 'leads' || isFunnel(p.id)).flatMap((p) => (p.stages || []).filter((s) => s.custom).map((s) => ({ ...s, funnel: isFunnel(p.id) ? p.id : undefined })));
 /** The title people see for a stage key, wherever it is shown. */

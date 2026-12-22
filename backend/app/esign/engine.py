@@ -145,6 +145,8 @@ def visible(f: dict, fields: list, values: dict, depth: int = 0) -> bool:
         return not truthy(v)
     if op == "notEmpty":
         return bool(v.strip())
+    if op == "notEquals":
+        return bool(v.strip()) and v.strip().lower() != str(c.get("value") or "").strip().lower()
     if op == "equals":
         return v.strip().lower() == str(c.get("value") or "").strip().lower()
     return True
@@ -324,6 +326,11 @@ def send_errors(env: dict) -> list[str]:
         errs.append("Add at least one document.")
     if not any(r["action"] != "cc" for r in env["recipients"]):
         errs.append("Add at least one person who needs to act.")
+    psp = next((d for d in env.get("documents") or [] if d.get("catalogKey") == "psp_consent"), None)
+    if psp and len(env["documents"]) > 1:
+        errs.append("FMCSA does not allow the PSP form to be combined with other documents. Send it in its own envelope.")
+    if psp and any(f["docId"] == psp["id"] and f.get("mergeKey") == "carrier.name" and not str(f.get("value") or "").strip() for f in env["fields"]):
+        errs.append("Add the carrier: the PSP form must name the employer.")
     ids = {r["id"] for r in env["recipients"]}
     if len(ids) != len(env["recipients"]):
         errs.append("Two recipients share an id.")
@@ -338,6 +345,10 @@ def send_errors(env: dict) -> list[str]:
             errs.append(f"{who} has no signature field.")
     if any(f["recipientId"] not in ids or f["docId"] not in docs for f in env["fields"]):
         errs.append("Some fields are not assigned to a recipient or document.")
+    # a contract must not go out with a blank only the sender could have filled
+    for f in env["fields"]:
+        if f.get("mergeKey") and f.get("readOnly") and f.get("required") and not str(f.get("value") or "").strip() and not (psp and f["docId"] == psp["id"]):
+            errs.append(f"Fill in “{f.get('label') or f['mergeKey']}”. The record has no value for it.")
     if not str(env.get("subject") or "").strip():
         errs.append("Add an email subject.")
     return errs

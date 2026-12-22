@@ -8,6 +8,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { EDoc, PAGE_W } from './model';
 import { getDocBytes } from './pdfgen';
 import { getBlob, dataUrlToBytes } from './blobs';
+import { SPLIT, type Box, type PageScan, type Rule, type TextRun, type Widget } from './autofields';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -32,6 +33,64 @@ export async function readPdfFile(file: File): Promise<{ name: string; bytes: Ui
   for (let i = 1; i <= pdf.numPages; i++) { const vp = (await pdf.getPage(i)).getViewport({ scale: 1 }); pages.push({ w: PAGE_W, h: Math.round(PAGE_W * (vp.height / vp.width)) }); }
   try { await pdf.destroy(); } catch { /* noop */ }
   return { name: file.name.replace(/\.pdf$/i, ''), bytes, pages, size: file.size };
+}
+
+/* ── what is printed on the pages (for finding fields) ── */
+function drawnShapes(ops: any, base: number[]) {
+  const O: any = pdfjsLib.OPS, U = pdfjsLib.Util; const rules: Rule[] = [], boxes: Box[] = [];
+  let m = base; const stack: number[][] = [];
+  const pt = (x: number, y: number) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  const rect = (x: number, y: number, w: number, h: number) => {
+    const [ax, ay] = pt(x, y), [bx, by] = pt(x + w, y + h); const r = { x: Math.min(ax, bx), y: Math.min(ay, by), w: Math.abs(ax - bx), h: Math.abs(ay - by) };
+    if (r.h < 2.5 && r.w > 20) rules.push({ x: r.x, y: r.y + r.h / 2, w: r.w });
+    else if (r.w > 6 && r.w < 22 && Math.abs(r.w - r.h) < 3) boxes.push(r);
+  };
+  ops.fnArray.forEach((fn: number, i: number) => {
+    const a = ops.argsArray[i];
+    if (fn === O.save || fn === O.paintFormXObjectBegin) { stack.push(m); if (fn !== O.save && a?.[0]) m = U.transform(m, a[0]); }
+    else if (fn === O.restore || fn === O.paintFormXObjectEnd) m = stack.pop() || m;
+    else if (fn === O.transform) m = U.transform(m, a);
+    else if (fn === O.constructPath) {
+      const [kinds, c] = a; let j = 0, sx = 0, sy = 0, cx = 0, cy = 0;
+      const line = (x: number, y: number) => { const [ax, ay] = pt(cx, cy), [bx, by] = pt(x, y); if (Math.abs(ay - by) < 1 && Math.abs(ax - bx) > 20) rules.push({ x: Math.min(ax, bx), y: ay, w: Math.abs(ax - bx) }); cx = x; cy = y; };
+      for (const k of kinds) {
+        if (k === O.rectangle) { rect(c[j], c[j + 1], c[j + 2], c[j + 3]); j += 4; }
+        else if (k === O.moveTo) { cx = sx = c[j]; cy = sy = c[j + 1]; j += 2; }
+        else if (k === O.lineTo) { line(c[j], c[j + 1]); j += 2; }
+        else if (k === O.closePath) line(sx, sy);
+        else { const n = k === O.curveTo ? 6 : 4; cx = c[j + n - 2]; cy = c[j + n - 1]; j += n; }
+      }
+    }
+  });
+  const uniq = <T extends { x: number; y: number; w: number }>(l: T[]) => l.filter((r, i) => l.findIndex((q) => Math.abs(q.x - r.x) < 3 && Math.abs(q.y - r.y) < 3 && Math.abs(q.w - r.w) < 4) === i);
+  return { rules: uniq(rules), boxes: uniq(boxes) };
+}
+/** Cut a run at its blanks and tags using real letter widths, so nothing next to them gets covered. */
+let ruler: CanvasRenderingContext2D | null = null;
+function cut(run: TextRun, family: string): TextRun[] {
+  const parts = run.str.split(SPLIT).filter(Boolean); if (parts.length < 2) return [run];
+  ruler ||= document.createElement('canvas').getContext('2d'); if (!ruler) return [run];
+  ruler.font = `100px ${family || 'sans-serif'}`; const total = ruler.measureText(run.str).width || 1; let done = '';
+  return parts.map((str) => { const a = ruler!.measureText(done).width; done += str; const b = ruler!.measureText(done).width; return { ...run, str, x: run.x + (a / total) * run.w, w: ((b - a) / total) * run.w }; });
+}
+const WIDGET: Record<string, Widget['kind']> = { Tx: 'text', Sig: 'signature', Ch: 'dropdown' };
+export async function scanPdf(bytes: Uint8Array): Promise<PageScan[]> {
+  const pdf = await pdfjsLib.getDocument({ data: bytes.slice() }).promise; const out: PageScan[] = [];
+  try {
+    for (let i = 1; i <= Math.min(pdf.numPages, 60); i++) {
+      const page = await pdf.getPage(i); const one = page.getViewport({ scale: 1 }); const vp = page.getViewport({ scale: PAGE_W / one.width });
+      const [text, ops, notes] = await Promise.all([page.getTextContent(), page.getOperatorList(), page.getAnnotations()]);
+      const runs = text.items.filter((t: any) => t.str).map((t: any) => { const m = pdfjsLib.Util.transform(vp.transform, t.transform); return { str: t.str, x: m[4], y: m[5], w: t.width * vp.scale, size: Math.hypot(m[2], m[3]), flat: Math.abs(m[1]) < 0.5, family: (text.styles as any)[t.fontName]?.fontFamily }; }).filter((t: any) => t.flat && t.size > 2).flatMap((t: any) => cut({ str: t.str, x: t.x, y: t.y, w: t.w, size: t.size }, t.family));
+      const widgets: Widget[] = notes.filter((a: any) => a.subtype === 'Widget' && !a.pushButton && !(a.annotationFlags & 2)).map((a: any) => {
+        const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect); const kind = a.fieldType === 'Btn' ? (a.radioButton ? 'radio' : 'checkbox') : WIDGET[a.fieldType] || 'text';
+        const chosen = Array.isArray(a.fieldValue) ? a.fieldValue[0] : a.fieldValue;
+        return { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x1 - x2), h: Math.abs(y1 - y2), name: a.fieldName || '', tip: a.alternativeText || '', kind, required: !!a.required, optionValue: a.buttonValue || a.exportValue, options: (a.options || []).map((o: any) => String(o.displayValue || o.exportValue)).filter(Boolean),
+          value: kind === 'checkbox' ? (chosen && chosen !== 'Off' ? 'on' : '') : kind === 'radio' ? (chosen && chosen === a.buttonValue ? 'on' : '') : kind === 'signature' ? '' : String(chosen || '') } as Widget;
+      }).filter((w: Widget) => w.w > 4 && w.h > 4);
+      out.push({ w: PAGE_W, h: vp.height, runs, widgets, ...drawnShapes(ops, vp.transform) });
+    }
+  } finally { void pdf.destroy(); }
+  return out;
 }
 
 /* ── render cache ── */

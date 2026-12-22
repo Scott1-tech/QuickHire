@@ -20,6 +20,9 @@ from . import disclosure, engine, pdf
 
 COLLECTION = "esign.envelopes"
 STAFF_FIELDS = ("folder", "deletedAt", "signedFileId", "staleNotifiedAt", "driverId", "leadId")
+# Agency forms must go out exactly as published (web/src/esign/forms)
+OFFICIAL = {"w9": "3aacb1a1a988608fb81454beef2718d92706e15bcb12d398d681025006e06f72",
+            "psp_consent": "580426257765fdad5c8e23411f10042f394304d8450e58b6e23dce036c69a86b"}
 MASK = "•••••"
 SECRET_LABEL = re.compile(r"\b(ssn|social security|ein|tax id|tin|routing|account (number|no))\b", re.I)
 _tasks: set[asyncio.Task] = set()
@@ -199,12 +202,12 @@ async def create(raw: dict, sender: dict, base: str) -> tuple[dict | None, list[
     if any(r.get("smsAuth") for r in env["recipients"]) and not config.sms_enabled():
         errs.append("SMS codes need a Twilio number. Turn off the SMS code or connect Twilio.")
     for d in env["documents"]:
-        if d.get("catalogKey") in ("w9", "psp_consent"):
-            errs.append(f"“{d.get('name')}” must be sent on the agency's own form. Upload the official PDF instead.")
-            continue
         blob = await ws.get_blob(d.get("blobId") or "")
         if not blob:
             errs.append(f"“{d.get('name')}” was not uploaded. Try sending again.")
+            continue
+        if d.get("catalogKey") in OFFICIAL and blob.sha256 != OFFICIAL[d["catalogKey"]]:
+            errs.append(f"“{d.get('name')}” is not the current official form. Remove it and add it again.")
             continue
         try:
             sizes = await asyncio.to_thread(pdf_pages, blob.bytes)
@@ -301,7 +304,7 @@ async def finalize(eid: str) -> None:
         final, stamped = await pdf.seal(await asyncio.to_thread(pdf.join, signed, cert), *key)
         # each document also stands on its own: some consents may not be combined with anything else
         parts = {}
-        for d in env["documents"] if len(env["documents"]) > 1 else []:
+        for d in env["documents"]:
             mine = {k: v for k, v in files.items() if any(f["id"] == k and f["docId"] == d["id"] for f in env["fields"])}
             alone, _ = await pdf.seal(await asyncio.to_thread(pdf.flatten, {**env, "documents": [d]}, docs, mine), *key)
             parts[d["id"]] = f"signed_{eid}_{secrets.token_hex(5)}"

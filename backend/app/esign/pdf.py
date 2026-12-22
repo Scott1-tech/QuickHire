@@ -105,6 +105,16 @@ def _draw_field(c, f, r, values, fields, s, H, env):
         v = "" if n is None else f"{n:g}" if n == int(n) and abs(n) < 1e6 else f"{n:,.2f}"
     elif t == "approve":
         v = "Approved" if v else ""
+    comb = f.get("comb")
+    if v and comb:  # one character per printed box
+        cell, size, chars = w / len(comb), min(h * 0.62, 12 * s), [ch for ch in str(v) if ch.isalnum() or ch == "•"]
+        for i, slot in enumerate(comb):
+            if slot == "#" and chars:
+                ch = chars.pop(0)
+                font, ch = _font(ch, False)
+                cw = pdfmetrics.stringWidth(ch, font, size)
+                _fit(c, ch, x + cell * (i + 0.5) - cw / 2, y + h / 2 - size * 0.36, cell, size)
+        return
     if v:
         size = (f.get("fontSize") or 11) * 0.9 * s
         _fit(c, v, x + 2 * s, y + h / 2 - size * 0.36, w - 4 * s, size)

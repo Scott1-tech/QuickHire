@@ -4,7 +4,8 @@
    Kept out of store.ts so the e-sign store has no import cycle with the
    hire/recruit/shell stores (shell/store imports esign/store). */
 import { onEsignEvent, svc, store as esignStore, migrateLegacyBlobs, EsignEvent } from './store';
-import { Person, STATUS_META, Envelope } from './model';
+import { Person, STATUS_META, Envelope, customMerge } from './model';
+import { allCustomFields } from '../pipes/config';
 import { store as hireStore, svc as hireSvc } from '../hire/store';
 import { store as recruitStore, svc as recruitSvc } from '../recruit/store';
 import { svc as shellSvc } from '../shell/store';
@@ -14,17 +15,28 @@ import { flattenEnvelope } from './pdfgen';
 import { sha256Hex } from './blobs';
 
 /* ── people directory ── */
+/** Company details as they go into a contract. Live workspaces need an exact name: a near match could name the wrong company. */
+export function carrierDetails(name: string) {
+  const same = (hireStore.carriers || []).find((c: any) => c.name.trim().toLowerCase() === String(name || '').trim().toLowerCase());
+  const c = same || (session || !name ? null : hireSvc.carrierByName(name));
+  return c ? { name: c.name, dot: c.dot, mc: c.mc, address: c.address } : { name: name || '' };
+}
+/** Custom pipeline fields as document data, in step with what the team set up. */
+export function syncCustomMerge() { customMerge.splice(0, customMerge.length, ...allCustomFields().map((c) => ({ key: `custom.${c.id}`, label: c.label }))); }
+function customData(r: any): Record<string, string> {
+  return Object.fromEntries(allCustomFields().map((c) => { const x = r.custom?.[c.id]; return [c.id, x == null || x === '' ? '' : c.type === 'date' ? new Date(`${x}T12:00:00`).toLocaleDateString('en-US') : c.type === 'yesno' ? (x === 'yes' ? 'Yes' : 'No') : String(x)]; }));
+}
 export function personFromDriver(d: any): Person {
-  const c = d.carrier ? hireSvc.carrierByName(d.carrier) : null;
   return {
     kind: 'driver', id: d.id, name: d.name, email: d.email, phone: d.phone, address: d.address || d.location || '',
     cdlNumber: d.cdlNumber || d.application?.cdlNumber || '', cdlState: d.cdlState || '', cdlClass: d.cdlClass || '',
     position: d.position || '', payRate: d.application?.payRate || '', startDate: d.application?.startDate || '',
-    carrier: d.carrier || '', carrierInfo: c ? { name: c.name, dot: c.dot, mc: c.mc, address: c.address } : { name: d.carrier || '' },
+    experience: d.experienceYears == null ? '' : String(d.experienceYears), truck: d.truckNo || '', custom: customData(d),
+    carrier: d.carrier || '', carrierInfo: carrierDetails(d.carrier),
   };
 }
 export function personFromLead(l: any): Person {
-  return { kind: 'lead', id: l.id, name: l.name, email: l.email, phone: l.phone, address: l.location || '', cdlClass: String(l.licenseType || '').replace(/^Class\s*/i, ''), carrier: l.carrier || '', carrierInfo: { name: l.carrier || '' } };
+  return { kind: 'lead', id: l.id, name: l.name, email: l.email, phone: l.phone, address: l.location || '', cdlClass: String(l.licenseType || '').replace(/^Class\s*/i, ''), experience: l.experienceYears == null ? '' : String(l.experienceYears), custom: customData(l), carrier: l.carrier || '', carrierInfo: carrierDetails(l.carrier) };
 }
 export function listPeople(): Person[] {
   const drivers = (hireStore.drivers || []).filter((d: any) => !d.archived).map(personFromDriver);

@@ -378,3 +378,19 @@ def test_tax_numbers_stay_on_the_server(owner, outbox):
     item = [i for i in owner.get("/api/workspace/changes?since=0").json()["items"] if i["id"] == "env_ssn"][-1]
     owner.post("/api/workspace/push", json={"items": [{"c": "esign.envelopes", "id": "env_ssn", "base": item["rev"], "data": None}]})
     assert owner.get("/api/esign/envelopes/env_ssn/pdf").status_code == 200
+
+
+def test_agency_forms_go_out_untouched_and_alone(owner, outbox):
+    import pathlib
+    form = next(pathlib.Path(__file__).parents[2].glob("web/src/esign/forms/fmcsa-psp-*.pdf")).read_bytes()
+    assert owner.put("/api/workspace/blobs/blob_psp", content=form).status_code == 200
+    upload(owner, "blob_fake")
+    e = envelope("env_psp", "blob_psp")
+    e["recipients"] = [{"id": "r1", "name": "Ali Valiyev", "email": "ali@x.io", "action": "sign", "order": 1}]
+    e["fields"] = [e["fields"][0]]
+    e["documents"][0]["catalogKey"] = "psp_consent"
+    changed = {**e, "id": "env_psp2", "documents": [{**e["documents"][0], "blobId": "blob_fake"}]}
+    assert "not the current official form" in owner.post("/api/esign/envelopes", json=changed).json()["error"]
+    mixed = {**e, "id": "env_psp3", "documents": [*e["documents"], {"id": "d2", "name": "Other", "blobId": "blob_fake"}]}
+    assert "combined" in owner.post("/api/esign/envelopes", json=mixed).json()["error"]
+    assert owner.post("/api/esign/envelopes", json=e).status_code == 200

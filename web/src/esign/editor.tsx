@@ -6,16 +6,21 @@
    colored by recipient. Edits stay local and are synced to the store on a
    short debounce so dragging never thrashes persistence. */
 import React from 'react';
+import { mergeProps } from './autofields';
 import { Hover } from '../lib/dc';
 import { T } from '../tasks/lib';
 import {
-  EDoc, Field, FieldType, FIELD_DEFS, FIELD_GROUPS, MERGE_FIELDS, VALIDATIONS, CondOp, uid, canHaveFields, isVisible, evalFormula, numericByLabel, mergeLabel, cloneFields,
+  EDoc, Field, FieldType, FIELD_DEFS, FIELD_GROUPS, allMergeFields, VALIDATIONS, CondOp, uid, canHaveFields, isVisible, evalFormula, numericByLabel, mergeLabel, cloneFields,
 } from './model';
 import { PageImage } from './pages';
 import { Icon, IconButton, Btn, Dropdown, MenuItem, MenuSep, Toggle, Label, Kbd, hexA, useWidth, Select, inputStyle } from './ui';
 
 export type EditorRecipient = { id: string; name: string; roleName?: string; email?: string; action: string; color: string };
-type Armed = { type: FieldType; mergeKey?: string; label?: string } | null;
+type Armed = { type: FieldType; mergeKey?: string; label?: string; preset?: Partial<Field> } | null;
+const PRESETS: NonNullable<Armed>[] = [
+  ['Social Security number', { kind: 'ssn' }], ['Phone number', { kind: 'phone' }], ['Email address', { kind: 'email' }], ['ZIP code', { kind: 'zip' }],
+  ['EIN', { kind: 'regex', pattern: '\\d{2}-?\\d{7}', message: 'Enter a 9-digit EIN, like 12-3456789.' }], ['VIN', { kind: 'regex', pattern: '[A-HJ-NPR-Z0-9]{17}', message: 'Enter the 17-character VIN.' }],
+].map(([label, validation]) => ({ type: 'text', label, preset: { validation } }) as NonNullable<Armed>);
 
 export interface EditorProps {
   mode: 'envelope' | 'template' | 'correct' | 'self';
@@ -88,14 +93,15 @@ export function DocumentEditor(p: EditorProps) {
   const counter = (t: FieldType) => fieldsRef.current.filter((f) => f.type === t).length + 1;
   const makeField = (spec: NonNullable<Armed>, docId: string, page: number, cx: number, cy: number): Field[] => {
     const def = FIELD_DEFS[spec.type];
-    const mw = spec.mergeKey ? MERGE_FIELDS.find((m) => m.key === spec.mergeKey)?.w || 160 : def.w;
+    const mw = spec.mergeKey ? allMergeFields().find((m) => m.key === spec.mergeKey)?.w || 160 : def.w;
     const w = mw, h = def.h;
     const dims = pageDims(docId, page);
     const x = Math.round(Math.max(0, Math.min(dims.w - w, cx - w / 2))), y = Math.round(Math.max(0, Math.min(dims.h - h, cy - h / 2)));
     const rid = recipients.some((r) => r.id === activeRid && canHaveFields(r as any)) ? activeRid : fieldable[0]?.id || '';
     const req = ['sign', 'input', 'file', 'drawing'].includes(def.kind) || spec.type === 'radio' || spec.type === 'dropdown';
     const base: Field = { id: uid('f'), docId, page, x, y, w, h, type: spec.type, recipientId: rid, required: !spec.mergeKey && req, label: spec.mergeKey ? mergeLabel(spec.mergeKey) : `${def.label} ${counter(spec.type)}`, value: '' };
-    if (spec.mergeKey) { base.mergeKey = spec.mergeKey; base.readOnly = true; base.value = p.mergeData?.[spec.mergeKey] || ''; }
+    if (spec.mergeKey) { Object.assign(base, mergeProps(spec.mergeKey)); base.value = p.mergeData?.[spec.mergeKey] || ''; }
+    if (spec.preset) Object.assign(base, spec.preset, { w: base.w, label: spec.label });
     if (spec.type === 'dropdown') base.options = ['Option 1', 'Option 2', 'Option 3'];
     if (spec.type === 'note') base.value = '';
     if (spec.type === 'formula') { base.formula = ''; base.readOnly = true; base.required = false; }
@@ -306,8 +312,8 @@ export function DocumentEditor(p: EditorProps) {
   const q = paletteQ.trim().toLowerCase();
   const paletteItem = (spec: NonNullable<Armed>, label: string, icon: string, badge?: string) => {
     if (q && !label.toLowerCase().includes(q)) return null;
-    const on = armed?.type === spec.type && armed?.mergeKey === spec.mergeKey;
-    return <Hover key={label + (spec.mergeKey || '')} as="button" type="button" draggable data-palette={spec.mergeKey || spec.type}
+    const on = armed?.type === spec.type && armed?.mergeKey === spec.mergeKey && armed?.label === spec.label;
+    return <Hover key={label + (spec.mergeKey || '')} as="button" type="button" draggable data-palette={spec.mergeKey || (spec.preset ? `preset:${spec.label}` : spec.type)}
       onDragStart={(e: React.DragEvent) => { e.dataTransfer.setData('text/x-qh-field', JSON.stringify(spec)); e.dataTransfer.effectAllowed = 'copy'; }}
       onClick={() => setArmed(on ? null : spec)} title={`Click, then click the page — or drag onto the page`}
       style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', height: 32, padding: '0 9px', borderRadius: 8, border: `1px solid ${on ? color : 'transparent'}`, background: on ? hexA(color, 0.1) : 'transparent', cursor: 'grab', color: T.text, fontSize: 12.5, fontWeight: 550, textAlign: 'left', fontFamily: 'inherit' }}
@@ -340,7 +346,8 @@ export function DocumentEditor(p: EditorProps) {
         if (!items.length) return null;
         return <div key={g} style={{ marginBottom: 10 }}><Label style={{ margin: '8px 4px 4px' }}>{g === 'Recipient' ? 'Recipient info' : g}</Label>{items}</div>;
       })}
-      {(() => { const items = MERGE_FIELDS.map((m) => paletteItem({ type: 'text', mergeKey: m.key }, m.label, 'zap')).filter(Boolean); return items.length ? <div><Label style={{ margin: '8px 4px 4px' }}>QuickHire driver data</Label>{items}</div> : null; })()}
+      {(() => { const items = PRESETS.map((s) => paletteItem(s, s.label!, FIELD_DEFS[s.type].icon)).filter(Boolean); return items.length ? <div style={{ marginBottom: 10 }}><Label style={{ margin: '8px 4px 4px' }}>Checked as they type</Label>{items}</div> : null; })()}
+      {(() => { const items = allMergeFields().map((m) => paletteItem({ type: 'text', mergeKey: m.key }, m.label, 'zap')).filter(Boolean); return items.length ? <div><Label style={{ margin: '8px 4px 4px' }}>QuickHire driver data</Label>{items}</div> : null; })()}
     </div>
     <div style={{ padding: '10px 12px', borderTop: `1px solid ${T.hair}`, fontSize: 11.5, color: T.faint, lineHeight: 1.5 }}>Drag a field onto the page, or click it and then click where it goes. Hold <Kbd>Shift</Kbd> to place several.</div>
   </div>;

@@ -4,7 +4,7 @@
 import * as remote from './remote';
 import React from 'react';
 import { T } from '../tasks/lib';
-import { Template, Person, parseRecipientsCsv, CsvRecipient, fmtAgo, actionLabel } from './model';
+import { mergeLabel, Template, Person, parseRecipientsCsv, CsvRecipient, fmtAgo, actionLabel } from './model';
 import { svc, store, useEsign, PowerForm } from './store';
 import { listPeople } from './integrations';
 import { Icon, Btn, IconButton, Card, Modal, Input, Textarea, Select, Chip, Dropdown, MenuItem, MenuSep, EmptyState, Segmented, Checkbox, Label, inputStyle, useWidth, Field as FormField } from './ui';
@@ -92,7 +92,10 @@ export function UseTemplateModal({ tplId, onClose, onCreated, toast }: { tplId?:
   const go = () => {
     const out = svc.envelopeFromTemplate(id, person);
     if (!out) return;
-    if (out.missing.length && person) toast(`${person.name}: ${out.missing.length} driver field${out.missing.length > 1 ? 's' : ''} have no data yet — fill them in Prepare`, 'warning');
+    if (out.missing.length && person) {
+      const asked = new Set(out.env.fields.filter((f) => f.askIfMissing).map((f) => f.mergeKey)); const mine = out.missing.filter((k) => !asked.has(k));
+      if (mine.length) toast(`Add before sending: ${mine.map(mergeLabel).join(', ')}`, 'warning'); else toast(`${person.name} will be asked for ${out.missing.map(mergeLabel).join(', ')}`, 'info');
+    }
     onCreated(out.env.id);
   };
   return <Modal title={t ? `Use “${t.name}”` : 'Use a template'} subtitle={t ? 'Choose the driver — their name, email and driver data fill in automatically.' : 'Pick a template to start from.'} onClose={onClose} width={560}

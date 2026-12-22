@@ -6,7 +6,7 @@
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { customLeadStages, pipeCfg, stageTitle } from '../pipes/config';
-import { TEAM, MY_ID, MY_NAME, session } from '../shell/session';
+import { COMPANY, TEAM, MY_ID, MY_NAME, session } from '../shell/session';
 import { LEAD_STAGE, LEAD_DEFAULT_STAGES, LEGACY_LEAD_STAGE } from '../pipes/stages';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -99,7 +99,7 @@ function mkLead(p: any) {
     annaSummary: p.annaSummary || '', screening: p.screening || { cdlValid: null, mvrClear: null, medical: null, notes: '' },
     documents: p.documents || [{ name: 'Driver Application', status: 'requested' }, { name: 'CDL', status: 'missing' }, { name: 'Medical Card', status: 'missing' }],
     tasks: [], decision: p.decision || null, closeReason: null, archived: false, archiveReport: null, canContactAgain: true, previousApplication: null,
-    carrier: USERS.find((u) => u.id === (p.ownerId || 'NP'))?.carrier || 'GRAND ONE LLC',
+    carrier: USERS.find((u) => u.id === (p.ownerId || 'NP'))?.carrier || COMPANY,
     flags: p.flags || [], createdAt: p.createdAt || daysAgo(p.age ?? 2), stageSince: p.stageSince || daysAgo(p.stageAge ?? 1),
     activities: p.activities || [{ id: uid('a'), type: 'lead', title: 'Lead created', detail: `Source: ${p.source || 'manual'}`, at: p.createdAt || daysAgo(p.age ?? 2), user: 'System' }],
     example: !!p.example, convertedTo: null, convertedAt: null, lostFrom: p.lostFrom || null, lane: p.lane || '', ...(p.funnel ? { funnel: p.funnel } : {}),

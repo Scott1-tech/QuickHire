@@ -2,6 +2,7 @@
    with fixed form rows and signature blocks so default field placements line
    up exactly with the generated PDF (pdfgen.ts draws the same layout). */
 import { Field, FieldType, FIELD_DEFS, PT_TO_PX, LETTER, PAGE_W, uid, Validation } from './model';
+import { OFFICIAL, officialFields, officialPages } from './official';
 
 export type CatalogRow = { label: string; merge?: string; input?: { label: string; validation?: Validation; type?: FieldType } };
 export interface CatalogDoc {
@@ -51,31 +52,18 @@ export const CATALOG: Record<string, CatalogDoc> = {
       `AUTHORIZATION. I have read this disclosure and authorize ${c} to obtain my motor vehicle record for employment purposes.`,
     ],
   },
-  psp_consent: {
-    name: 'PSP Consent', category: 'Compliance', signers: ['Driver'], rows: ID_ROWS,
-    body: (c) => [
-      `In connection with my application for employment, I authorize ${c} to access the FMCSA Pre-Employment Screening Program (PSP) system to obtain my crash data for the previous five years and inspection history for the previous three years.`,
-      'I understand that I am not required to sign this release as a condition of the application, and that I may review my PSP record and challenge its accuracy through the FMCSA DataQs system.',
-    ],
-  },
-  w9: {
-    name: 'W-9 Tax Form', category: 'Tax', signers: ['Driver'],
-    rows: [
-      { label: 'Legal name', merge: 'driver.name' }, { label: 'Business name', input: { label: 'Business name' } },
-      { label: 'Address', merge: 'driver.address' }, { label: 'ZIP code', input: { label: 'ZIP code', validation: { kind: 'zip' } } },
-      { label: 'SSN / EIN', input: { label: 'SSN or EIN', validation: { kind: 'regex', pattern: '\\d{3}-?\\d{2}-?\\d{4}|\\d{2}-?\\d{7}', message: 'Enter a 9-digit SSN or EIN.' } } }, { label: 'Tax class', input: { label: 'Tax classification', type: 'dropdown' } },
-    ],
-    body: () => [
-      'Request for Taxpayer Identification Number and Certification. This summary collects the information your carrier needs to issue an IRS Form 1099 or W-2. Your carrier may also ask you to complete the official IRS Form W-9.',
-      'Under penalties of perjury, I certify that: (1) the number shown on this form is my correct taxpayer identification number; (2) I am not subject to backup withholding; and (3) I am a U.S. citizen or other U.S. person.',
-    ],
-  },
+  // the agency's own form, see official.ts
+  psp_consent: { name: 'PSP Disclosure and Authorization (FMCSA)', category: 'Compliance', signers: ['Driver'], rows: [], body: () => [] },
+  // the agency's own form, see official.ts
+  w9: { name: 'IRS Form W-9', category: 'Tax', signers: ['Driver'], rows: [], body: () => [] },
   clearinghouse_consent: {
-    name: 'Clearinghouse Consent', category: 'Compliance', signers: ['Driver'], rows: ID_ROWS,
+    // follows FMCSA's sample "General Consent for Limited Queries"
+    name: 'Clearinghouse Limited Query Consent', category: 'Compliance', signers: ['Driver'], rows: ID_ROWS,
     body: (c) => [
-      `I hereby provide consent to ${c} to conduct a limited query of the FMCSA Commercial Driver's License Drug and Alcohol Clearinghouse to determine whether drug or alcohol violation information about me exists in the Clearinghouse, as required by 49 CFR Part 382.`,
-      'I understand that if the limited query shows information about me exists, FMCSA will not disclose it to the employer without first obtaining my electronic consent for a full query through the Clearinghouse.',
-      'This consent is valid for the duration of my employment and for one year after it ends.',
+      `I hereby provide consent to ${c} to conduct limited queries of the FMCSA Commercial Driver's License Drug and Alcohol Clearinghouse (Clearinghouse) to determine whether drug or alcohol violation information about me exists in the Clearinghouse.`,
+      'This consent covers an unlimited number of limited queries, from the date I sign until my employment ends.',
+      `I understand that if a limited query conducted by ${c} indicates that drug or alcohol violation information about me exists in the Clearinghouse, FMCSA will not disclose that information to ${c} without first obtaining additional specific consent from me.`,
+      `I further understand that if I refuse to provide consent for ${c} to conduct a limited query of the Clearinghouse, ${c} must prohibit me from performing safety-sensitive functions, including driving a commercial motor vehicle, as required by FMCSA's drug and alcohol program regulations.`,
     ],
   },
   owner_operator_agreement: {
@@ -118,11 +106,12 @@ export function sigYs(n: number) { return n > 1 ? L.sigY2 : L.sigY1; }
 export function bodyTop(doc: CatalogDoc) { return L.rowY0 + Math.ceil(doc.rows.length / 2) * L.rowH + 10; }
 export function checksTop(doc: CatalogDoc) { return sigYs(doc.signers.length)[0] - 46 - (doc.checks?.length || 0) * 20; }
 
-export const catalogPages = () => [{ w: PAGE_W, h: Math.round(LETTER.h * PT_TO_PX) }];
+export const catalogPages = (key = '') => OFFICIAL[key] ? officialPages(key) : [{ w: PAGE_W, h: Math.round(LETTER.h * PT_TO_PX) }];
 const px = (n: number) => Math.round(n * PT_TO_PX * 10) / 10;
 
 /** Default fields for a catalog document. roleIds[i] receives signature block i; roleIds[0] gets form rows. */
 export function catalogFields(key: string, docId: string, roleIds: string[]): Field[] {
+  if (OFFICIAL[key]) return officialFields(key, docId, roleIds[0]);
   const doc = CATALOG[key]; if (!doc) return [];
   const first = roleIds[0];
   const out: Field[] = [];

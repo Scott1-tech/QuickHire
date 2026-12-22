@@ -4,7 +4,9 @@
    autosaves to the draft. */
 import React from 'react';
 import { T } from '../tasks/lib';
-import { Envelope, Template, EDoc, Field, Recipient, TemplateRole, ACTIONS, RecipientAction, colorForIndex, uid, validateForSend, personMergeData, routingSteps, isDone, actionLabel, Person, canHaveFields , OFFICIAL_ONLY } from './model';
+import { Envelope, Template, EDoc, Field, Recipient, TemplateRole, ACTIONS, RecipientAction, colorForIndex, uid, validateForSend, personMergeData, routingSteps, isDone, actionLabel, Person, canHaveFields  } from './model';
+import { fillMerge } from './model';
+import { OFFICIAL } from './official';
 import { svc, store, useEsign } from './store';
 import { CATALOG, CATALOG_KEYS, catalogFields } from './catalog';
 import { PdfError } from './pdf';
@@ -12,6 +14,9 @@ import { PageImage } from './pages';
 import { DocumentEditor } from './editor';
 import { SigningSession } from './signing';
 import * as remote from './remote';
+import { COMPANY, session } from '../shell/session';
+import { FoundDoc, ReviewFields, WriterModal, placeFound, scan } from './newTemplate';
+import { BLANK_CONTRACT } from './contract';
 import { listPeople, personForEnvelope } from './integrations';
 import { Icon, Btn, IconButton, Input, Textarea, Select, Toggle, SectionCard, Dropdown, MenuItem, MenuSep, Label, Chip, RecipientAvatar, hexA, useWidth, inputStyle, Field as FormField } from './ui';
 
@@ -40,7 +45,7 @@ export function SendFlow({ kind, id, onClose, toast, onOpenEnvelope, startAt = '
   const signingOrder = isTpl ? tpl!.signingOrder : env!.signingOrder;
   const patch = (p: any) => { if (isTpl) svc.updateTemplate(id, p); else svc.updateEnvelope(id, p); setSavedAt(Date.now()); };
   const person = env ? personForEnvelope(env) : null;
-  const mergeData = person ? personMergeData(person) : undefined;
+  const mergeData = person ? svc.mergeFor(person) : undefined;
 
   const closeAll = () => { if (kind === 'correct' && env?.status === 'correcting') { void remote.cancelCorrect(id); toast('Correction cancelled', 'info'); } else if (!isTpl && env?.status === 'draft') toast('Draft saved', 'info'); onClose(); };
 
@@ -94,8 +99,8 @@ export function SendFlow({ kind, id, onClose, toast, onOpenEnvelope, startAt = '
     <div style={{ flex: 1, overflowY: 'auto', padding: width < 700 ? '16px 12px 80px' : '24px 20px 80px' }}>
       <div style={{ maxWidth: 860, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
         {issues.length > 0 && <div role="alert" style={{ padding: '10px 14px', borderRadius: 12, background: '#FFF4F3', border: '1px solid rgba(255,59,48,0.22)', color: '#B3261E', fontSize: 13 }}>{issues.join(' · ')}</div>}
-        <DocumentsCard kind={kind} documents={documents} locked={lockedDocs} carrier={(env?.carrier || tpl?.carrier || 'GRAND ONE LLC')} toast={toast}
-          onChange={(docs: EDoc[], extra?: any) => patch({ documents: docs, ...(extra || {}) })} fields={fields} parties={parties} isTpl={isTpl} envId={isTpl ? undefined : id} getDocs={() => ((isTpl ? svc.template(id)?.documents : svc.envelope(id)?.documents) || [])} />
+        <DocumentsCard kind={kind} documents={documents} locked={lockedDocs} carrier={(env?.carrier || tpl?.carrier || COMPANY)} toast={toast}
+          onChange={(docs: EDoc[], extra?: any) => patch({ documents: docs, ...(extra || {}) })} fields={fields} parties={parties} mergeData={mergeData} isTpl={isTpl} envId={isTpl ? undefined : id} getDocs={() => ((isTpl ? svc.template(id)?.documents : svc.envelope(id)?.documents) || [])} />
         {kind !== 'self' && <RecipientsCard kind={kind} env={env} parties={parties} signingOrder={signingOrder} fields={fields} onChange={patch} toast={toast} />}
         {kind !== 'self' && <MessageCard subject={isTpl ? tpl!.subject : env!.subject} message={isTpl ? tpl!.message : env!.message} isTpl={isTpl} onChange={patch} documents={documents} />}
         {kind !== 'self' && <OptionsCard reminders={isTpl ? tpl!.reminders : env!.reminders} expireDays={isTpl ? tpl!.expireDays : env!.expireDays} warnDays={env?.warnDays ?? 3} isTpl={isTpl} onChange={patch} />}
@@ -126,7 +131,22 @@ function Steps({ step, kind }: { step: number; kind: BuilderKind }) {
 }
 
 /* ───────────────────────── documents ───────────────────────── */
-function DocumentsCard({ kind, documents, onChange, toast, locked, carrier, fields, parties, isTpl, envId, getDocs }: any) {
+function DocumentsCard({ kind, documents, onChange, toast, locked, carrier, fields, parties, isTpl, envId, getDocs, mergeData }: any) {
+  const [review, setReview] = React.useState<FoundDoc[] | null>(null);
+  const [writing, setWriting] = React.useState<{ doc?: EDoc } | null>(null);
+  /** Add documents with their fields; the company's side gets a signer when it has none. */
+  const place = (items: FoundDoc[], replace?: string) => {
+    const extra: any = {}; let carrierId: string | undefined;
+    const signers = (parties as Party[]).filter((p) => canHaveFields(p as any));
+    if (signers.length === 1 && items.some((i) => i.found.some((f) => f.party === 'carrier')) && kind !== 'self') {
+      const me = store.settings.sender; carrierId = uid(isTpl ? 'role' : 'r');
+      extra[isTpl ? 'roles' : 'recipients'] = [...parties, { id: carrierId, roleName: 'Carrier Representative', name: me.name, email: me.email, action: 'sign', order: Math.max(...parties.map((p: Party) => p.order)) + 1, color: colorForIndex(parties.length), ...(isTpl ? {} : { status: 'created' }) }];
+    }
+    const kept = fields.filter((f: Field) => f.docId !== replace && !items.some((i) => i.doc.id === f.docId));
+    extra.fields = [...kept, ...placeFound(items, parties, isTpl ? {} : mergeData || svc.mergeFor(null), carrierId)];
+    const now: EDoc[] = getDocs(); const next = replace ? now.map((d) => (d.id === replace ? items[0].doc : d)) : [...now.map((d) => items.find((i) => i.doc.id === d.id)?.doc || d), ...items.filter((i) => !now.some((d) => d.id === i.doc.id)).map((i) => i.doc)];
+    onChange(next, extra); const n = items.reduce((k, i) => k + i.found.length, 0); toast(`${n} field${n === 1 ? '' : 's'} placed${carrierId ? '. You were added as the carrier’s signer' : ''}`, 'success');
+  };
   const [busy, setBusy] = React.useState(0);
   const [over, setOver] = React.useState(false);
   const input = React.useRef<HTMLInputElement>(null);
@@ -145,13 +165,14 @@ function DocumentsCard({ kind, documents, onChange, toast, locked, carrier, fiel
       const cur = !isTpl ? svc.envelope(envId) : null;
       if (cur && /^Untitled/.test(cur.title || '')) extra.title = added[0].name;
       onChange([...latest, ...added], extra);
+      if (kind !== 'self' && parties.length) { const found = (await Promise.all(added.map(scan))).filter((i) => i.found.length); if (found.length) { setReview(found); return; } }
       toast(`Added ${added.map((d) => `${d.name} (${d.pages.length} page${d.pages.length === 1 ? '' : 's'})`).join(', ')}`, 'success');
     }
   };
   const addCatalog = (key: string) => {
     const d = svc.catalogDoc(key, carrier);
     const signerIds = (parties as Party[]).filter((p) => canHaveFields(p as any)).sort((a, b) => a.order - b.order).map((p) => p.id);
-    const extra: any = { fields: [...fields, ...(signerIds.length ? catalogFields(key, d.id, signerIds) : [])] };
+    const extra: any = { fields: [...fields, ...(signerIds.length ? fillMerge(catalogFields(key, d.id, signerIds), { 'carrier.name': carrier }).fields : [])] };
     onChange([...documents, d], extra);
     toast(`${d.name} added${signerIds.length ? ' with signature fields' : ''}`, 'success');
   };
@@ -164,10 +185,13 @@ function DocumentsCard({ kind, documents, onChange, toast, locked, carrier, fiel
   const rename = (doc: EDoc, name: string) => onChange(documents.map((d: EDoc) => (d.id === doc.id ? { ...d, name } : d)));
   return <SectionCard icon="fileText" title="Documents" desc={kind === 'self' ? 'Upload the document you want to sign.' : 'Upload PDFs or add QuickHire documents. They are sent as one envelope, in this order.'}
     right={<div style={{ display: 'flex', gap: 6 }}>
+      {kind !== 'self' && <Btn size="sm" icon="pencil" disabled={locked || !parties.length} onClick={() => setWriting({})} data-testid="doc-write">Write</Btn>}
       <Dropdown align="right" width={260} trigger={<Btn size="sm" icon="filePlus" disabled={locked}>Library</Btn>}>
-        {(close: any) => <>{CATALOG_KEYS.map((k) => <MenuItem key={k} icon="fileText" label={CATALOG[k].name} hint={OFFICIAL_ONLY[k] ? 'Upload the official form' : CATALOG[k].category} onClick={() => { close(); if (OFFICIAL_ONLY[k]) toast(OFFICIAL_ONLY[k], 'warning'); else addCatalog(k); }} />)}</>}
+        {(close: any) => <>{CATALOG_KEYS.map((k) => <MenuItem key={k} icon="fileText" label={CATALOG[k].name} hint={OFFICIAL[k] ? `Official form, ${OFFICIAL[k].revision}` : CATALOG[k].category} onClick={() => { addCatalog(k); close(); }} />)}</>}
       </Dropdown>
     </div>}>
+    {review && <ReviewFields items={review} title={review.length === 1 ? review[0].doc.name : `${review.length} documents`} confirm="Place fields" toast={toast} onClose={() => setReview(null)} skip={() => setReview(null)} onDone={(items) => { setReview(null); place(items); }} />}
+    {writing && <WriterModal text={writing.doc?.text || BLANK_CONTRACT} name={writing.doc?.name || ''} confirm={writing.doc ? 'Save changes' : 'Add document'} onClose={() => setWriting(null)} onDone={(r) => { const old = writing.doc?.id; setWriting(null); place([r], old); }} />}
     <input ref={input} type="file" accept="application/pdf,.pdf" multiple style={{ display: 'none' }} data-testid="pdf-input" onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
     {!locked && <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files); }}
       onClick={() => input.current?.click()} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') input.current?.click(); }} data-testid="dropzone"
@@ -184,6 +208,8 @@ function DocumentsCard({ kind, documents, onChange, toast, locked, carrier, fiel
           <div style={{ fontSize: 11.5, color: T.faint }}>{d.pages.length} page{d.pages.length === 1 ? '' : 's'} · {d.source === 'pdf' ? `Uploaded PDF${d.size ? ` · ${Math.max(1, Math.round(d.size / 1024))} KB` : ''}` : d.source === 'catalog' ? 'QuickHire document' : 'Uploaded (legacy)'} · {fields.filter((f: Field) => f.docId === d.id).length} fields</div>
         </div>
         {!locked && <>
+          {d.text && <Btn size="sm" onClick={() => setWriting({ doc: d })}>Edit text</Btn>}
+          {d.source === 'pdf' && !d.text && kind !== 'self' && <IconButton icon="zap" title="Find fields again" onClick={async () => { const s = await scan(d); if (s.found.length) setReview([s]); else toast('No blanks found in this document', 'info'); }} />}
           <IconButton icon="arrowUp" title="Move up" disabled={i === 0} onClick={() => move(i, -1)} />
           <IconButton icon="arrowDown" title="Move down" disabled={i === documents.length - 1} onClick={() => move(i, 1)} />
           <IconButton icon="trash" title={`Remove ${d.name}`} onClick={() => remove(d)} />
@@ -312,7 +338,7 @@ function TemplateMetaCard({ tpl, onChange }: { tpl: Template; onChange: (p: any)
   return <SectionCard icon="copy" title="Template details">
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
       <FormField label="Category"><Select value={tpl.category} onChange={(v: string) => onChange({ category: v })} options={[...new Set(['Carrier packet', 'Onboarding', 'Compliance', 'Rehire', 'Tax', 'Saved', 'Other', tpl.category])]} /></FormField>
-      <FormField label="Carrier"><Select value={tpl.carrier || ''} onChange={(v: string) => onChange({ carrier: v, documents: tpl.documents.map((d) => (d.source === 'catalog' ? { ...d, carrier: v || d.carrier } : d)) })} options={[{ value: '', label: 'Any carrier' }, ...['GRAND ONE LLC', 'DT NATIONAL TRANSPORTATION LLC', 'PREMIER TRUCKING GROUP INC', 'RMR TRANSPORT'].map((c) => ({ value: c, label: c }))]} /></FormField>
+      <FormField label="Carrier"><Select value={tpl.carrier || ''} onChange={(v: string) => onChange({ carrier: v, documents: tpl.documents.map((d) => (d.source === 'catalog' ? { ...d, carrier: v || d.carrier } : d)) })} options={[{ value: '', label: 'Any carrier' }, ...[...new Set([COMPANY, ...listPeople().map((p) => p.carrierInfo?.name || p.carrier || ''), ...(session ? [] : ['DT NATIONAL TRANSPORTATION LLC', 'PREMIER TRUCKING GROUP INC', 'RMR TRANSPORT'])].filter(Boolean))].map((c) => ({ value: c, label: c }))]} /></FormField>
     </div>
     <FormField label="Description" style={{ marginBottom: 0 }}><Input value={tpl.description} onChange={(e: any) => onChange({ description: e.target.value })} placeholder="What this template is for" /></FormField>
   </SectionCard>;

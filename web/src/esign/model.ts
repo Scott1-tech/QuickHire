@@ -31,7 +31,7 @@ export type FieldKind = 'sign' | 'auto' | 'input' | 'choice' | 'display' | 'file
 
 export type ValidationKind = 'none' | 'email' | 'number' | 'date' | 'ssn' | 'zip' | 'phone' | 'regex';
 export type Validation = { kind: ValidationKind; pattern?: string; message?: string; maxLength?: number; min?: number; max?: number };
-export type CondOp = 'checked' | 'unchecked' | 'equals' | 'notEmpty';
+export type CondOp = 'notEquals' | 'checked' | 'unchecked' | 'equals' | 'notEmpty';
 export type Conditional = { fieldId: string; op: CondOp; value?: string };
 
 export interface Field {
@@ -56,6 +56,8 @@ export interface Field {
   conditional?: Conditional | null;
   fontSize?: number;
   mergeKey?: string;       // auto-fill from the QuickHire driver record
+  askIfMissing?: boolean;  // the signer fills it in when the record has no value
+  comb?: string;           // one character per printed box, e.g. ###-##-####
   formula?: string;
   locked?: boolean;        // locked during correction (already signed)
   filledAt?: string;
@@ -114,6 +116,7 @@ export interface EDoc {
   pages: { w: number; h: number }[];
   size?: number;
   sha256?: string;
+  text?: string;              // source of a contract written in QuickHire
 }
 
 export interface AuditEvent { id: string; at: string; event: string; actor: string; actorEmail?: string; detail: string; recipientId?: string; ua?: string }
@@ -312,6 +315,7 @@ export function conditionMet(cond: Conditional, parent: Field, fields: Field[], 
     case 'checked': return truthy(v);
     case 'unchecked': return !truthy(v);
     case 'notEmpty': return v.trim() !== '';
+    case 'notEquals': return v.trim() !== '' && v.trim().toLowerCase() !== String(cond.value ?? '').trim().toLowerCase();
     case 'equals': return v.trim().toLowerCase() === String(cond.value ?? '').trim().toLowerCase();
     default: return true;
   }
@@ -487,17 +491,28 @@ export const MERGE_FIELDS: { key: string; label: string; w?: number }[] = [
   { key: 'driver.cdlNumber', label: 'CDL number' },
   { key: 'driver.cdlState', label: 'CDL state', w: 70 },
   { key: 'driver.cdlClass', label: 'CDL class', w: 70 },
+  { key: 'driver.experience', label: 'Years of experience', w: 90 },
   { key: 'emp.position', label: 'Position' },
   { key: 'emp.payRate', label: 'Pay rate', w: 120 },
   { key: 'emp.startDate', label: 'Start date', w: 110 },
+  { key: 'emp.truck', label: 'Truck / unit number', w: 90 },
   { key: 'carrier.name', label: 'Carrier', w: 220 },
   { key: 'carrier.dot', label: 'Carrier DOT #', w: 110 },
   { key: 'carrier.mc', label: 'Carrier MC #', w: 110 },
   { key: 'carrier.address', label: 'Carrier address', w: 220 },
+  { key: 'sender.name', label: 'Sender name' },
+  { key: 'sender.email', label: 'Sender email', w: 190 },
+  { key: 'today', label: 'Date prepared', w: 110 },
+  { key: 'today.day', label: 'Day prepared', w: 44 },
+  { key: 'today.month', label: 'Month prepared', w: 90 },
+  { key: 'today.year', label: 'Year prepared (2 digits)', w: 36 },
 ];
-export const mergeLabel = (key: string) => MERGE_FIELDS.find((m) => m.key === key)?.label || key;
+/** Fields a team added to its pipelines, usable in documents too (kept current by integrations.ts). */
+export const customMerge: { key: string; label: string; w?: number }[] = [];
+export const allMergeFields = () => [...MERGE_FIELDS, ...customMerge];
+export const mergeLabel = (key: string) => allMergeFields().find((m) => m.key === key)?.label || key;
 
-export interface Person { kind?: 'driver' | 'lead'; id?: string; name: string; email?: string; phone?: string; address?: string; cdlNumber?: string; cdlState?: string; cdlClass?: string; position?: string; payRate?: string; startDate?: string; carrier?: string; carrierInfo?: { name?: string; dot?: string; mc?: string; address?: string } | null }
+export interface Person { kind?: 'driver' | 'lead'; id?: string; name: string; email?: string; phone?: string; address?: string; cdlNumber?: string; cdlState?: string; cdlClass?: string; position?: string; payRate?: string; startDate?: string; experience?: string; truck?: string; custom?: Record<string, string>; carrier?: string; carrierInfo?: { name?: string; dot?: string; mc?: string; address?: string } | null }
 /** Merge data record for a QuickHire driver/lead. */
 export function personMergeData(p: Person | null | undefined): Record<string, string> {
   if (!p) return {};
@@ -506,6 +521,7 @@ export function personMergeData(p: Person | null | undefined): Record<string, st
   const out: Record<string, string> = {
     'driver.name': p.name || '', 'driver.firstName': first, 'driver.lastName': last, 'driver.phone': p.phone || '', 'driver.email': p.email || '',
     'driver.address': p.address || '', 'driver.cdlNumber': p.cdlNumber || '', 'driver.cdlState': p.cdlState || '', 'driver.cdlClass': p.cdlClass ? `Class ${String(p.cdlClass).replace(/^class\s*/i, '')}` : '',
+    ...Object.fromEntries(Object.entries(p.custom || {}).map(([k, v]) => [`custom.${k}`, v])), 'driver.experience': p.experience || '', 'emp.truck': p.truck || '',
     'emp.position': p.position || '', 'emp.payRate': p.payRate || '', 'emp.startDate': p.startDate || '',
     'carrier.name': c.name || p.carrier || '', 'carrier.dot': c.dot || '', 'carrier.mc': c.mc || '', 'carrier.address': c.address || '',
   };
@@ -518,8 +534,8 @@ export function fillMerge(fields: Field[], data: Record<string, string | undefin
   const out = fields.map((f) => {
     if (!f.mergeKey) return f;
     const v = data[f.mergeKey];
-    if (v == null || String(v).trim() === '') { missing.add(f.mergeKey); return f; }
-    return { ...f, value: String(v) };
+    if (v == null || String(v).trim() === '') { missing.add(f.mergeKey); return f.askIfMissing ? { ...f, readOnly: false } : f; }
+    return { ...f, value: String(v), ...(f.askIfMissing ? { readOnly: true } : {}) };
   });
   return { fields: out, missing: [...missing] };
 }
@@ -527,6 +543,17 @@ export function fillMerge(fields: Field[], data: Record<string, string | undefin
 /** Replace {driver}, {carrier}, {first} placeholders in subject/message text. */
 export function fillText(s: string, data: Record<string, string | undefined>) {
   return String(s || '').replace(/\{(driver|first|carrier|position)\}/g, (_m, k) => String((k === 'driver' ? data['driver.name'] : k === 'first' ? data['driver.firstName'] : k === 'carrier' ? data['carrier.name'] : data['emp.position']) || ''));
+}
+
+/** Values every document can use, whoever it is for. */
+export function systemMergeData(sender: { name: string; email: string }, now = new Date()): Record<string, string> {
+  return { 'sender.name': sender.name, 'sender.email': sender.email, today: now.toLocaleDateString('en-US'), 'today.day': String(now.getDate()), 'today.month': now.toLocaleDateString('en-US', { month: 'long' }), 'today.year': String(now.getFullYear()).slice(-2) };
+}
+/** Spread text over a comb pattern: [character, box index][]. */
+export function combChars(pattern: string, value: string): [string, number][] {
+  const chars = [...String(value).replace(/[^\p{L}\p{N}•]/gu, '')]; const out: [string, number][] = [];
+  for (let i = 0; i < pattern.length && chars.length; i++) if (pattern[i] === '#') out.push([chars.shift()!, i]);
+  return out;
 }
 
 /* ───────────────────────── templates ───────────────────────── */
@@ -557,15 +584,13 @@ export function cloneFields(fields: Field[], patch: (f: Field) => Partial<Field>
 }
 
 /* ───────────────────────── envelope validation (sender) ───────────────────────── */
-/** Agencies require their own form here, so ours can never be sent. */
-export const OFFICIAL_ONLY: Record<string, string> = {
-  psp_consent: 'FMCSA requires its own PSP disclosure and authorization form, word for word and separate from other documents. Download it from psp.fmcsa.dot.gov and upload it here.',
-  w9: 'Use the current IRS Form W-9. Download it from irs.gov/FormW9 and upload it here.',
-};
 export function validateForSend(env: Pick<Envelope, 'documents' | 'recipients' | 'fields' | 'subject' | 'expiresAt'>): string[] {
   const errs: string[] = [];
   if (!env.documents.length) errs.push('Add at least one document.');
-  for (const d of env.documents) { const why = d.source === 'catalog' && OFFICIAL_ONLY[d.catalogKey || '']; if (why) errs.push(`${d.name}: ${why}`); }
+  // FMCSA: the PSP form must stand alone and name the employer
+  const psp = env.documents.find((d) => d.catalogKey === 'psp_consent');
+  if (psp && env.documents.length > 1) errs.push('FMCSA does not allow the PSP form to be combined with other documents. Send it in its own envelope.');
+  if (psp && env.fields.some((f) => f.docId === psp.id && f.mergeKey === 'carrier.name' && !String(f.value || '').trim())) errs.push('Add the carrier: the PSP form must name the employer.');
   if (!env.recipients.length) errs.push('Add at least one recipient.');
   for (const r of env.recipients) {
     const who = r.name?.trim() || r.roleName || 'A recipient';
@@ -580,6 +605,8 @@ export function validateForSend(env: Pick<Envelope, 'documents' | 'recipients' |
   }
   const ids = new Set(env.recipients.map((r) => r.id));
   if (env.fields.some((f) => !ids.has(f.recipientId))) errs.push('Some fields are not assigned to a recipient.');
+  // a contract must not go out with a blank only the sender could have filled
+  for (const f of env.fields) if (f.mergeKey && f.readOnly && f.required && !String(f.value || '').trim() && f.docId !== psp?.id) errs.push(`Fill in “${mergeLabel(f.mergeKey)}”. The record has no value for it.`);
   if (!String(env.subject || '').trim()) errs.push('Add an email subject.');
   if (env.expiresAt && +new Date(env.expiresAt) <= Date.now()) errs.push('Expiration must be in the future.');
   return [...new Set(errs)];
