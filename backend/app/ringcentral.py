@@ -127,7 +127,11 @@ async def list_phone_numbers() -> list:
     return out
 
 
+
 # ── Call history, voicemail, recordings, texts ──────────────────────
+
+# ── Voice: RingOut, call history, voicemail, recordings ──────────────────────
+
 class RingCentralError(Exception):
     """A RingCentral request failed; the message is safe to show to a recruiter."""
 
@@ -149,7 +153,11 @@ async def _api(method: str, path: str, **kwargs) -> dict:
     except httpx.HTTPError as e:
         raise RingCentralError("RingCentral can't be reached right now.") from e
     if r.status_code == 403:
+
         raise RingCentralError("The RingCentral app is missing a permission (Read Call Log, Read Messages, Edit Messages, SMS or Read Call Recording).", 403)
+
+        raise RingCentralError("The RingCentral app is missing a permission (RingOut, Read Call Log, Read Messages or Read Call Recording).", 403)
+
     if r.status_code == 429:
         raise RingCentralError("RingCentral is limiting requests. Try again in a minute.", 429)
     if r.is_error:
@@ -159,6 +167,24 @@ async def _api(method: str, path: str, **kwargs) -> dict:
             detail = ""
         raise RingCentralError(detail or f"RingCentral returned an error ({r.status_code}).", r.status_code)
     return r.json() if r.content else {}
+
+
+
+
+async def ring_out(my_phone: str, to: str) -> dict:
+    """Ring ``my_phone``; once it's answered, RingCentral dials ``to`` and connects the two."""
+    return await _api("POST", f"{_EXT}/ring-out", json={
+        "from": {"phoneNumber": my_phone}, "to": {"phoneNumber": to},
+        "callerId": {"phoneNumber": RC_FROM}, "playPrompt": False})
+
+
+async def ring_out_status(ring_out_id: str) -> dict:
+    return (await _api("GET", f"{_EXT}/ring-out/{ring_out_id}")).get("status") or {}
+
+
+async def cancel_ring_out(ring_out_id: str) -> None:
+    await _api("DELETE", f"{_EXT}/ring-out/{ring_out_id}")
+
 
 
 async def call_log(date_from: str) -> list[dict]:

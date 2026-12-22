@@ -79,7 +79,7 @@ function LeadSources() {
     <ToastHost toasts={toasts} />
     <h1 style={{ margin: '0 0 4px', fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>Lead Sources</h1>
     <p style={{ margin: '0 0 20px', fontSize: 14, color: T.muted }}>
-      Connect Meta, Indeed and any lead app. New leads land in the <strong>Lead Inbox</strong> below for review — they're never
+      Connect Meta, Indeed and any lead app. New leads appear on the <strong>Leads</strong> pipeline and in the inbox below. They're never
       auto-contacted, so cold-lead texting stays TCPA-safe. Convert a lead to send the application link.
     </p>
 
@@ -91,7 +91,7 @@ function LeadSources() {
             <span style={{ width: 40, height: 40, borderRadius: 10, background: m.bg, color: m.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flex: 'none' }}>{m.mark}</span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 650 }}>{s.label}</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}><StatusDot status={s.status} /><span style={{ fontSize: 12.5, color: T.faint }}>{s.status === 'connected' ? 'Connected — live' : 'Demo mode'}</span></div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}><StatusDot status={s.status} /><span style={{ fontSize: 12.5, color: T.faint }}>{s.status === 'connected' ? 'Connected' : status ? `Off until ${s.envKeys?.[0] || 'its secret'} is set on the server` : 'Demo mode'}</span></div>
             </div>
             <Btn variant="secondary" onClick={() => sendTest(s.type)}>{busy === 'test:' + s.type ? 'Sending…' : 'Send test lead'}</Btn>
           </div>

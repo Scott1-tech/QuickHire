@@ -22,7 +22,8 @@ login, ideal for a backend.
    account.
 2. **Console → Apps → Create App → REST API App.**
    - Auth type: **JWT auth flow**
-   - Scopes: **SMS**, **Read Messages**, **Read Call Log**, **Read Accounts**
+   - Scopes: **SMS**, **RingOut**, **Read Messages**, **Edit Messages**,
+     **Read Call Log**, **Read Call Recording**, **Read Accounts**
      (add **Webhook Subscriptions** if you want inbound messages).
 3. After creating it, copy the **Client ID** and **Client Secret**.
 4. **Credentials → JWT** (or *Console → Credentials*) → **Create JWT** for your
@@ -54,6 +55,12 @@ card to show **Connected**.
 3. For each number, set **Receive SMS / Receive calls**, assign a user/team, and
    pick one **Default outbound** number. That's the number used when you text or
    call a driver from the Messages page.
+
+### Calling, history and voicemail
+Once connected, everyone calls through this one RingCentral user. Each person
+enters their own number under **Ring me at** in the phone panel: RingCentral rings
+that phone first, then the driver. Recent calls, recordings and voicemail show in
+the same panel, and text replies from people on file appear in **Messages**.
 
 ### (Optional) Inbound SMS & STOP handling
 Add a webhook in RingCentral pointing to:
@@ -249,23 +256,33 @@ about which employer is being contacted.
 ## 5. Connect your lead sources (Meta, Indeed, Zapier, CSV…)
 
 QuickHire has **one universal intake** that turns leads from any app into
+
 leads on the team's **Leads pipeline**, tagged **Needs review**. The same leads are
 listed under **Settings → Lead Sources**.
+
+cards on the **Leads** pipeline, and lists them in the **Lead Inbox**. New leads
+belong to no one until someone contacts or assigns them.
+
 Each source posts to the same URL shape:
 
 ```
 https://YOUR-DOMAIN/api/leads/intake/<source>      # source = generic | meta | indeed
 ```
 
+
 > **Leads are never auto-contacted.** A recruiter
 > reviews each one; the application link is sent only when they press **Accept**
 > (**Convert** in Settings). Do-Not-Contact people can't be accepted. This
+
+> **Leads are never auto-contacted.** They land in the inbox for a recruiter to
+> review; the application link is sent only when you press **Send application**. This
+
 > keeps cold-lead SMS on the right side of TCPA. Junk can be **Dismissed**
 > without ever contacting the person. Duplicates (same email/phone/lead-id) are
 > merged into the existing candidate, not created twice.
 
-With no variables set, every source runs in **demo mode** (intake still works so
-you can test end to end). `Settings → Lead Sources → Send test lead` injects a
+Once your workspace has an owner account, a source is **refused until its secret is
+set** below. Without that, anyone could post fake leads. `Settings → Lead Sources → Send test lead` injects a
 sample lead into the inbox.
 
 ### Option A — Generic webhook / Zapier / Make (fastest, works with almost anything)
@@ -277,8 +294,8 @@ action at `.../api/leads/intake/generic` and every field maps automatically.
 |---|---|
 | `LEAD_WEBHOOK_SECRET` | any strong random string |
 
-Send it as the `X-QuickHire-Secret` header (or `?secret=…`). If unset, the
-endpoint accepts unauthenticated (demo) — set it before going live.
+Send it as the `X-QuickHire-Secret` header (or `?secret=…`). If unset,
+leads from this source are refused.
 
 ### Option B — Meta (Facebook / Instagram) Lead Ads (native)
 1. Create a **Facebook App**, add **Webhooks**, subscribe the Page to the

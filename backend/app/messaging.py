@@ -9,7 +9,7 @@ from email.mime.text import MIMEText
 
 import httpx
 
-from . import config
+from . import config, ringcentral
 from .store import add_activity, add_optout, is_opted_out, new_token, norm_phone, read_all, remove_optout, upsert
 
 EMAIL_SUBJECT = f"Complete Your Driver Application — {config.COMPANY_NAME}"
@@ -157,11 +157,7 @@ async def _twilio_send(to, body) -> dict:
 
 
 async def send_sms(to, name, link) -> dict:
-    if not config.sms_enabled():
-        return {"sent": False, "reason": "Twilio not configured"}
-    if await is_opted_out(to):
-        return {"sent": False, "reason": "Recipient has opted out of SMS (STOP)"}
-    return await _twilio_send(to, invite_sms(name, link))
+    return await deliver_sms(to, invite_sms(name, link))
 
 
 # ── Carrier invite (generic deliver helpers) ─────────────────────────────────
@@ -187,12 +183,22 @@ async def deliver_email(to, subject, html, text=None, reply_to=None) -> dict:
     return {"sent": False, "reason": "Email not configured"}
 
 
+def can_text() -> bool:
+    return config.sms_enabled() or ringcentral.is_configured()
+
+
 async def deliver_sms(to, body) -> dict:
-    if not config.sms_enabled():
-        return {"sent": False, "reason": "Twilio not configured"}
+    if not can_text():
+        return {"sent": False, "reason": "Texting is not connected"}
     if await is_opted_out(to):
         return {"sent": False, "reason": "Recipient has opted out of SMS (STOP)"}
-    return await _twilio_send(to, body)
+    if config.sms_enabled():
+        return await _twilio_send(to, body)
+    try:
+        await ringcentral.send_text(to, body)
+        return {"sent": True, "provider": "ringcentral"}
+    except ringcentral.RingCentralError as e:
+        return {"sent": False, "provider": "ringcentral", "reason": str(e)}
 
 
 def carrier_invite_html(c, link) -> str:
