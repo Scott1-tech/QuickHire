@@ -3,9 +3,9 @@
    a drop bar for closing, handing off or deleting that appears while dragging. */
 import React from 'react';
 import { T, Icon } from '../tasks/lib';
-import { PipeKey, recruiterName } from './stages';
+import { PipeKey } from './stages';
 import {
-  PipeDef, StageDef, ColumnMetric, stageOf, daysInStage, recordSla, readyToAdvance, nextStageOf, nextStepOf, ownerOf, titleOf, openStages, finalStages, sortForColumn, fmtDay, dueBucket,
+  PipeDef, StageDef, ColumnMetric, stageOf, daysInStage, recordSla, readyToAdvance, nextStageOf, nextStepOf, ownerLabel, titleOf, openStages, finalStages, sortForColumn, fmtDay, dueBucket,
 } from './lifecycle';
 import { SlaChip, ReadyBadge, PersonAvatar, ExampleTag, IconButton, Popover, MenuRow, MenuLabel, MenuSep, SmallBtn, BLUE } from './ui';
 import { cardLines } from './cardfields';
@@ -154,7 +154,7 @@ function Card({ p, st, r, now, dragging, begin, end }: { p: BoardProps; st: Stag
   const { def } = p; const pipe: PipeKey = def.key;
   const [menu, setMenu] = React.useState<null | 'plan' | 'move'>(null); const [hover, setHover] = React.useState(false);
   const days = daysInStage(pipe, r, now); const sla = recordSla(def, r, now); const ready = readyToAdvance(def, r, now); const next = nextStepOf(pipe, r); const nextKey = nextStageOf(def, st.name);
-  const nextDef = def.stages.find((s) => s.name === nextKey); const owner = recruiterName(ownerOf(pipe, r)); const on = p.selected.has(r.id); const due = next ? dueBucket(next.due, now) : 'none';
+  const nextDef = def.stages.find((s) => s.name === nextKey); const owner = ownerLabel(pipe, r); const on = p.selected.has(r.id); const due = next ? dueBucket(next.due, now) : 'none';
   const badge = { overdue: ['1', '#FF3B30', `Overdue: ${next?.title}`], today: ['1', '#34C759', `Today: ${next?.title}`], later: ['1', '#A8ADB4', `${fmtDay(next?.due)}: ${next?.title}`], none: ['!', '#FFA900', 'Nothing planned'] }[due];
   const dated = r.createdAt || r.appliedAt || r.hireDate || r.inactiveSince;
   return <article draggable onDragStart={begin} onDragEnd={end} tabIndex={0} data-card={r.id} aria-label={`${r.name}, ${titleOf(st)}, ${days} days in stage`}

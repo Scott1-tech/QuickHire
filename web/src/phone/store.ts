@@ -28,6 +28,8 @@ import { describeWhen, isoDay } from './when';
 import * as rc from './rc';
 import { phoneApi, backendLikely } from './api';
 import { openRecord } from './nav';
+import { session } from '../shell/session';
+import { hasLine, myPhone, ring, ringCancel, ringStatus } from './server';
 
 /* ───────────────────────── types ───────────────────────── */
 export type CallState = 'ringing' | 'live' | 'ended' | 'missed';
@@ -60,7 +62,9 @@ export type Call = {
   recording: { active: boolean; id?: string; url?: string } | null;
   muted: boolean;
   held: boolean;
-  source: 'demo' | 'rc';
+  source: 'demo' | 'rc' | 'line';   // line = the server rings my phone
+  ringId?: string;
+  phase?: string;
   rcIds: string[];
   rcControlId: string | null;
   answering?: boolean;
@@ -89,7 +93,7 @@ export const store = {
   wrapQueue: [] as Call[],  // ended, waiting for wrap-up (oldest first)
   history: [] as Call[],    // newest first, finished calls
   missedUnseen: 0,
-  ui: { open: false, tab: 'dialer' as 'dialer' | 'recent' | 'rc', collapsed: false, dial: '', dnc: null as null | { phone: string; ctx: CallCtx; name: string }, missedFocus: false },
+  ui: { open: false, tab: 'dialer' as 'dialer' | 'recent' | 'voicemail' | 'rc', collapsed: false, dial: '', dnc: null as null | { phone: string; ctx: CallCtx; name: string }, missedFocus: false },
   toasts: [] as Toast[],
   snack: null as Snack | null,
 };
@@ -285,10 +289,41 @@ export function callNumber(phone: string, ctx: CallCtx = {}): Call | null {
     openSurface(); emit(); return c;
   }
 
+  if (hasLine()) {
+    if (!normalizePhone(myPhone()).dialable) { store.ui = { ...store.ui, open: true, tab: 'dialer', collapsed: false, dial: formatPhone(dial) }; emit(); toast('Enter your own phone number first. RingCentral rings it, then connects the driver', 'info'); return null; }
+    const c = newCall({ direction: 'outbound', number: dial, source: 'line', phase: 'ringing_me', ...who });
+    store.calls.push(c); openSurface(); emit(); void ringThrough(c, !!ctx.force); return c;
+  }
+  if (session) { // a live workspace never records a pretend call
+    toast('Calling isn’t connected yet. Add RingCentral in Settings', 'warning'); return null;
+  }
+
   const c = newCall({ direction: 'outbound', number: dial, source: 'demo', ...who });
   store.calls.push(c);
   later(c.id, 1600, () => { if (c.state === 'ringing' && store.calls.includes(c)) { c.state = 'live'; c.answeredAt = nowIso(); emit(); } });
   openSurface(); emit(); return c;
+}
+
+/** Place a call through the server and follow it until it ends. */
+async function ringThrough(c: Call, force: boolean) {
+  const gone = () => !store.calls.includes(c); const drop = (m: string) => { if (gone()) return; clearTimers(c.id); store.calls = store.calls.filter((x) => x !== c); emit(); toast(m, 'warning'); };
+  try {
+    const r = await ring(c.number, force); if (!r.ok || !r.id) return drop(r.message || 'The call could not be started');
+    c.ringId = r.id; if (gone()) { void ringCancel(r.id).catch(() => {}); return; }
+    let misses = 0;
+    const poll = async () => {
+      if (gone()) return; const s = await ringStatus(c.ringId!).catch(() => null); if (gone()) return;
+      if (!s || !s.ok) { if (++misses > 5) return finishCall(c, {}); } else {
+        misses = 0; c.phase = s.phase;
+        if (s.phase === 'connected' && c.state === 'ringing') { c.state = 'live'; c.answeredAt = nowIso(); }
+        if (s.phase === 'failed') { toast(s.message || 'The call could not be connected', 'warning'); return finishCall(c, {}); }
+        if (s.phase === 'ended') return finishCall(c, {});
+        emit();
+      }
+      later(c.id, 2500, poll);
+    };
+    later(c.id, 2000, poll);
+  } catch (e: any) { drop(e?.message || 'The call could not be started'); }
 }
 
 /** Ask-once override for Do-Not-Contact leads. */
@@ -338,6 +373,7 @@ export function decline(id: string) {
 }
 export function hangup(id: string) {
   const c = store.calls.find((x) => x.id === id); if (!c) return;
+  if (c.source === 'line' && c.ringId && c.state === 'ringing') void ringCancel(c.ringId).catch(() => {});
   if (c.source === 'rc' && c.rcIds.length) {
     rc.rcControl('hangup', c.rcControlId);
     // the widget reports rc-call-end-notify; end locally if it doesn't

@@ -2,6 +2,7 @@
    order, under Customize → Card fields. */
 import { T } from '../tasks/lib';
 import { SOURCES } from '../recruit/store';
+import { rateLead } from '../recruit/quality';
 import { ACTIVE_STAGE, HIRING_STAGE, PipeKey, recruiterName } from './stages';
 import {
   docsProgress, daysBetween, esignStatus, fmtDay, fmtDuration, fmtShortAgo, lastContactOf, leadAttempts, nextCheckIn, ownerOf, speedToLeadMin, tenureDays,
@@ -18,7 +19,7 @@ const pipeShared = (pipe: PipeKey) => [
   f('carrier', 'Carrier', (r) => v(r.carrier)), f('lane', 'Lane', (r) => v(r.lane)), f('location', 'Location', (r) => v(r.location || r.address)),
   f('experience', 'Experience', (r) => (r.experienceYears == null ? null : v(`${r.experienceYears} yr${+r.experienceYears === 1 ? '' : 's'}`))),
   f('score', 'Fit score', (r) => (r.score == null ? null : v(r.score, +r.score >= 85 ? GREEN : undefined))),
-  f('owner', 'Responsible', (r) => v(recruiterName(ownerOf(pipe, r)))),
+  f('owner', 'Responsible', (r) => pipe === 'leads' && !r.ownerId ? v('No one yet', AMBER) : v(recruiterName(ownerOf(pipe, r)))),
   f('contact', 'Last contact', (r, now) => { const c = lastContactOf(pipe, r); return c ? v(fmtShortAgo(c, now)) : v('None yet', T.faint); }),
 ];
 const docs = f('docs', 'Documents', (r) => { const d = docsProgress(r); return d.total ? { text: `${d.have} of ${d.total}`, color: d.have === d.total ? GREEN : undefined, bar: d.have / d.total } : null; });
@@ -30,6 +31,7 @@ const BUILT_IN: Record<PipeKey, CardField[]> = {
       const s = speedToLeadMin(r); if (s != null) return v(`in ${fmtDuration(s)}`, s <= 15 ? GREEN : s <= 60 ? AMBER : RED);
       const m = (now - +new Date(r.createdAt)) / 6e4; return v(`waiting ${fmtDuration(m)}`, m > 60 ? RED : m > 5 ? AMBER : undefined);
     }),
+    f('quality', 'Lead quality', (r) => { const q = rateLead(r); return v(q.label === 'Not enough info' ? 'Not enough info' : q.label.replace(' quality', ''), q.label === 'High quality' ? GREEN : q.label === 'Low quality' ? RED : q.label === 'Medium quality' ? undefined : T.faint); }),
     f('attempts', 'Attempts', (r) => v(leadAttempts(r))),
     f('license', 'License', (r) => v(r.licenseType)),
   ],
@@ -58,7 +60,7 @@ const BUILT_IN: Record<PipeKey, CardField[]> = {
   ],
 };
 const DEFAULTS: Record<PipeKey, string[]> = {
-  leads: ['source', 'speed', 'attempts', 'location'],
+  leads: ['source', 'quality', 'speed', 'location'],
   hiring: ['docs', 'missing', 'esign', 'carrier'],
   active: ['truck', 'tenure', 'checkin', 'risk'],
   inactive: ['reason', 'since', 'eligible', 'contact'],
