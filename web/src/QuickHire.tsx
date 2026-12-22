@@ -14,6 +14,7 @@ import EsignWorkspace from './esign/EsignWorkspace';
 import DriverProfile from './hire/DriverProfile';
 import CarrierFolders from './hire/CarrierFolders';
 import HiringPipeline from './hire/HiringPipeline';
+import KpiDashboard from './kpi/KpiDashboard';
 import RecruitPipeline from './recruit/RecruitPipeline';
 import { TopBar } from './shell/TopBar';
 import { CARRIER_LIST } from './data';
@@ -106,6 +107,7 @@ export default class QuickHire extends QuickHireLogic {
             {v.isSettings && this.renderSettings(v)}
             {v.isDrivers && this.renderDrivers(v)}
             {v.isCarriers && this.renderCarriers(v)}
+            {v.isKpis && <KpiDashboard go={(p) => this.go(p)} />}
             {v.isReports && this.renderReports(v)}
             {v.isIntegrations && this.renderIntegrationsPage(v)}
             {v.isTasks && <TasksWorkspace />}
