@@ -1,9 +1,10 @@
 /* KPI dashboard: the numbers that say how hiring is going, against the period before. */
+import { useTeam } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T } from '../tasks/lib';
 import { Card } from '../esign/ui';
-import { fmtAgo, hydrateRemote, SCORE_META, sourceMeta, USERS, useRecruit } from '../recruit/store';
+import { fmtAgo, hydrateRemote, owner, SCORE_META, sourceMeta, useRecruit } from '../recruit/store';
 import { rateLead } from '../recruit/quality';
 import { loadCalls, openPhone, usePhone } from '../calls/store';
 import { axisTop, bestToCall, Bucket, CALL_HISTORY_DAYS, duration, Employee, employees, Kpi, kpis, ownedBy, PERIODS, Row } from './model';
@@ -12,7 +13,8 @@ const BLUE = '#007AFF';
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 export default function KpiDashboard({ go }: { go: (page: string) => void }) {
-  const all = useRecruit().leads as any[]; const phone = usePhone();
+  const { members } = useTeam();
+  const all = (useRecruit().leads as any[]).map((l) => (owner(l.ownerId) ? l : { ...l, ownerId: '' })); const phone = usePhone();
   const [who, setWho] = React.useState('');
   const [days, setDays] = React.useState(30);
   React.useEffect(() => { hydrateRemote(); loadCalls(); }, []);
@@ -28,7 +30,7 @@ export default function KpiDashboard({ go }: { go: (page: string) => void }) {
       </div>
  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
       <select aria-label="Employee" value={who} onChange={(e) => setWho(e.target.value)} style={{ height: 36, padding: '0 10px', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', color: T.text, fontFamily: 'inherit', fontSize: 13, fontWeight: 600 }}>
-        <option value="">Whole team</option>{USERS.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        <option value="">Whole team</option>{members.filter((u) => u.active).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
       </select>
       <div role="group" aria-label="Period" style={{ display: 'flex', gap: 2, padding: 3, background: '#E9E9EE', borderRadius: 10 }}>
         {PERIODS.map((d) => <button key={d} aria-pressed={d === days} onClick={() => setDays(d)} style={{ height: 30, padding: '0 14px', border: 'none', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: T.text, background: d === days ? '#fff' : 'transparent', boxShadow: d === days ? '0 1px 3px rgba(0,0,0,0.12)' : 'none' }}>{d} days</button>)}
@@ -52,7 +54,8 @@ export default function KpiDashboard({ go }: { go: (page: string) => void }) {
 
     <Card style={{ padding: 18, marginTop: 16 }}>
       <h2 style={h2}>Employees</h2>
-      <Employees rows={employees(USERS.map((u) => u.id), all, phone.calls, days)} selected={who} onSelect={(id) => setWho(id === who ? '' : id)} />
+      {!members.some((u) => u.active) && <div style={{ fontSize: 13, marginBottom: 12 }}>No team yet. <button onClick={() => go('team')} style={{ border: 'none', background: 'none', padding: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 650, color: '#0062CC', cursor: 'pointer' }}>Add your team</button> to see results for each person.</div>}
+      <Employees rows={employees([...members.map((u) => u.id), ''], all, phone.calls, days).filter((r) => owner(r.key)?.active || r.leads || r.hires || r.calls)} selected={who} onSelect={(id) => setWho(id === who ? '' : id)} />
       <p style={hint}>Leads, calls and hires count for whoever owns the lead. Hire rate covers only leads received in this period, so it can differ from hires. Overdue is right now. Compare people with a similar number of high-quality leads.{days > CALL_HISTORY_DAYS ? ` Calls cover the last ${CALL_HISTORY_DAYS} days.` : ''}</p>
     </Card>
 
@@ -147,8 +150,8 @@ function Sources({ rows }: { rows: Row[] }) {
     <td style={cell}>{r.high}{r.leads > 0 && <span style={{ color: T.muted }}> ({Math.round((r.high / r.leads) * 100)}%)</span>}</td><td style={{ ...cell, fontWeight: 650 }}>{r.hires}</td></tr>)}</DataTable>;
 }
 function Employees({ rows, selected, onSelect }: { rows: Employee[]; selected: string; onSelect: (id: string) => void }) {
-  return <DataTable head={['Employee', 'Leads', 'High quality', 'Contacted', 'First contact', 'Calls', 'Hires', 'Hire rate', 'Overdue']}>{rows.map((r) => <tr key={r.key} style={{ borderTop: `1px solid ${T.hair}`, background: r.key === selected ? '#EAF4FF' : undefined }}>
-    <td style={{ padding: '9px 0', whiteSpace: 'nowrap' }}><button aria-pressed={r.key === selected} onClick={() => onSelect(r.key)} style={{ border: 'none', background: 'none', padding: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 650, color: '#0062CC', cursor: 'pointer' }}>{USERS.find((u) => u.id === r.key)?.name}</button></td>
+  return <DataTable head={['Employee', 'Leads', 'High quality', 'Contacted', 'First contact', 'Calls', 'Hires', 'Hire rate', 'Overdue']}>{rows.map((r) => <tr key={r.key} style={{ borderTop: `1px solid ${T.hair}`, background: (!!r.key && r.key === selected) ? '#EAF4FF' : undefined }}>
+    <td style={{ padding: '9px 0', whiteSpace: 'nowrap' }}>{owner(r.key)?.active ? <button aria-pressed={(!!r.key && r.key === selected)} onClick={() => onSelect(r.key)} style={{ border: 'none', background: 'none', padding: 0, fontFamily: 'inherit', fontSize: 13, fontWeight: 650, color: '#0062CC', cursor: 'pointer' }}>{owner(r.key)?.name}</button> : <span style={{ color: T.muted }}>{owner(r.key) ? `${owner(r.key)!.name} (left)` : 'Unassigned'}</span>}</td>
     <td style={cell}>{r.leads}</td><td style={cell}>{r.high}</td><td style={cell}>{r.leads ? `${Math.round((r.contacted / r.leads) * 100)}%` : '—'}</td>
     <td style={{ ...cell, whiteSpace: 'nowrap' }}>{r.firstContactHours === null ? '—' : duration(r.firstContactHours)}</td><td style={cell}>{r.calls}</td><td style={{ ...cell, fontWeight: 650 }}>{r.hires}</td>
     <td style={cell}>{r.hireRate === null ? '—' : `${Math.round(r.hireRate)}%`}</td><td style={{ ...cell, color: r.overdue ? '#C62820' : T.text }}>{r.overdue}</td></tr>)}</DataTable>;

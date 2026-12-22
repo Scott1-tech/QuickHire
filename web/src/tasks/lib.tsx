@@ -290,7 +290,7 @@ export function PrioritySelect({ value, onChange }: any) {
   </Menu>;
 }
 export function AssigneeSelect({ value, onChange, people, size = 26 }: any) {
-  const name = (people.find((p: any) => p.initials === value) || { name: value })?.name;
+  const name = (people.find((p: any) => p.initials === value) || { name: 'Unassigned' })?.name;
   return <Menu width={210} trigger={<span style={{ cursor: 'pointer' }}><Avatar name={name} size={size} /></span>}>
     {(close: any) => people.map((p: any) => <Hover key={p.initials} as="button" onClick={() => { onChange(p.initials); close(); }} style={{ ...menuItemStyle, gap: 9 }} hover={{ background: 'rgba(0,0,0,0.05)' }}><Avatar name={p.name} size={22} /><span style={{ flex: 1 }}>{p.name}</span>{p.initials === value && <Icon name="check" size={14} style={{ color: '#007AFF' }} />}</Hover>)}
   </Menu>;

@@ -1,4 +1,5 @@
 /* Small pieces shared by the pipeline views. */
+import { initials } from '../team/store';
 import React from 'react';
 import { Icon, T } from '../tasks/lib';
 import { owner, svc, dueLabel } from './store';
@@ -19,7 +20,7 @@ export type ViewProps = {
 export const dragSet = (id: string, selected: Set<string>) => (selected.has(id) ? [...selected] : [id]);
 
 export function OwnerDot({ id, size = 24 }: { id: string; size?: number }) {
-  return <span title={owner(id)?.name || id} style={{ width: size, height: size, flex: 'none', borderRadius: 999, background: '#5B7C99', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.42, fontWeight: 700 }}>{id}</span>;
+  return <span title={owner(id)?.name || 'Unassigned'} style={{ width: size, height: size, flex: 'none', borderRadius: 999, background: owner(id) ? '#5B7C99' : '#8E9AA5', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.42, fontWeight: 700 }}>{owner(id) ? initials(owner(id)!.name) : '?'}</span>;
 }
 
 export function Check({ on, onClick, label }: any) {

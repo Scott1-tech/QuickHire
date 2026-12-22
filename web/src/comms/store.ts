@@ -1,3 +1,4 @@
+import { meId, meName } from '../team/store';
 import React from 'react';
 import { addExternalTask } from '../tasks/bus';
 import { api, bg } from './api';
@@ -42,18 +43,17 @@ const store = {
   ] as any[],
 
   rcNumbers: [
-    { id: 'rc1', phoneNumber: '+1 214-555-1000', label: 'Recruiting Main', extensionId: 'EXT-101', smsEnabled: true, callsEnabled: true, assignedUser: 'Nina Patel', assignedTeam: 'Recruiting', receiveSms: true, receiveCalls: true, sharedInbox: true, defaultOutbound: true, active: true },
-    { id: 'rc2', phoneNumber: '+1 214-555-1010', label: 'Compliance Line', extensionId: 'EXT-110', smsEnabled: true, callsEnabled: true, assignedUser: 'Dana Reed', assignedTeam: 'Compliance', receiveSms: true, receiveCalls: true, sharedInbox: true, defaultOutbound: false, active: true },
-    { id: 'rc3', phoneNumber: '+1 469-555-2200', label: 'Dispatch', extensionId: 'EXT-120', smsEnabled: true, callsEnabled: true, assignedUser: 'Sam Pike', assignedTeam: 'Dispatch', receiveSms: false, receiveCalls: true, sharedInbox: false, defaultOutbound: false, active: true },
+    { id: 'rc1', phoneNumber: '+1 214-555-1000', label: 'Recruiting Main', extensionId: 'EXT-101', smsEnabled: true, callsEnabled: true, assignedUser: '—', assignedTeam: 'Recruiting', receiveSms: true, receiveCalls: true, sharedInbox: true, defaultOutbound: true, active: true },
+    { id: 'rc2', phoneNumber: '+1 214-555-1010', label: 'Compliance Line', extensionId: 'EXT-110', smsEnabled: true, callsEnabled: true, assignedUser: '—', assignedTeam: 'Compliance', receiveSms: true, receiveCalls: true, sharedInbox: true, defaultOutbound: false, active: true },
+    { id: 'rc3', phoneNumber: '+1 469-555-2200', label: 'Dispatch', extensionId: 'EXT-120', smsEnabled: true, callsEnabled: true, assignedUser: '—', assignedTeam: 'Dispatch', receiveSms: false, receiveCalls: true, sharedInbox: false, defaultOutbound: false, active: true },
     { id: 'rc4', phoneNumber: '+1 214-555-1099', label: 'Office Fax (voice only)', extensionId: 'EXT-199', smsEnabled: false, callsEnabled: true, assignedUser: '—', assignedTeam: 'Office', receiveSms: false, receiveCalls: false, sharedInbox: false, defaultOutbound: false, active: false },
   ] as RcNumber[],
 
   emailInboxes: [
-    { id: 'em1', emailAddress: 'recruiting@quickhire.com', label: 'Recruiting', provider: 'Gmail', assignedUser: 'Nina Patel', assignedTeam: 'Recruiting', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: true, signature: 'Nina Patel · QuickHire Recruiting · (214) 555-1000', active: true },
-    { id: 'em2', emailAddress: 'safety@quickhire.com', label: 'Safety', provider: 'Gmail', assignedUser: 'Dana Reed', assignedTeam: 'Safety', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: false, signature: 'QuickHire Safety Department', active: true },
-    { id: 'em3', emailAddress: 'compliance@quickhire.com', label: 'Compliance', provider: 'Outlook', assignedUser: 'Dana Reed', assignedTeam: 'Compliance', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: false, signature: 'QuickHire Compliance', active: true },
-    { id: 'em4', emailAddress: 'dispatch@quickhire.com', label: 'Dispatch', provider: 'Gmail', assignedUser: 'Sam Pike', assignedTeam: 'Dispatch', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: false, signature: 'QuickHire Dispatch', active: true },
-    { id: 'em5', emailAddress: 'nina@quickhire.com', label: 'Nina Patel', provider: 'Gmail', assignedUser: 'Nina Patel', assignedTeam: 'Recruiting', receiveEmails: true, sendEmails: true, sharedInbox: false, defaultOutbound: false, signature: 'Nina Patel · QuickHire', active: true },
+    { id: 'em1', emailAddress: 'recruiting@quickhire.com', label: 'Recruiting', provider: 'Gmail', assignedUser: '—', assignedTeam: 'Recruiting', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: true, signature: 'QuickHire Recruiting · (214) 555-1000', active: true },
+    { id: 'em2', emailAddress: 'safety@quickhire.com', label: 'Safety', provider: 'Gmail', assignedUser: '—', assignedTeam: 'Safety', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: false, signature: 'QuickHire Safety Department', active: true },
+    { id: 'em3', emailAddress: 'compliance@quickhire.com', label: 'Compliance', provider: 'Outlook', assignedUser: '—', assignedTeam: 'Compliance', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: false, signature: 'QuickHire Compliance', active: true },
+    { id: 'em4', emailAddress: 'dispatch@quickhire.com', label: 'Dispatch', provider: 'Gmail', assignedUser: '—', assignedTeam: 'Dispatch', receiveEmails: true, sendEmails: true, sharedInbox: true, defaultOutbound: false, signature: 'QuickHire Dispatch', active: true },
   ] as EmailInbox[],
 
   smsTemplates: [
@@ -176,7 +176,7 @@ export const svc = {
   sendSms(contactId: string, fromNumberId: string, body: string, opts: any = {}) {
     const c = contact(contactId); const n = rcNumber(fromNumberId);
     const fail = opts.simulateFail || /\bFAILTEST\b/.test(body);
-    const m = { id: uid('sms'), contactId, channel: 'sms', direction: 'outbound', from: n?.phoneNumber || '', to: c?.phone || '', via: fromNumberId, recruiter: opts.recruiter || 'Nina Patel', body, status: fail ? 'failed' : 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: [] };
+    const m = { id: uid('sms'), contactId, channel: 'sms', direction: 'outbound', from: n?.phoneNumber || '', to: c?.phone || '', via: fromNumberId, recruiter: opts.recruiter || meName(), body, status: fail ? 'failed' : 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: [] };
     store.messages.push(m);
     bg(api.driverSms(contactId, { to: c?.phone, body, from: fromNumberId }));
     if (!fail) setTimeout(() => { m.status = 'delivered'; emit(); }, 900);
@@ -188,7 +188,7 @@ export const svc = {
   // POST /api/drivers/:id/call-log
   logCall(contactId: string, fromNumberId: string, outcome: string, note = '', opts: any = {}) {
     const c = contact(contactId); const n = rcNumber(fromNumberId);
-    const m = { id: uid('call'), contactId, channel: outcome === 'left_voicemail' ? 'voicemail' : 'call', direction: 'outbound', from: n?.phoneNumber || '', to: c?.phone || '', via: fromNumberId, recruiter: opts.recruiter || 'Nina Patel', body: note || CALL_OUTCOMES.find((o) => o.key === outcome)?.label || 'Call', callOutcome: outcome, durationSec: opts.durationSec || 0, status: 'completed', time: new Date().toISOString(), read: true, needsReply: false };
+    const m = { id: uid('call'), contactId, channel: outcome === 'left_voicemail' ? 'voicemail' : 'call', direction: 'outbound', from: n?.phoneNumber || '', to: c?.phone || '', via: fromNumberId, recruiter: opts.recruiter || meName(), body: note || CALL_OUTCOMES.find((o) => o.key === outcome)?.label || 'Call', callOutcome: outcome, durationSec: opts.durationSec || 0, status: 'completed', time: new Date().toISOString(), read: true, needsReply: false };
     store.messages.push(m);
     bg(api.driverCall(contactId, { to: c?.phone, outcome, notes: note, from: fromNumberId }));
     if (outcome === 'no_answer' || outcome === 'follow_up' || outcome === 'left_voicemail') this._task({ title: `Call driver back — ${c?.name}`, contactId, related: c?.name, tags: ['Follow-up'] });
@@ -200,7 +200,7 @@ export const svc = {
   sendEmail(contactId: string, fromInboxId: string, subject: string, body: string, opts: any = {}) {
     const c = contact(contactId); const i = inbox(fromInboxId);
     const fail = opts.simulateFail;
-    const m = { id: uid('em'), contactId, channel: 'email', direction: 'outbound', from: i?.emailAddress || '', to: c?.email || '', via: fromInboxId, recruiter: opts.recruiter || 'Nina Patel', subject, body, status: fail ? 'failed' : 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: opts.attachments || [] };
+    const m = { id: uid('em'), contactId, channel: 'email', direction: 'outbound', from: i?.emailAddress || '', to: c?.email || '', via: fromInboxId, recruiter: opts.recruiter || meName(), subject, body, status: fail ? 'failed' : 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: opts.attachments || [] };
     store.messages.push(m);
     bg(api.driverEmail(contactId, { to: c?.email, subject, body, from: fromInboxId }));
     if (!fail) setTimeout(() => { m.status = 'delivered'; emit(); }, 900);
@@ -210,7 +210,7 @@ export const svc = {
   },
 
   saveNote(contactId: string, body: string, opts: any = {}) {
-    const m = { id: uid('note'), contactId, channel: 'internal_note', direction: 'outbound', from: opts.recruiter || 'Nina Patel', to: '', via: '', recruiter: opts.recruiter || 'Nina Patel', body, status: 'note', time: new Date().toISOString(), read: true, needsReply: false };
+    const m = { id: uid('note'), contactId, channel: 'internal_note', direction: 'outbound', from: opts.recruiter || meName(), to: '', via: '', recruiter: opts.recruiter || meName(), body, status: 'note', time: new Date().toISOString(), read: true, needsReply: false };
     store.messages.push(m); emit(); return m;
   },
 
@@ -315,7 +315,7 @@ export const svc = {
     e.verification = { status: 'requested', channel, to: opts.to || (channel === 'sms' ? e.employer.phone : channel === 'email' ? opts.to : 'Tenstreet network'), sentAt: new Date().toISOString(), returnedAt: null, result: null };
     // audit message in the driver's communication log
     if (channel !== 'tenstreet') {
-      store.messages.push({ id: uid('pev'), contactId: e.contactId, channel, direction: 'outbound', from: channel === 'sms' ? store.rcNumbers.find((n) => n.label === 'Compliance Line')?.phoneNumber : 'compliance@quickhire.com', to: e.verification.to, via: channel === 'sms' ? 'rc2' : 'em3', recruiter: 'Dana Reed', subject: channel === 'email' ? `Employment verification — ${drv?.name}` : undefined, body: opts.body || `Employment verification request for ${drv?.name} sent to ${e.employer.legalName}.`, status: 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: e.employer.verifiedFromFmcsa ? [{ name: 'FMCSA-snapshot.pdf', type: 'fileText' }] : [] });
+      store.messages.push({ id: uid('pev'), contactId: e.contactId, channel, direction: 'outbound', from: channel === 'sms' ? store.rcNumbers.find((n) => n.label === 'Compliance Line')?.phoneNumber : 'compliance@quickhire.com', to: e.verification.to, via: channel === 'sms' ? 'rc2' : 'em3', recruiter: meName(), subject: channel === 'email' ? `Employment verification — ${drv?.name}` : undefined, body: opts.body || `Employment verification request for ${drv?.name} sent to ${e.employer.legalName}.`, status: 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: e.employer.verifiedFromFmcsa ? [{ name: 'FMCSA-snapshot.pdf', type: 'fileText' }] : [] });
     }
     this._task({ title: `Employment verification — ${e.employer.legalName} (${drv?.name})`, contactId: e.contactId, related: drv?.name, relatedType: 'candidate', tags: ['PEV', 'Compliance'], priority: 'normal' });
     emit(); return e;
@@ -328,7 +328,7 @@ export const svc = {
 
   // shared task creator → pushes into the Tasks workspace + records an alert
   _task(p: any) {
-    const t = addExternalTask({ title: p.title, status: 'todo', priority: p.priority || 'normal', assignee: 'NP', source: 'automation', related: p.related || (p.contactId ? contact(p.contactId)?.name : null), relatedType: p.relatedType || (p.contactId ? 'candidate' : null), carrier: p.carrier || (p.contactId ? contact(p.contactId)?.carrier : null), tags: p.tags || ['Follow-up'], due: null });
+    const t = addExternalTask({ title: p.title, status: 'todo', priority: p.priority || 'normal', assignee: meId(), source: 'automation', related: p.related || (p.contactId ? contact(p.contactId)?.name : null), relatedType: p.relatedType || (p.contactId ? 'candidate' : null), carrier: p.carrier || (p.contactId ? contact(p.contactId)?.carrier : null), tags: p.tags || ['Follow-up'], due: null });
     return t;
   },
 };

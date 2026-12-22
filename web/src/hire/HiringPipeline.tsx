@@ -1,3 +1,4 @@
+import { meName } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, useToasts, ToastHost } from '../tasks/lib';
@@ -5,10 +6,9 @@ import { Modal, Field, Input, Select, primaryBtn, ghostBtn } from '../esign/ui';
 import { useHire, svc, STAGES, STAGE_DOT } from './store';
 
 const BG = '#F5F6F8';
-const OWNER_COLOR: Record<string, string> = { NP: '#007AFF', DR: '#34C759', SP: '#FF9500' };
 
 function daysInStage(d: any) { return Math.max(0, Math.floor((Date.now() - +new Date(d.stageSince || Date.now())) / 864e5)); }
-function ownerInits(name: string) { return (name || 'NP').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase(); }
+function ownerInits(name: string) { return (name || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase(); }
 function riskColor(r: string) { return r === 'High' ? '#FF3B30' : r === 'Medium' ? '#FF9F0A' : '#34C759'; }
 function scoreColor(s: number) { return s >= 85 ? '#248A3D' : s >= 70 ? '#A05A00' : '#C62820'; }
 function firstMissing(d: any) { const m = (d.documents || []).find((x: any) => x.required && x.status === 'missing'); return m?.name || ''; }
@@ -28,7 +28,7 @@ export default function HiringPipeline({ openDriver }: { openDriver: (id: string
 
   const active = store.drivers.filter((d: any) => !d.archived);
   const matches = (d: any) => {
-    if (filter === 'mine') return ownerInits(d.ownerName) === 'NP';
+    if (filter === 'mine') return d.ownerName === meName();
     if (filter === 'review') return !!firstMissing(d) || d.risk === 'High';
     if (filter === 'missing') return !!firstMissing(d);
     if (filter === 'stale') return daysInStage(d) >= 6;
@@ -38,7 +38,7 @@ export default function HiringPipeline({ openDriver }: { openDriver: (id: string
   const need = active.filter((d: any) => firstMissing(d) || d.risk === 'High').length;
   const ready = active.filter((d: any) => d.stage === 'Onboarding' || d.stage === 'Hired').length;
 
-  const FILTERS = [['all', 'All', active.length], ['mine', 'Assigned to Me', active.filter((d: any) => ownerInits(d.ownerName) === 'NP').length], ['review', 'Needs Review', need], ['missing', 'Missing Docs', active.filter((d: any) => firstMissing(d)).length], ['stale', 'Stale', active.filter((d: any) => daysInStage(d) >= 6).length], ['ready', 'Ready for Onboarding', ready]];
+  const FILTERS = [['all', 'All', active.length], ['mine', 'Assigned to Me', active.filter((d: any) => d.ownerName === meName()).length], ['review', 'Needs Review', need], ['missing', 'Missing Docs', active.filter((d: any) => firstMissing(d)).length], ['stale', 'Stale', active.filter((d: any) => daysInStage(d) >= 6).length], ['ready', 'Ready for Onboarding', ready]];
 
   return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: BG, padding: '24px 24px 0' }}>
     <ToastHost toasts={toasts} />
@@ -78,7 +78,7 @@ export default function HiringPipeline({ openDriver }: { openDriver: (id: string
                 {fm && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 9, fontSize: 11.5, fontWeight: 600, color: '#C62820', background: 'rgba(255,59,48,0.1)', borderRadius: 7, padding: '3px 8px' }}><Icon name="alert" size={12} />Missing: {fm}</div>}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 11, paddingTop: 10, borderTop: `1px solid ${T.hair}` }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                    <span style={{ width: 22, height: 22, flex: 'none', borderRadius: 999, background: OWNER_COLOR[ownerInits(d.ownerName)] || '#8E8E93', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 650 }}>{ownerInits(d.ownerName)}</span>
+                    <span style={{ width: 22, height: 22, flex: 'none', borderRadius: 999, background: '#5B7C99', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 650 }}>{ownerInits(d.ownerName)}</span>
                     <span style={{ fontSize: 11.5, color: T.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Next: {nextAction(d)}</span>
                   </div>
                   <span style={{ fontSize: 11, fontWeight: 700, color: scoreColor(d.score) }}>{d.score}</span>

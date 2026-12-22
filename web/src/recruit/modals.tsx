@@ -1,9 +1,10 @@
 /* Dialogs of the recruiting pipeline. Mount with key={modal.kind}: each kind has its own state. */
+import { memberOptions, meId } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { Modal, Field, Input, Select, Textarea, primaryBtn, ghostBtn, Toggle } from '../esign/ui';
-import { store, svc, USERS, SOURCES, INTEREST, CLOSE_REASONS } from './store';
+import { store, svc, owner, SOURCES, INTEREST, CLOSE_REASONS } from './store';
 import { dayKey, hasActivity, localDay, outcomeOf, stageColor } from './boardModel';
 
 /** New stages go after the last working stage, ahead of the outcomes. */
@@ -69,12 +70,12 @@ export function RecruitModals({ modal, onClose, toast, onOpen, onDone }: any) {
   }
   if (k === 'nextAction') {
     const na = ids.length === 1 && svc.lead(ids[0]) && hasActivity(svc.lead(ids[0])) ? svc.lead(ids[0]).nextAction : null;
-    const [v, setV] = React.useState({ title: na?.title || 'Call driver', assignee: na?.assignee || 'NP', due: na?.due ? dayKey(localDay(na.due)) : dayKey(new Date()), priority: na?.priority || 'normal' });
+    const [v, setV] = React.useState({ title: na?.title || 'Call driver', assignee: (owner(na?.assignee) ? na.assignee : meId()), due: na?.due ? dayKey(localDay(na.due)) : dayKey(new Date()), priority: na?.priority || 'normal' });
     const titles = [...new Set([v.title, 'Call driver', 'Send document request', 'Follow up with driver', 'Waiting for driver response', 'Review documents', 'Send offer'])];
     return <Modal title="Plan activity" subtitle={who} width={460} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!v.title.trim()) { toast('Add a title', 'error'); return; } ids.forEach((id) => svc.setNextAction(id, { ...v, status: 'open', due: v.due || null })); toast('Activity planned', 'success'); onDone?.(); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save</Hover></>}>
       <Field label="Action"><Select value={v.title} onChange={(x: string) => setV({ ...v, title: x })} options={titles.map((o) => ({ value: o, label: o }))} /></Field>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-        <Field label="Assignee"><Select value={v.assignee} onChange={(x: string) => setV({ ...v, assignee: x })} options={USERS.map((u) => ({ value: u.id, label: u.name }))} /></Field>
+        <Field label="Assignee"><Select value={v.assignee} onChange={(x: string) => setV({ ...v, assignee: x })} options={memberOptions(v.assignee)} /></Field>
         <Field label="Due"><Input type="date" value={v.due} onChange={(e: any) => setV({ ...v, due: e.target.value })} /></Field>
         <Field label="Priority"><Select value={v.priority} onChange={(x: string) => setV({ ...v, priority: x })} options={['low', 'normal', 'high', 'urgent']} /></Field>
       </div>

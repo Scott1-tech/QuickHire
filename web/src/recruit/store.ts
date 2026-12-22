@@ -9,25 +9,21 @@ import { api } from '../comms/api';
 import { rateLead } from './quality';
 import { isSamplePerson } from '../samplePeople';
 import { boardState, fromRemote, resolveStage } from './remote';
-import { daysUntil, hasActivity, outcomeOf, stageColor } from './boardModel';
+import { activeMembers, loadTeam, meId, meName, member, team } from '../team/store';
+import { daysUntil, hasActivity, isClosed, outcomeOf, stageColor } from './boardModel';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nowIso = () => new Date().toISOString();
 const daysAgo = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
 
-/* ── users / sources / decisions / reasons ── */
-export const USERS = [
-  { id: 'NP', name: 'Nina Patel', carrier: 'GRAND ONE LLC', role: 'recruiter' },
-  { id: 'DR', name: 'Dana Reed', carrier: 'GRAND ONE LLC', role: 'recruiter' },
-  { id: 'SP', name: 'Sam Pike', carrier: 'DT NATIONAL', role: 'manager' },
-];
+/* ── sources / decisions / reasons ── */
 export const SOURCES = [
   { key: 'anna', label: 'Anna AI', icon: 'sparkles' }, { key: 'manual', label: 'Manual entry', icon: 'pencil' },
   { key: 'website', label: 'Website form', icon: 'externalLink' }, { key: 'referral', label: 'Referral', icon: 'users' },
   { key: 'ad', label: 'Ad campaign', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
   { key: 'meta', label: 'Meta Lead Ads', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'briefcase' }, { key: 'generic', label: 'Webhook / Zapier', icon: 'externalLink' }, { key: 'csv', label: 'CSV import', icon: 'download' },
 ];
-export const owner = (id: string) => USERS.find((u) => u.id === id);
+export const owner = member;
 export const sourceMeta = (k: string) => SOURCES.find((s) => s.key === k) || SOURCES[1];
 export const DECISIONS = ['acceptable', 'not_acceptable', 'refused', 'hired', 'needs_review', 'archived'];
 export const CLOSE_REASONS = ['Not interested', 'Pay not acceptable', 'Location not acceptable', 'Schedule not acceptable', 'No required license', 'Failed screening', 'Missing documents', 'No response', 'Chose another company', 'Refused offer', 'Not a good fit', 'Other'];
@@ -69,13 +65,13 @@ function mkLead(p: any) {
   const l = {
     id: uid('lead'), name: p.name, phone: p.phone, email: p.email || '', location: p.location || '',
     licenseType: p.licenseType || '', experienceYears: p.experienceYears ?? null, availability: p.availability || '',
-    source: p.source || 'manual', stageName: p.stageName, ownerId: p.ownerId || 'NP', interest: p.interest || 'unknown',
+    source: p.source || 'manual', stageName: p.stageName, ownerId: p.ownerId || meId(), interest: p.interest || 'unknown',
     consent: p.consent || { status: 'not_asked', at: null, channel: null, doNotContact: false },
-    nextAction: p.nextAction || { title: 'Call driver', assignee: p.ownerId || 'NP', due: daysAgo(p.overdue ? 1 : -1), priority: 'normal', status: 'open' },
+    nextAction: p.nextAction || { title: 'Call driver', assignee: p.ownerId || meId(), due: daysAgo(p.overdue ? 1 : -1), priority: 'normal', status: 'open' },
     annaSummary: p.annaSummary || '', screening: p.screening || { cdlValid: null, mvrClear: null, medical: null, notes: '' },
     documents: p.documents || [{ name: 'Driver Application', status: 'requested' }, { name: 'CDL', status: 'missing' }, { name: 'Medical Card', status: 'missing' }],
     tasks: [], decision: p.decision || null, closeReason: null, archived: false, archiveReport: null, canContactAgain: true, previousApplication: null,
-    carrier: USERS.find((u) => u.id === (p.ownerId || 'NP'))?.carrier || 'GRAND ONE LLC',
+    carrier: 'GRAND ONE LLC',
     flags: p.flags || [], createdAt: daysAgo(p.age ?? 0), stageSince: daysAgo(p.stageAge ?? 0),
     activities: p.activities || [{ id: uid('a'), type: 'lead', title: 'Lead created', detail: `Source: ${p.source || 'manual'}`, at: daysAgo(p.age ?? 0), user: 'System' }],
   } as any;
@@ -161,7 +157,7 @@ let version = 0; // discards responses that a newer load or a dismissal overtook
 export async function hydrateRemote(): Promise<void> {
   const mine = ++version;
   if (stagesDirty()) await flushRemote();
-  const [stages, rows] = await Promise.all([api.leadStages().catch(() => null), api.leadPipeline().catch(() => null)]); // null: offline / static preview
+  const [stages, rows] = await Promise.all([api.leadStages().catch(() => null), api.leadPipeline().catch(() => null), loadTeam()]); // null: offline / static preview
   if (mine !== version) return;
   // Skip an answer older than our own save, and never drop an edit that is still being saved.
   if (stages && (stageRev === null || (stages.rev > stageRev && !stagesDirty()))) { adoptStages(stages); scheduleSync(); notify(); }
@@ -201,9 +197,12 @@ export function findDuplicate(p: { phone?: string; email?: string; name?: string
 }
 
 function log(l: any, type: string, title: string, detail = '', extra: any = {}) {
-  l.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: extra.user || 'Nina Patel', ...extra });
+  l.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: extra.user || meName(), ...extra });
   shellSvc.logActivity(type, `${l.name}: ${title}`, detail, { type: 'lead', id: l.id });
 }
+
+/** Whoever first contacts a lead nobody owns takes it on. */
+function claim(l: any) { if (team.rev !== null && !owner(l.ownerId) && meId()) l.ownerId = meId(); }
 
 /* ── service ── */
 export const svc = {
@@ -220,7 +219,7 @@ export const svc = {
     const l = mkLead({ ...p, stageName: p.stageName || this.stages()[0].name });
     if (dupe && opts.force) { l.flags = [...(l.flags || []), 'possible_duplicate']; log(l, 'system', 'Flagged as possible duplicate', `Matches ${dupe.lead.name} on ${dupe.on}`); }
     store.leads.unshift(l);
-    log(l, 'lead', 'Lead created', `Source: ${SOURCES.find((s) => s.key === l.source)?.label || l.source}`, { user: l.source === 'anna' ? 'Anna' : 'Nina Patel' });
+    log(l, 'lead', 'Lead created', `Source: ${SOURCES.find((s) => s.key === l.source)?.label || l.source}`, { user: l.source === 'anna' ? 'Anna' : meName() });
     emit();
     return { lead: l };
   },
@@ -229,10 +228,11 @@ export const svc = {
   async sendApplication(id: string) {
     const l = this.lead(id); if (!l?.remote) return { ok: false };
     if (l.consent?.doNotContact) return { ok: false, blocked: true };
+    claim(l);
     await flushRemote();
     if (isDirty(l)) return { ok: false }; // the server must know about consent changes first
     let r: any;
-    try { r = await api.convertLead(id, { recruiter: USERS.find((u) => u.id === l.ownerId)?.name }); } catch { return { ok: false }; }
+    try { r = await api.convertLead(id, { recruiter: owner(l.ownerId)?.name }); } catch { return { ok: false }; }
     const cur = this.lead(id);
     if (cur) { cur.review = false; log(cur, 'comm', r.anySuccess ? 'Application link sent' : 'Application link not delivered', r.link || ''); }
     emit();
@@ -257,7 +257,7 @@ export const svc = {
     log(l, 'stage', `Moved: ${from} → ${stageName}`, opts.detail || '');
     emit();
   },
-  assign(id: string, userId: string) { const l = this.lead(id); if (!l) return; const from = l.ownerId; l.ownerId = userId; l.carrier = USERS.find((u) => u.id === userId)?.carrier || l.carrier; log(l, 'assignment', `Reassigned ${USERS.find((u) => u.id === from)?.name || from} → ${USERS.find((u) => u.id === userId)?.name || userId}`); emit(); },
+  assign(id: string, userId: string) { const l = this.lead(id); if (!l) return; const from = l.ownerId; l.ownerId = userId; log(l, 'assignment', `Reassigned ${owner(from)?.name || 'Unassigned'} → ${owner(userId)?.name || 'Unassigned'}`); emit(); },
   setNextAction(id: string, na: any) { const l = this.lead(id); if (!l) return; l.nextAction = { ...l.nextAction, ...na }; log(l, 'task', `Next action: ${l.nextAction.title}`, l.nextAction.due ? `Due ${new Date(l.nextAction.due).toLocaleDateString()}` : ''); emit(); },
   /** Plan (or move) the lead's activity to a calendar day, `YYYY-MM-DD`. */
   planActivity(id: string, due: string) { const l = this.lead(id); if (!l) return; this.setNextAction(id, { title: hasActivity(l) ? l.nextAction.title : 'Follow up with driver', assignee: l.ownerId, due, status: 'open' }); },
@@ -267,6 +267,7 @@ export const svc = {
   logComm(id: string, comm: { channel: string; direction: string; outcome?: string; duration?: number; note?: string }) {
     const l = this.lead(id); if (!l) return;
     if (l.consent?.doNotContact && comm.direction === 'outbound') return { blocked: true };
+    if (comm.direction === 'outbound') claim(l);
     const label = `${comm.direction === 'inbound' ? 'Inbound' : 'Outbound'} ${comm.channel}${comm.outcome ? ' — ' + comm.outcome : ''}`;
     log(l, 'comm', label, comm.note || '', { channel: comm.channel, direction: comm.direction, outcome: comm.outcome, duration: comm.duration || 0 });
     emit(); return { ok: true };
@@ -381,8 +382,8 @@ export const svc = {
     return res;
   },
   /** Advanced Anna recommendations across the funnel. */
-  recommendations(userId = 'NP') {
-    const leads = this.visibleLeads(userId).filter((l: any) => !l.archived);
+  recommendations() {
+    const leads = store.leads.filter((l: any) => !l.archived);
     const recs: any[] = [];
     for (const l of leads) {
       if (l.consent?.doNotContact) continue;
@@ -406,7 +407,7 @@ export const svc = {
     const timeToHire = hired.map((l: any) => { const h = (l.activities || []).find((a: any) => a.type === 'stage' && /Hired/.test(a.title))?.at || l.stageSince; return hrsBetween(l.createdAt, h); }).filter((x: any) => x != null) as number[];
     // avg days in each stage (current occupants)
     const byStage = this.stages().map((s: any) => { const ls = L.filter((l: any) => l.stageName === s.name && !s.terminal); return { stage: s.name, count: L.filter((l: any) => l.stageName === s.name).length, avgDays: avg(ls.map((l: any) => daysInStage(l))) }; });
-    const perRecruiter = USERS.map((u) => { const own = L.filter((l: any) => l.ownerId === u.id); return { name: u.name, leads: own.length, hired: own.filter((l: any) => l.stageName === 'Hired').length, active: own.filter((l: any) => !l.archived).length, overdue: own.filter((l: any) => !l.archived && isOverdue(l)).length }; });
+    const perRecruiter = activeMembers().map((u) => { const own = L.filter((l: any) => l.ownerId === u.id); return { name: u.name, leads: own.length, hired: own.filter((l: any) => l.stageName === 'Hired').length, active: own.filter((l: any) => !l.archived).length, overdue: own.filter((l: any) => !l.archived && isOverdue(l)).length }; });
     const perSource = SOURCES.map((s) => { const src = L.filter((l: any) => l.source === s.key); return { source: s.label, leads: src.length, hired: src.filter((l: any) => l.stageName === 'Hired').length }; }).filter((x) => x.leads > 0);
     const lostReasons: Record<string, number> = {};
     L.filter((l: any) => l.closeReason).forEach((l: any) => { lostReasons[l.closeReason] = (lostReasons[l.closeReason] || 0) + 1; });
@@ -422,13 +423,7 @@ export const svc = {
     };
   },
 
-  /* permissions scope */
-  visibleLeads(userId = 'NP') {
-    const u = USERS.find((x) => x.id === userId);
-    if (!u || u.role === 'admin') return store.leads;
-    if (u.role === 'manager') return store.leads.filter((l: any) => l.carrier === u.carrier);
-    return store.leads.filter((l: any) => l.ownerId === userId || l.carrier === u.carrier);
-  },
+  openLeadsOf(userId: string) { return store.leads.filter((l: any) => l.ownerId === userId && !isClosed(l)); },
 };
 
 export function fmtAgo(iso: string) { if (!iso) return ''; const m = Math.floor((Date.now() - +new Date(iso)) / 6e4); if (m < 1) return 'just now'; if (m < 60) return m + 'm ago'; const h = Math.floor(m / 60); if (h < 24) return h + 'h ago'; return Math.floor(h / 24) + 'd ago'; }

@@ -1,3 +1,4 @@
+import { meId } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import {
@@ -5,7 +6,7 @@ import {
   STATUS, STATUS_ORDER, PRIORITY, PRIORITY_ORDER, SOURCE, dueInfo, iso, addDays,
   TasksCtx, useToasts, ToastHost, setStatusRegistry, setColumnsRegistry, deriveMeta,
 } from './lib';
-import { SEED_TASKS, SEED_AUTOMATIONS, TEMPLATES, PEOPLE, CARRIERS, TAGS, ME, nameOf } from './data';
+import { SEED_TASKS, SEED_AUTOMATIONS, TEMPLATES, people, CARRIERS, TAGS, taskMe, nameOf } from './data';
 import { ListView, BoardView, CalendarView, TimelineView, MyWorkView, AutomationsView } from './views';
 import { TaskDetail, NewTaskModal, TemplatesDrawer } from './components';
 import { subscribeTasks } from './bus';
@@ -70,10 +71,10 @@ export default function TasksWorkspace() {
   });
 
   const setF = (patch: any) => setFilters((s: any) => ({ ...s, ...patch }));
-  const mkAct = (text: string) => ({ id: 'a' + Date.now() + Math.random(), who: ME.name, text, time: iso(new Date()) });
+  const mkAct = (text: string) => ({ id: 'a' + Date.now() + Math.random(), who: taskMe().name, text, time: iso(new Date()) });
 
   const ctx = React.useMemo(() => ({
-    me: ME,
+    me: taskMe(),
     openTask: (id: string) => setDetailId(id),
     closeTask: () => setDetailId(null),
     toast,
@@ -90,16 +91,16 @@ export default function TasksWorkspace() {
     deleteTask: (id: string) => { setTasks((ts) => ts.filter((t) => t.id !== id)); setDetailId((d) => (d === id ? null : d)); toast('Task deleted', 'warning'); },
     duplicateTask: (id: string) => setTasks((ts) => { const t = ts.find((x) => x.id === id); if (!t) return ts; const copy = { ...t, id: 'tk' + Date.now(), title: t.title + ' (copy)', status: 'todo', activity: [mkAct('created this task')] }; toast('Task duplicated', 'success'); return [...ts, copy]; }),
     addComment: (id: string, text: string, mentions: string[] = []) => {
-      setTasks((ts) => ts.map((t) => t.id === id ? { ...t, comments: [...t.comments, { id: 'm' + Date.now(), author: ME.name, text, time: iso(new Date()), mentions, replies: [] }], activity: [...t.activity, mkAct('added a comment')] } : t));
+      setTasks((ts) => ts.map((t) => t.id === id ? { ...t, comments: [...t.comments, { id: 'm' + Date.now(), author: taskMe().name, text, time: iso(new Date()), mentions, replies: [] }], activity: [...t.activity, mkAct('added a comment')] } : t));
       if (mentions.length) toast('Notified ' + mentions.join(', '), 'info');
     },
     addReply: (taskId: string, commentId: string, text: string, mentions: string[] = []) => {
-      setTasks((ts) => ts.map((t) => t.id === taskId ? { ...t, comments: t.comments.map((c: any) => c.id === commentId ? { ...c, replies: [...(c.replies || []), { id: 'r' + Date.now(), author: ME.name, text, time: iso(new Date()), mentions }] } : c), activity: [...t.activity, mkAct('replied to a comment')] } : t));
+      setTasks((ts) => ts.map((t) => t.id === taskId ? { ...t, comments: t.comments.map((c: any) => c.id === commentId ? { ...c, replies: [...(c.replies || []), { id: 'r' + Date.now(), author: taskMe().name, text, time: iso(new Date()), mentions }] } : c), activity: [...t.activity, mkAct('replied to a comment')] } : t));
       if (mentions.length) toast('Notified ' + mentions.join(', '), 'info');
     },
   }), [toast, statusMeta]);
 
-  const filtered = React.useMemo(() => applyFilters(tasks, filters, savedView, ME), [tasks, filters, savedView]);
+  const filtered = React.useMemo(() => applyFilters(tasks, filters, savedView, taskMe()), [tasks, filters, savedView, meId()]);
   const detailTask = detailId ? tasks.find((t) => t.id === detailId) : null;
 
   // keyboard: N for new task
@@ -117,11 +118,11 @@ export default function TasksWorkspace() {
   React.useEffect(() => subscribeTasks((t: any) => { setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts : [t, ...ts])); }), []);
 
   const createTask = (data: any) => {
-    const t = { id: 'tk' + Date.now(), title: data.title, description: data.description || '', status: data.status || 'todo', assignee: data.assignee || 'NP', priority: data.priority || 'normal', due: data.due || null, start: null, relatedType: data.relatedType || null, related: data.related || null, carrier: data.carrier || null, source: 'manual', tags: data.tags || [], checklist: data.checklist || [], subtasks: [], comments: [], attachments: [], watching: false, createdBy: ME.name, createdDate: iso(new Date()), activity: [mkAct('created this task')] };
+    const t = { id: 'tk' + Date.now(), title: data.title, description: data.description || '', status: data.status || 'todo', assignee: data.assignee || meId(), priority: data.priority || 'normal', due: data.due || null, start: null, relatedType: data.relatedType || null, related: data.related || null, carrier: data.carrier || null, source: 'manual', tags: data.tags || [], checklist: data.checklist || [], subtasks: [], comments: [], attachments: [], watching: false, createdBy: taskMe().name, createdDate: iso(new Date()), activity: [mkAct('created this task')] };
     setTasks((ts) => [t, ...ts]); setNewOpen(false); toast('Task created', 'success'); setDetailId(t.id);
   };
   const useTemplate = (tpl: any) => {
-    const t = { id: 'tk' + Date.now(), title: tpl.name, description: '', status: 'todo', assignee: tpl.assignee, priority: 'normal', due: null, start: null, relatedType: null, related: null, carrier: null, source: 'manual', tags: [tpl.category].filter((c) => TAGS.includes(c)), checklist: tpl.checklist.map((c: string, i: number) => ({ id: 'c' + i, text: c, done: false })), subtasks: [], comments: [], attachments: [], watching: false, createdBy: ME.name, createdDate: iso(new Date()), activity: [mkAct('created this task from a template')] };
+    const t = { id: 'tk' + Date.now(), title: tpl.name, description: '', status: 'todo', assignee: tpl.assignee || meId(), priority: 'normal', due: null, start: null, relatedType: null, related: null, carrier: null, source: 'manual', tags: [tpl.category].filter((c) => TAGS.includes(c)), checklist: tpl.checklist.map((c: string, i: number) => ({ id: 'c' + i, text: c, done: false })), subtasks: [], comments: [], attachments: [], watching: false, createdBy: taskMe().name, createdDate: iso(new Date()), activity: [mkAct('created this task from a template')] };
     setTasks((ts) => [t, ...ts]); setTplOpen(false); toast('Task created from template', 'success'); setDetailId(t.id);
   };
 
@@ -134,7 +135,7 @@ export default function TasksWorkspace() {
 
   const counts = {
     all: tasks.length,
-    me: tasks.filter((t) => t.assignee === ME.initials).length,
+    me: tasks.filter((t) => t.assignee === taskMe().initials).length,
     overdue: tasks.filter((t) => dueInfo(t).group === 'overdue' && t.status !== 'complete').length,
     today: tasks.filter((t) => dueInfo(t).group === 'today').length,
     waiting: tasks.filter((t) => t.status === 'waiting').length,
@@ -166,7 +167,7 @@ export default function TasksWorkspace() {
 
   let content: React.ReactNode;
   if (view === 'automations') content = <AutomationsView automations={automations} onToggle={(id: string) => { setAutomations((a) => a.map((x) => x.id === id ? { ...x, enabled: !x.enabled } : x)); }} />;
-  else if (view === 'mywork') content = <MyWorkView tasks={filtered} me={ME} />;
+  else if (view === 'mywork') content = <MyWorkView tasks={filtered} me={taskMe()} />;
   else if (filtered.length === 0) content = <div style={{ background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14 }}><EmptyState icon="listChecks" title="No tasks here." text="Create a task or use a template to start tracking work." /></div>;
   else if (view === 'list') content = <ListView tasks={filtered} grouping={grouping} selected={selected} onToggle={toggleSel} onToggleMany={toggleMany} />;
   else if (view === 'board') content = <BoardView tasks={filtered} columns={columns} onAdd={addColumn} onRename={renameColumn} onRecolor={recolorColumn} onRemove={removeColumn} onAddTask={(status: string) => openNew({ status })} />;
@@ -220,7 +221,7 @@ export default function TasksWorkspace() {
             <Icon name="search" size={15} style={{ color: T.faint }} />
             <input value={filters.search} onChange={(e) => setF({ search: e.target.value })} placeholder="Search tasks" style={{ flex: 1, border: 'none', outline: 'none', fontSize: 13, fontFamily: 'inherit', background: 'transparent' }} />
           </div>
-          <FilterSelect icon="user" label="Assignee" value={filters.assignee} onChange={(v: string) => setF({ assignee: v })} options={[{ value: '', label: 'Anyone' }, ...PEOPLE.map((p) => ({ value: p.initials, label: p.name }))]} />
+          <FilterSelect icon="user" label="Assignee" value={filters.assignee} onChange={(v: string) => setF({ assignee: v })} options={[{ value: '', label: 'Anyone' }, ...people().map((p) => ({ value: p.initials, label: p.name }))]} />
           <FilterSelect icon="circle" label="Status" value={filters.status} onChange={(v: string) => setF({ status: v })} options={[{ value: '', label: 'Any status' }, ...columns.map((c) => ({ value: c.key, label: c.label }))]} />
           <FilterSelect icon="flag" label="Priority" value={filters.priority} onChange={(v: string) => setF({ priority: v })} options={[{ value: '', label: 'Any priority' }, ...PRIORITY_ORDER.map((k) => ({ value: k, label: PRIORITY[k].label }))]} />
           <FilterSelect icon="calendar" label="Due" value={filters.due} onChange={(v: string) => setF({ due: v })} options={[{ value: '', label: 'Any due' }, { value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Today' }, { value: 'tomorrow', label: 'Tomorrow' }, { value: 'week', label: 'This Week' }, { value: 'later', label: 'Later' }, { value: 'none', label: 'No Due Date' }]} />
@@ -246,7 +247,7 @@ export default function TasksWorkspace() {
             {(close: any) => columns.map((c) => <MenuItem key={c.key} label={c.label} onClick={() => { bulk({ status: c.key }, `Status changed for ${selected.size} tasks`); close(); }} />)}
           </Menu>
           <Menu align="right" width={200} trigger={<button style={{ height: 30, padding: '0 12px', fontSize: 12.5, fontWeight: 600, color: '#fff', background: 'rgba(255,255,255,0.14)', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Assign</button>}>
-            {(close: any) => PEOPLE.map((p) => <Hover key={p.initials} as="button" onClick={() => { bulk({ assignee: p.initials }, `Assigned ${selected.size} tasks to ${p.name}`); close(); }} style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', height: 34, padding: '0 10px', border: 'none', background: 'transparent', borderRadius: 8, cursor: 'pointer', fontSize: 13 }} hover={{ background: 'rgba(0,0,0,0.05)' }}><Avatar name={p.name} size={22} />{p.name}</Hover>)}
+            {(close: any) => people().map((p) => <Hover key={p.initials} as="button" onClick={() => { bulk({ assignee: p.initials }, `Assigned ${selected.size} tasks to ${p.name}`); close(); }} style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', height: 34, padding: '0 10px', border: 'none', background: 'transparent', borderRadius: 8, cursor: 'pointer', fontSize: 13 }} hover={{ background: 'rgba(0,0,0,0.05)' }}><Avatar name={p.name} size={22} />{p.name}</Hover>)}
           </Menu>
           <Menu align="right" width={180} trigger={<button style={{ height: 30, padding: '0 12px', fontSize: 12.5, fontWeight: 600, color: '#fff', background: 'rgba(255,255,255,0.14)', border: 'none', borderRadius: 8, cursor: 'pointer' }}>Due date</button>}>
             {(close: any) => [['Today', 0], ['Tomorrow', 1], ['Next week', 7], ['No date', null]].map(([l, n]: any) => <MenuItem key={l} label={l} onClick={() => { bulk({ due: n === null ? null : iso(addDays(new Date(), n)) }, `Due date set for ${selected.size} tasks`); close(); }} />)}

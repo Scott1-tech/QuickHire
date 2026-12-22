@@ -2,6 +2,7 @@
    Everything persists to localStorage so the module behaves end-to-end with no
    backend; a best-effort backend sync layer (api.ts) mirrors actions to
    /api/docusign/* when a real deployment is serving the SPA. */
+import { meName } from '../team/store';
 import { isSampleAgreement } from '../samplePeople';
 import React from 'react';
 import { esignApi, bg } from './api';
@@ -184,7 +185,7 @@ export function recomputeStatus(env: any) {
   const days = exp / 864e5;
   if (days <= (store.settings.expiration.expiringSoonDays || 3) && days > 0 && env.status !== 'partially_signed') env.status = 'expiring_soon';
 }
-function audit(env: any, event: string, detail = '', actor = 'Nina Patel') {
+function audit(env: any, event: string, detail = '', actor = meName()) {
   env.audit = env.audit || [];
   env.audit.push({ id: uid('a'), event, at: nowIso(), actor, detail });
   env.lastActivity = nowIso();

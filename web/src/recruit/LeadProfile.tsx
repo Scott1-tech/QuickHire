@@ -1,3 +1,4 @@
+import { memberOptions } from '../team/store';
 import { rateLead } from './quality';
 import React from 'react';
 import { Hover } from '../lib/dc';
@@ -6,7 +7,7 @@ import { Card, Field, Input, Select, Textarea, primaryBtn, ghostBtn } from '../e
 import { svc as hireSvc } from '../hire/store';
 import { pickAndSave, openFile } from '../shell/files';
 import {
-  useRecruit, svc, USERS, SCORE_META, INTEREST, owner, sourceMeta,
+  useRecruit, svc, SCORE_META, INTEREST, owner, sourceMeta,
   isOverdue, daysInStage, stageByName, fmtAgo, fmtDate, dueLabel,
 } from './store';
 import { bucketOf, hasActivity } from './boardModel';
@@ -110,7 +111,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, move, modalOpen 
         <div>
           <Label>Source & assignment</Label>
           <KV k="Source" v={sourceMeta(l.source).label} />
-          <RowSel k="Owner" value={l.ownerId} onChange={(v: string) => { svc.assign(id, v); toast('Reassigned', 'success'); }} options={USERS.map((u) => ({ value: u.id, label: u.name }))} />
+          <RowSel k="Owner" value={owner(l.ownerId) ? l.ownerId : ''} onChange={(v: string) => { svc.assign(id, v); toast('Reassigned', 'success'); }} options={memberOptions(l.ownerId)} />
           <RowSel k="Interest" value={l.interest} onChange={(v: string) => svc.update(id, { interest: v })} options={Object.keys(INTEREST).map((key) => ({ value: key, label: INTEREST[key].label }))} />
           <KV k="Stage" v={`${l.stageName}${st?.maxDays ? ` · ${daysInStage(l)}/${st.maxDays}d` : ''}`} />
         </div>

@@ -1,6 +1,7 @@
 /* Hiring data store — drivers/candidates, hiring steps, documents, activities,
    AI reviews, carriers + carrier-dependent trucks + insurance requirements.
    Local-first (localStorage); carriers and trucks are seeded from CARRIER_LIST. */
+import { meName } from '../team/store';
 import React from 'react';
 import { CARRIER_LIST } from '../data';
 import { isSamplePerson } from '../samplePeople';
@@ -68,7 +69,7 @@ function avatarColor(name: string) {
 }
 export const initials = (n: string) => (n || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase();
 
-const blankSteps = () => DEFAULT_STEPS.map(([group, name, icon, required], i) => ({ id: uid('st'), group, name, icon, required, status: 'not_started', due: daysFromNow(3 + i), owner: 'NP', notes: '' }));
+const blankSteps = () => DEFAULT_STEPS.map(([group, name, icon, required], i) => ({ id: uid('st'), group, name, icon, required, status: 'not_started', due: daysFromNow(3 + i), owner: '', notes: '' }));
 const blankDocs = () => DEFAULT_DOCS.map(([name, required]) => ({ key: uid('doc'), name, required, status: 'missing', exp: null, step: null }));
 
 function seedTrucks() {
@@ -210,7 +211,7 @@ export const svc = {
 
   log(id: string, type: string, title: string, detail = '') {
     const d = this.driver(id); if (!d) return;
-    d.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: 'Nina Patel' });
+    d.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: meName() });
     shellSvc.logActivity(type, `${d.name}: ${title}`, detail, { type: 'driver', id });
     emit();
   },
@@ -220,7 +221,7 @@ export const svc = {
     const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); if (!s) return;
     s.status = status; this.log(id, 'step', `${s.name} → ${STEP_STATUS_META[status]?.label || status}`);
   },
-  addStep(id: string, group: string, name: string) { const d = this.driver(id); if (!d) return; d.steps.push({ id: uid('st'), group, name, icon: 'fileText', required: false, status: 'not_started', due: daysFromNow(5), owner: 'NP', notes: '' }); this.log(id, 'step', `Added step "${name}"`); },
+  addStep(id: string, group: string, name: string) { const d = this.driver(id); if (!d) return; d.steps.push({ id: uid('st'), group, name, icon: 'fileText', required: false, status: 'not_started', due: daysFromNow(5), owner: '', notes: '' }); this.log(id, 'step', `Added step "${name}"`); },
   removeStep(id: string, stepId: string) { const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); d.steps = d.steps.filter((x: any) => x.id !== stepId); this.log(id, 'step', `Removed step "${s?.name || ''}"`); },
   toggleStepRequired(id: string, stepId: string) { const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); if (s) { s.required = !s.required; emit(); } },
   moveStep(id: string, stepId: string, dir: number) {
@@ -258,7 +259,7 @@ export const svc = {
   unarchive(id: string) { const d = this.driver(id); if (!d) return; d.archived = false; this.log(id, 'archive', 'Candidate restored'); },
 
   addDriver(fields: any, stage = 'Lead') {
-    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', ownerName: 'Nina Patel', stage, ...fields };
+    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', ownerName: meName(), stage, ...fields };
     const d = newDriver(base);
     d.aiReview = computeAIReview(d);
     store.drivers.unshift(d);
@@ -275,7 +276,7 @@ export const svc = {
 
   /* carrier folders */
   carrier(id: string) { return store.carriers.find((c: any) => c.id === id); },
-  logCarrier(id: string, type: string, title: string, detail = '') { const c = this.carrier(id); if (!c) return; c.activities = c.activities || []; c.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: 'Nina Patel' }); shellSvc.logActivity(type, `${c.name}: ${title}`, detail, { type: 'carrier', id }); emit(); },
+  logCarrier(id: string, type: string, title: string, detail = '') { const c = this.carrier(id); if (!c) return; c.activities = c.activities || []; c.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: meName() }); shellSvc.logActivity(type, `${c.name}: ${title}`, detail, { type: 'carrier', id }); emit(); },
   addCarrier(fields: any) {
     const c = { id: uid('car'), name: fields.name, dot: fields.dot || '', mc: fields.mc || '', status: fields.status || 'pending', address: fields.address || '', phone: fields.phone || '', dba: fields.dba || '', contact: fields.contact || '', email: fields.email || '', policy: { maxMovingViolations: 2, maxAccidents: 1, maxDUI: 0, minExperienceYears: 1 }, insurance: [], forms: [], notes: '', activities: [] };
     store.carriers.unshift(c); this.logCarrier(c.id, 'carrier', 'Carrier folder created'); return c;

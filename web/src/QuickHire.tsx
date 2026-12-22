@@ -16,6 +16,8 @@ import CarrierFolders from './hire/CarrierFolders';
 import HiringPipeline from './hire/HiringPipeline';
 import KpiDashboard from './kpi/KpiDashboard';
 import RecruitPipeline from './recruit/RecruitPipeline';
+import TeamPage, { WhoAreYou } from './team/TeamPage';
+import { initials, me } from './team/store';
 import { TopBar } from './shell/TopBar';
 import { CARRIER_LIST } from './data';
 
@@ -66,11 +68,11 @@ export default class QuickHire extends QuickHireLogic {
 
           <div style={{ ...css('flex:none; padding:8px;'), borderTop: `1px solid ${v.sidebarBorder}` }}>
             <div style={css('display:flex; align-items:center; gap:10px; padding:8px; border-radius:10px;')}>
-              <div style={css('width:30px; height:30px; border-radius:999px; background:linear-gradient(135deg,#007AFF,#4DA2FF); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; flex:none;')}>NP</div>
+              <div style={css('width:30px; height:30px; border-radius:999px; background:linear-gradient(135deg,#007AFF,#4DA2FF); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; flex:none;')}>{initials(me()?.name)}</div>
               {v.expanded && (
                 <div style={css('flex:1; min-width:0;')}>
-                  <div style={{ ...css('font-size:13px; font-weight:600; white-space:nowrap;'), color: v.sidebarStrong }}>Nina Patel</div>
-                  <div style={{ ...css('font-size:11px;'), color: v.sidebarFaint }}>Recruiter</div>
+                  <div style={{ ...css('font-size:13px; font-weight:600; white-space:nowrap;'), color: v.sidebarStrong }}>{me()?.name || 'Choose your name'}</div>
+                  <div style={{ ...css('font-size:11px;'), color: v.sidebarFaint }}>{me()?.role || 'Not set'}</div>
                 </div>
               )}
               {v.expanded && (
@@ -92,8 +94,10 @@ export default class QuickHire extends QuickHireLogic {
               <span style={css('font-size:13.5px; font-weight:600; color:#1D1D1F; white-space:nowrap;')}>{v.pageTitle}</span>
             </div>
             <div style={css('flex:1;')}></div>
-            <TopBar go={(p: string) => this.go(p)} openCandidate={(id: string) => this.openCand(id)} openTasks={() => this.go('tasks')} taskCount={0} drivers={this.drivers()} carriers={CARRIER_LIST} toggleTheme={v.toggleTheme} themeDark={this.effTheme() === 'dark'} />
+            <TopBar go={(p: string) => (p === 'team' ? this.goTeam() : this.go(p))} openCandidate={(id: string) => this.openCand(id)} openTasks={() => this.go('tasks')} taskCount={0} drivers={this.drivers()} carriers={CARRIER_LIST} toggleTheme={v.toggleTheme} themeDark={this.effTheme() === 'dark'} />
           </header>
+
+          <WhoAreYou openTeam={() => this.goTeam()} />
 
           {/* SCROLL CONTENT */}
           <main style={css('flex:1; overflow-y:auto; position:relative;')}>
@@ -107,7 +111,7 @@ export default class QuickHire extends QuickHireLogic {
             {v.isSettings && this.renderSettings(v)}
             {v.isDrivers && this.renderDrivers(v)}
             {v.isCarriers && this.renderCarriers(v)}
-            {v.isKpis && <KpiDashboard go={(p) => this.go(p)} />}
+            {v.isKpis && <KpiDashboard go={(p) => (p === 'team' ? this.goTeam() : this.go(p))} />}
             {v.isReports && this.renderReports(v)}
             {v.isIntegrations && this.renderIntegrationsPage(v)}
             {v.isTasks && <TasksWorkspace />}
@@ -126,6 +130,8 @@ export default class QuickHire extends QuickHireLogic {
       </div>
     );
   }
+
+  goTeam() { this.setState({ page: 'settings', settingsSection: 'team', paletteOpen: false }); }
 
   /** Navigation bridge for Anna's chat actions (navigate / open record / settings). */
   annaGo(page: string, payload?: any) {
@@ -312,7 +318,7 @@ export default class QuickHire extends QuickHireLogic {
           {v.settingsNav.map((s: any, i: number) => (<button key={i} onClick={s.onClick} style={s.style}>{s.label}</button>))}
         </div>
         <div style={css('flex:1; min-width:0; overflow-y:auto; padding:28px 32px;')}>
-          {isAnnaAi ? <AnnaSettings /> : intg ? <IntegrationSettings section={sec} /> : (<>
+          {sec === 'team' ? <TeamPage /> : isAnnaAi ? <AnnaSettings /> : intg ? <IntegrationSettings section={sec} /> : (<>
           {v.setIntegrations && (
             <>
               <h1 style={css('margin:0 0 4px; font-size:24px; font-weight:700; letter-spacing:-0.02em;')}>Integrations</h1>

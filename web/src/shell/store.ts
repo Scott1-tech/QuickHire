@@ -1,6 +1,7 @@
 /* App shell store — global Create records, notifications, and activity log.
    Local-first (localStorage) so the top bar's Create / notifications / search
    behave end-to-end and every action is logged, with no backend. */
+import { meName } from '../team/store';
 import React from 'react';
 import { isSampleNotice } from '../samplePeople';
 import { store as esignStore } from '../esign/store';
@@ -38,7 +39,7 @@ export const RECORD_LABELS: Record<string, string> = {
 
 export const svc = {
   notify(kind: string, title: string, body = '') { store.notifications.unshift({ id: uid('n'), kind, title, body, at: nowIso(), read: false }); store.notifications = store.notifications.slice(0, 60); emit(); },
-  logActivity(type: string, title: string, detail = '', entity: any = null) { store.activities.unshift({ id: uid('a'), type, title, detail, entity, at: nowIso(), user: 'Nina Patel' }); store.activities = store.activities.slice(0, 200); emit(); },
+  logActivity(type: string, title: string, detail = '', entity: any = null) { store.activities.unshift({ id: uid('a'), type, title, detail, entity, at: nowIso(), user: meName() }); store.activities = store.activities.slice(0, 200); emit(); },
   addRecord(type: string, fields: any) {
     const rec = { id: uid('rec'), type, title: fields.title || fields.name || RECORD_LABELS[type] || 'Record', subtitle: fields.subtitle || '', data: fields, at: nowIso() };
     store.records.unshift(rec);

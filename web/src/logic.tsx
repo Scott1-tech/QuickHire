@@ -4,6 +4,7 @@ import {
   STAGE_DOT, TEMPLATES, PACKAGES, INTEGRATIONS,
   SETTINGS_NAV, AVATAR_COLORS, ICONS,
 } from './data';
+import { initials, loadTeam, meName, onTeamChange } from './team/store';
 import { svc as hireSvc, store as hireStore } from './hire/store';
 import { store as esignStore } from './esign/store';
 import { fmtAgo, hydrateRemote, sourceMeta, store as recruitStore } from './recruit/store';
@@ -38,6 +39,7 @@ export class QuickHireLogic extends React.Component<any, any> {
   ICONS = ICONS;
 
   _key?: (e: KeyboardEvent) => void;
+  _team?: () => void;
   _drag?: string | null;
 
   state: any = {
@@ -150,8 +152,9 @@ export class QuickHireLogic extends React.Component<any, any> {
     };
     window.addEventListener('keydown', this._key);
     hydrateRemote().then(() => this.forceUpdate());
+    this._team = onTeamChange(() => this.forceUpdate()); loadTeam();
   }
-  componentWillUnmount() { if (this._key) window.removeEventListener('keydown', this._key); }
+  componentWillUnmount() { this._team?.(); if (this._key) window.removeEventListener('keydown', this._key); }
 
   addField(label: string, kind: string, color: string) { this.addFieldAt(label, kind, color, 196 + (this.state.placedFields.length * 6), 320); }
   addFieldAt(label: string, kind: string, color: string, top: number, left: number) {
@@ -300,7 +303,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       out.setIntegrations = sec === 'integrations';
       out.setGeneric = sec !== 'integrations';
       out.integrations = this.integrationsVM();
-      const titleMap: Record<string, string[]> = { company: ['Company', 'Your organization profile and branding.'], usersroles: ['Users & Roles', 'Manage team members and permissions.'], docusign: ['DocuSign', 'E-signature account and sending defaults.'], ringcentral: ['RingCentral', 'Voice and SMS configuration.'], email: ['Email', 'Inbound and outbound email settings.'], fmcsa: ['FMCSA', 'DOT/MC lookup and authority sync.'], security: ['Security', 'Authentication and access controls.'], dataexport: ['Data Export', 'Export your records and audit logs.'] };
+      const titleMap: Record<string, string[]> = { company: ['Company', 'Your organization profile and branding.'], team: ['Team', 'Manage team members and permissions.'], docusign: ['DocuSign', 'E-signature account and sending defaults.'], ringcentral: ['RingCentral', 'Voice and SMS configuration.'], email: ['Email', 'Inbound and outbound email settings.'], fmcsa: ['FMCSA', 'DOT/MC lookup and authority sync.'], security: ['Security', 'Authentication and access controls.'], dataexport: ['Data Export', 'Export your records and audit logs.'] };
       const tm = titleMap[sec] || ['Settings', ''];
       out.settingsTitle = tm[0]; out.settingsDesc = tm[1];
       out.settingsForm = [
@@ -360,7 +363,7 @@ export class QuickHireLogic extends React.Component<any, any> {
             { name: 'W-9 Tax Form', status: 'Complete', chip: reqChip('Complete'), icon: this.ic('check', 16), color: '#248A3D' },
             { name: 'Safety Rating', status: 'Pending', chip: reqChip('Pending'), icon: this.ic('clock', 16), color: '#A05A00' },
           ],
-          contacts: [ { name: 'Dana Reed', role: 'Operations Manager', initials: 'DR', color: this.avatarColor('Dana Reed') }, { name: 'Omar Flores', role: 'Accounting', initials: 'OF', color: this.avatarColor('Omar Flores') } ],
+          contacts: [],
         };
       }
     }
@@ -429,7 +432,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       });
       out.recipients = [
         { name: 'Driver', role: 'Driver — Signer', initials: 'DR', color: this.avatarColor('Driver') },
-        { name: 'Nina Patel', role: 'Recruiter — CC', initials: 'NP', color: this.avatarColor('Nina Patel') },
+        { name: meName(), role: 'Recruiter — CC', initials: initials(meName()), color: this.avatarColor(meName()) },
       ];
       const sf = S.placedFields.find((f: any) => f.id === S.selectedFieldId);
       out.hasSelectedField = !!sf; out.noSelectedField = !sf;

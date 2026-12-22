@@ -1,3 +1,4 @@
+import { meName } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, Avatar, Toggle, useToasts, ToastHost, avatarColor, initials } from '../tasks/lib';
@@ -5,7 +6,6 @@ import { openPhone } from '../calls/store';
 import { useComms, svc, fmtWhen, fmtClock, CALL_OUTCOMES, MSG_STATUS } from './store';
 
 const WARN = '#FF9500', OK = '#34C759', ERR = '#FF3B30', PRI = '#007AFF';
-const ME = 'Nina Patel';
 const CHAN: Record<string, any> = {
   sms: { icon: 'message', color: PRI, label: 'SMS' },
   email: { icon: 'mail', color: '#5856D6', label: 'Email' },
@@ -13,7 +13,7 @@ const CHAN: Record<string, any> = {
   voicemail: { icon: 'voicemail', color: '#5856D6', label: 'Voicemail' },
   internal_note: { icon: 'pencil', color: '#8E8E93', label: 'Note' },
 };
-const fillTpl = (s: string, c: any, sig = '') => (s || '').replace(/{name}/g, c?.name?.split(' ')[0] || '').replace(/{recruiter}/g, ME).replace(/{doc}/g, c?.missing?.[0] || 'document').replace(/{link}/g, `https://quickhire.app/u/${c?.id}`).replace(/{signature}/g, sig);
+const fillTpl = (s: string, c: any, sig = '') => (s || '').replace(/{name}/g, c?.name?.split(' ')[0] || '').replace(/{recruiter}/g, meName()).replace(/{doc}/g, c?.missing?.[0] || 'document').replace(/{link}/g, `https://quickhire.app/u/${c?.id}`).replace(/{signature}/g, sig);
 
 export default function MessagesWorkspace() {
   const store = useComms();
@@ -55,7 +55,7 @@ export default function MessagesWorkspace() {
       case 'notes': return cv.msgs.some((m: any) => m.channel === 'internal_note');
       case 'unread': return cv.unread;
       case 'needs': return cv.needsReply;
-      case 'mine': return cv.ct.recruiter === ME;
+      case 'mine': return cv.ct.recruiter === meName();
       default: return true;
     }
   };
@@ -64,11 +64,11 @@ export default function MessagesWorkspace() {
 
   const filters = [['all', 'All'], ['sms', 'SMS'], ['email', 'Email'], ['calls', 'Calls'], ['voicemail', 'Voicemail'], ['notes', 'Notes'], ['unread', 'Unread'], ['needs', 'Needs reply'], ['mine', 'Assigned to me']];
 
-  const doSms = (sim = false) => { if (!smsBody.trim()) return toast('Type a message first', 'warning'); svc.sendSms(c.id, rc!.id, smsBody.trim(), { followUp, simulateFail: sim, recruiter: ME }); setSmsBody(''); setFollowUp(false); toast(sim ? 'SMS failed — alert + task created' : 'SMS sent', sim ? 'danger' : 'success'); };
-  const doEmail = () => { if (!emailSubject.trim() && !emailBody.trim()) return toast('Add a subject or body', 'warning'); svc.sendEmail(c.id, ib!.id, emailSubject.trim() || '(no subject)', emailBody.trim(), { followUp, recruiter: ME }); setEmailSubject(''); setEmailBody(''); setFollowUp(false); toast('Email sent', 'success'); };
-  const doNote = () => { if (!note.trim()) return; svc.saveNote(c.id, note.trim(), { recruiter: ME }); setNote(''); toast('Note saved', 'success'); };
+  const doSms = (sim = false) => { if (!smsBody.trim()) return toast('Type a message first', 'warning'); svc.sendSms(c.id, rc!.id, smsBody.trim(), { followUp, simulateFail: sim, recruiter: meName() }); setSmsBody(''); setFollowUp(false); toast(sim ? 'SMS failed — alert + task created' : 'SMS sent', sim ? 'danger' : 'success'); };
+  const doEmail = () => { if (!emailSubject.trim() && !emailBody.trim()) return toast('Add a subject or body', 'warning'); svc.sendEmail(c.id, ib!.id, emailSubject.trim() || '(no subject)', emailBody.trim(), { followUp, recruiter: meName() }); setEmailSubject(''); setEmailBody(''); setFollowUp(false); toast('Email sent', 'success'); };
+  const doNote = () => { if (!note.trim()) return; svc.saveNote(c.id, note.trim(), { recruiter: meName() }); setNote(''); toast('Note saved', 'success'); };
   const callContact = () => openPhone({ number: c.phone, name: c.name });
-  const doCall = (outcome: string) => { svc.logCall(c.id, rc!.id, outcome, callNote.trim(), { recruiter: ME }); setCallNote(''); const o = CALL_OUTCOMES.find((x) => x.key === outcome); toast(`Call logged · ${o?.label}`, 'success'); };
+  const doCall = (outcome: string) => { svc.logCall(c.id, rc!.id, outcome, callNote.trim(), { recruiter: meName() }); setCallNote(''); const o = CALL_OUTCOMES.find((x) => x.key === outcome); toast(`Call logged · ${o?.label}`, 'success'); };
 
   const chip = (active: boolean) => ({ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 11px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer', flex: 'none', border: active ? '1px solid #007AFF' : '1px solid rgba(0,0,0,0.10)', background: active ? 'rgba(0,122,255,0.08)' : '#fff', color: active ? '#007AFF' : '#6E6E73' });
 

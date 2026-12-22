@@ -1,5 +1,6 @@
 /* Recruiting pipeline page: owns filters, selection and the open lead; each view
    renders the same filtered leads. Moving a lead never contacts the driver. */
+import { activeMembers, memberOptions, meId } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, useToasts, ToastHost, SegTabs } from '../tasks/lib';
@@ -9,10 +10,9 @@ import { LeadProfile } from './LeadProfile';
 import { Kanban } from './Kanban';
 import { ActivityBoard, LeadCalendar, LeadList } from './otherViews';
 import { RecruitModals } from './modals';
-import { useRecruit, svc, USERS, SOURCES, SCORE_META, dismissStageNotice, hydrateRemote } from './store';
+import { useRecruit, svc, owner, SOURCES, SCORE_META, dismissStageNotice, hydrateRemote } from './store';
 import { NO_FILTER, PRESETS, Sort, bucketOf, compareBy, isClosed, matches, outcomeOf } from './boardModel';
 
-const ME = 'NP';
 const VIEW_KEY = 'qh_recruit_view';
 const VIEWS = [{ key: 'kanban', label: 'Kanban', icon: 'columns' }, { key: 'list', label: 'List', icon: 'list' }, { key: 'activities', label: 'Activities', icon: 'listChecks' }, { key: 'calendar', label: 'Calendar', icon: 'calendar' }];
 const PAGES = [{ key: 'board', label: 'Leads', icon: 'columns' }, { key: 'dashboard', label: 'Dashboard', icon: 'layout' }, { key: 'reports', label: 'Reports', icon: 'barChart' }, { key: 'archive', label: 'Archive', icon: 'ban' }, { key: 'automations', label: 'Automations', icon: 'zap' }];
@@ -33,9 +33,9 @@ export default function RecruitPipeline({ go }: { go?: (p: string) => void }) {
   React.useEffect(() => { hydrateRemote(); const t = setInterval(hydrateRemote, 60000); return () => clearInterval(t); }, []);
 
   const set = (patch: Partial<typeof NO_FILTER>) => setF((x) => ({ ...x, ...patch }));
-  const visible = svc.visibleLeads(ME);
+  const visible = store.leads;
   const active = visible.filter((l: any) => !isClosed(l));
-  const leads = visible.filter((l: any) => matches(l, f, ME)).sort(compareBy(sort));
+  const leads = visible.filter((l: any) => matches(owner(l.ownerId) ? l : { ...l, ownerId: '' }, f, meId() || 'nobody')).sort(compareBy(sort));
   const selected = new Set<string>(leads.filter((l: any) => picked.has(l.id)).map((l: any) => l.id)); // never act on a hidden lead
   const ids = [...selected];
   const clear = () => setPicked(new Set());
@@ -83,7 +83,7 @@ export default function RecruitPipeline({ go }: { go?: (p: string) => void }) {
           <input aria-label="Search leads" value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="Name, phone, email, location" style={{ width: '100%', boxSizing: 'border-box', height: 36, borderRadius: 10, border: `1px solid ${T.border}`, padding: '0 12px 0 34px', fontSize: 13 }} />
         </div>
         <Select value={f.source} onChange={(source: string) => set({ source })} options={[{ value: 'all', label: 'All sources' }, ...SOURCES.map((s) => ({ value: s.key, label: s.label }))]} style={{ width: 142, height: 36 }} />
-        <Select value={f.owner} onChange={(owner: string) => set({ owner })} options={[{ value: 'all', label: 'Everyone' }, ...USERS.map((u) => ({ value: u.id, label: u.name }))]} style={{ width: 124, height: 36 }} />
+        <Select value={f.owner} onChange={(owner: string) => set({ owner })} options={[{ value: 'all', label: 'Everyone' }, ...memberOptions(f.owner)]} style={{ width: 124, height: 36 }} />
         <Select value={f.score} onChange={(score: string) => set({ score })} options={[{ value: 'all', label: 'Any quality' }, ...Object.keys(SCORE_META).map((s) => ({ value: s, label: s }))]} style={{ width: 132, height: 36 }} />
         {view !== 'list' && <Select value={sort.key} onChange={(k: string) => setSort(SORTS[k])} options={[{ value: 'created', label: 'Newest first' }, { value: 'activity', label: 'Next activity' }, { value: 'score', label: 'Best quality' }, { value: 'name', label: 'Name A–Z' }, ...(SORTS[sort.key] ? [] : [{ value: sort.key, label: 'List order' }])]} style={{ width: 136, height: 36 }} />}
         {JSON.stringify(f) !== JSON.stringify(NO_FILTER) && <button onClick={() => setF(NO_FILTER)} style={{ border: 'none', background: 'none', color: '#0066CC', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Reset</button>}
@@ -125,7 +125,7 @@ function BulkBar({ ids, total, selectAll, clear, move, plan, toast }: any) {
     <b style={{ fontSize: 13 }}>{ids.length} selected</b>
     {ids.length < total && <button onClick={selectAll} style={{ border: 'none', background: 'none', color: '#0066CC', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>Select all {total}</button>}
     <Select value="" onChange={(s: string) => s && move(ids, s)} options={[{ value: '', label: 'Move to stage…' }, ...svc.stages().map((s: any) => ({ value: s.name, label: s.name }))]} style={{ width: 170, height: 34 }} />
-    <Select value="" onChange={(u: string) => { if (!u) return; ids.forEach((id: string) => svc.assign(id, u)); toast(`${ids.length} reassigned`, 'success'); clear(); }} options={[{ value: '', label: 'Assign to…' }, ...USERS.map((u) => ({ value: u.id, label: u.name }))]} style={{ width: 140, height: 34 }} />
+    <Select value="" onChange={(u: string) => { if (!u) return; ids.forEach((id: string) => svc.assign(id, u)); toast(`${ids.length} reassigned`, 'success'); clear(); }} options={[{ value: '', label: 'Assign to…' }, ...activeMembers().map((u) => ({ value: u.id, label: u.name }))]} style={{ width: 140, height: 34 }} />
     <button onClick={() => plan(ids)} style={btn}>Plan activity</button>
     <button onClick={() => move(ids, 'Archived')} style={btn}>Archive</button>
     <div style={{ flex: 1 }} /><button onClick={clear} style={btn}>Cancel</button>

@@ -1,16 +1,10 @@
+import { activeMembers, meId, meName, member } from '../team/store';
 import { iso, addDays } from './lib';
 
-export const ME = { name: 'John McCollins', initials: 'JM' };
-
-export const PEOPLE = [
-  { name: 'John McCollins', initials: 'JM' },
-  { name: 'Nina Patel', initials: 'NP' },
-  { name: 'Dana Reed', initials: 'DR' },
-  { name: 'Sam Pike', initials: 'SP' },
-  { name: 'Mark Hill', initials: 'MH' },
-  { name: 'Ben Adams', initials: 'BA' },
-];
-export const nameOf = (i: string) => (PEOPLE.find((p) => p.initials === i) || { name: i }).name;
+/** Tasks store a team member's id in `initials`/`assignee`. */
+export const people = () => activeMembers().map((m) => ({ name: m.name, initials: m.id }));
+export const taskMe = () => ({ name: meName(), initials: meId() || 'nobody' });
+export const nameOf = (id: string) => member(id)?.name || 'Unassigned';
 
 export const CARRIERS = ['Grand One LLC', 'DT National Transportation', 'Premier Trucking Group', 'RMR Transport'];
 
@@ -56,32 +50,32 @@ const uid = () => 'tk' + (++_id);
 function task(t: any) {
   return {
     id: uid(),
-    title: '', description: '', status: 'todo', assignee: 'NP', priority: 'normal',
+    title: '', description: '', status: 'todo', assignee: '', priority: 'normal',
     due: null, start: null, relatedType: null, related: null, carrier: null, source: 'manual',
     tags: [], checklist: [], subtasks: [], comments: [], attachments: [], watching: false,
-    createdBy: 'Nina Patel', createdDate: D(-6),
-    activity: [{ id: 'a0', text: 'created this task', who: 'Nina Patel', time: D(-6) }],
+    createdBy: 'QuickHire', createdDate: D(-6),
+    activity: [{ id: 'a0', text: 'created this task', who: 'QuickHire', time: D(-6) }],
     ...t,
   };
 }
 
 export const SEED_TASKS = [
-  task({ title: 'Carrier setup — RMR Transport', description: 'Complete carrier onboarding requirements.', status: 'inprogress', priority: 'normal', due: D(4), start: D(-1), assignee: 'SP', relatedType: 'carrier', related: 'RMR Transport', carrier: 'RMR Transport', source: 'carrier', tags: ['Carrier Setup'],
+  task({ title: 'Carrier setup — RMR Transport', description: 'Complete carrier onboarding requirements.', status: 'inprogress', priority: 'normal', due: D(4), start: D(-1), assignee: '', relatedType: 'carrier', related: 'RMR Transport', carrier: 'RMR Transport', source: 'carrier', tags: ['Carrier Setup'],
     checklist: [{ id: 'c1', text: 'Look up DOT/MC', done: true }, { id: 'c2', text: 'Complete requirements', done: true }, { id: 'c3', text: 'Upload insurance', done: false }, { id: 'c4', text: 'Add contacts', done: false }, { id: 'c5', text: 'Invite carrier', done: false }] }),
-  task({ title: 'Look up DOT 998812 — Midwest Freight', status: 'todo', priority: 'low', due: D(6), assignee: 'SP', relatedType: 'carrier', related: 'Midwest Freight Lines', carrier: 'Midwest Freight Lines', source: 'carrier', tags: ['Carrier Setup'] }),
-  task({ title: 'Upload insurance COI — Premier Trucking', status: 'waiting', priority: 'normal', due: D(7), assignee: 'SP', relatedType: 'carrier', related: 'Premier Trucking Group', carrier: 'Premier Trucking Group', source: 'carrier', tags: ['Carrier Setup', 'Documents'] }),
-  task({ title: 'Unit 103 registration expiring', description: 'Truck registration expires in 30 days. Renew before expiration.', status: 'review', priority: 'high', due: D(0), assignee: 'DR', relatedType: 'truck', related: 'Unit 103', carrier: 'Grand One LLC', source: 'compliance', tags: ['Compliance', 'Truck'] }),
+  task({ title: 'Look up DOT 998812 — Midwest Freight', status: 'todo', priority: 'low', due: D(6), assignee: '', relatedType: 'carrier', related: 'Midwest Freight Lines', carrier: 'Midwest Freight Lines', source: 'carrier', tags: ['Carrier Setup'] }),
+  task({ title: 'Upload insurance COI — Premier Trucking', status: 'waiting', priority: 'normal', due: D(7), assignee: '', relatedType: 'carrier', related: 'Premier Trucking Group', carrier: 'Premier Trucking Group', source: 'carrier', tags: ['Carrier Setup', 'Documents'] }),
+  task({ title: 'Unit 103 registration expiring', description: 'Truck registration expires in 30 days. Renew before expiration.', status: 'review', priority: 'high', due: D(0), assignee: '', relatedType: 'truck', related: 'Unit 103', carrier: 'Grand One LLC', source: 'compliance', tags: ['Compliance', 'Truck'] }),
   task({ title: 'Quarterly compliance audit', description: 'Review document readiness across the active fleet.', status: 'todo', priority: 'normal', due: D(12), start: D(8), assignee: 'JM', source: 'manual', tags: ['Compliance'] }),
-  task({ title: 'Review carrier requirements — DT National', status: 'complete', priority: 'normal', due: D(-1), assignee: 'SP', relatedType: 'carrier', related: 'DT National Transportation', carrier: 'DT National Transportation', source: 'carrier', tags: ['Carrier Setup'] }),
+  task({ title: 'Review carrier requirements — DT National', status: 'complete', priority: 'normal', due: D(-1), assignee: '', relatedType: 'carrier', related: 'DT National Transportation', carrier: 'DT National Transportation', source: 'carrier', tags: ['Carrier Setup'] }),
 ];
 
 export const TEMPLATES = [
-  { id: 't1', name: 'New Driver Onboarding', category: 'Onboarding', assignee: 'DR', checklist: ['Review application', 'Verify CDL', 'Verify medical card', 'Send offer package', 'Complete MVR / PSP / Clearinghouse', 'Assign truck', 'Schedule orientation'] },
-  { id: 't2', name: 'Missing Documents Follow-up', category: 'Documents', assignee: 'NP', checklist: ['Confirm missing documents', 'Send upload link', 'Text driver', 'Call if no response', 'Mark received'] },
-  { id: 't3', name: 'DocuSign Reminder', category: 'DocuSign', assignee: 'NP', checklist: ['Check envelope status', 'Send reminder', 'Call driver if not signed', 'Mark completed when signed'] },
-  { id: 't4', name: 'Employment Verification', category: 'PEV', assignee: 'DR', checklist: ['Send verification request', 'Follow up after 2 days', 'Review response', 'Mark PEV complete'] },
-  { id: 't5', name: 'Carrier Setup', category: 'Carrier Setup', assignee: 'SP', checklist: ['Look up DOT / MC', 'Complete requirements', 'Upload insurance', 'Add contacts', 'Invite carrier'] },
-  { id: 't6', name: 'Compliance Renewal', category: 'Compliance', assignee: 'NP', checklist: ['Notify driver', 'Request updated document', 'Review document', 'Approve and update expiration'] },
+  { id: 't1', name: 'New Driver Onboarding', category: 'Onboarding', assignee: '', checklist: ['Review application', 'Verify CDL', 'Verify medical card', 'Send offer package', 'Complete MVR / PSP / Clearinghouse', 'Assign truck', 'Schedule orientation'] },
+  { id: 't2', name: 'Missing Documents Follow-up', category: 'Documents', assignee: '', checklist: ['Confirm missing documents', 'Send upload link', 'Text driver', 'Call if no response', 'Mark received'] },
+  { id: 't3', name: 'DocuSign Reminder', category: 'DocuSign', assignee: '', checklist: ['Check envelope status', 'Send reminder', 'Call driver if not signed', 'Mark completed when signed'] },
+  { id: 't4', name: 'Employment Verification', category: 'PEV', assignee: '', checklist: ['Send verification request', 'Follow up after 2 days', 'Review response', 'Mark PEV complete'] },
+  { id: 't5', name: 'Carrier Setup', category: 'Carrier Setup', assignee: '', checklist: ['Look up DOT / MC', 'Complete requirements', 'Upload insurance', 'Add contacts', 'Invite carrier'] },
+  { id: 't6', name: 'Compliance Renewal', category: 'Compliance', assignee: '', checklist: ['Notify driver', 'Request updated document', 'Review document', 'Approve and update expiration'] },
 ];
 
 export const SEED_AUTOMATIONS = [

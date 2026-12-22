@@ -1,3 +1,4 @@
+import { activeMembers, initials, me, meId, member, memberOptions, meName, setMe } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, useToasts, ToastHost } from '../tasks/lib';
@@ -17,7 +18,6 @@ type Props = {
   themeDark: boolean;
 };
 
-const NID = 'NP';
 
 export function TopBar({ go, openCandidate, openTasks, taskCount, drivers, carriers, toggleTheme, themeDark }: Props) {
   const store = useShell();
@@ -113,13 +113,15 @@ export function TopBar({ go, openCandidate, openTasks, taskCount, drivers, carri
 
     {/* Account */}
     <div style={{ position: 'relative' }}>
-      <Hover as="button" onClick={() => setMenu(menu === 'account' ? '' : 'account')} style={{ width: 36, height: 36, flex: 'none', borderRadius: 999, border: 'none', background: 'linear-gradient(135deg,#007AFF,#4DA2FF)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 650, cursor: 'pointer' }} hover={{ opacity: 0.9 }}>{NID}</Hover>
+      <Hover as="button" onClick={() => setMenu(menu === 'account' ? '' : 'account')} style={{ width: 36, height: 36, flex: 'none', borderRadius: 999, border: 'none', background: 'linear-gradient(135deg,#007AFF,#4DA2FF)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 650, cursor: 'pointer' }} hover={{ opacity: 0.9 }}>{initials(me()?.name)}</Hover>
       {menu === 'account' && <Dropdown onClose={() => setMenu('')} width={230} align="right">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px 12px', borderBottom: `1px solid ${T.hair}`, marginBottom: 6 }}>
-          <span style={{ width: 38, height: 38, borderRadius: 999, background: 'linear-gradient(135deg,#007AFF,#4DA2FF)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700 }}>{NID}</span>
-          <div><div style={{ fontSize: 13.5, fontWeight: 650 }}>Nina Patel</div><div style={{ fontSize: 11.5, color: T.faint }}>Recruiter · GRAND ONE LLC</div></div>
+          <span style={{ width: 38, height: 38, borderRadius: 999, background: 'linear-gradient(135deg,#007AFF,#4DA2FF)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700 }}>{initials(me()?.name)}</span>
+          <div><div style={{ fontSize: 13.5, fontWeight: 650 }}>{me()?.name || 'Choose your name'}</div><div style={{ fontSize: 11.5, color: T.faint }}>{me()?.role || 'So your work is recorded'}</div></div>
         </div>
-        <MenuRow icon="user" label="My account" onClick={() => { setMenu(''); go('settings'); }} />
+        {activeMembers().length > 0 && <label style={{ display: 'block', padding: '4px 8px 10px', fontSize: 12, color: T.muted }}>Using this computer
+          <select value={meId()} onChange={(e) => setMe(e.target.value)} style={{ width: '100%', height: 34, marginTop: 4, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', fontFamily: 'inherit', fontSize: 13 }}>{!meId() && <option value="">Choose your name</option>}{activeMembers().map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
+        <MenuRow icon="users" label="Team" onClick={() => { setMenu(''); go('team'); }} />
         <MenuRow icon="settings" label="Settings" onClick={() => { setMenu(''); go('settings'); }} />
         <MenuRow icon={themeDark ? 'eye' : 'layout'} label={themeDark ? 'Light sidebar' : 'Dark sidebar'} onClick={() => { setMenu(''); toggleTheme(); }} />
         <MenuRow icon="message" label="Help & support" onClick={() => { setMenu(''); toast('Support: support@quickhire.app', 'info'); }} />
@@ -162,7 +164,7 @@ function CreateModal({ type, carrierOpts, driverOpts, drivers, go, toast, onClos
   const CFG: Record<string, any> = {
     candidate: { title: 'Create candidate', sub: 'Add a new applicant to the hiring pipeline.', fields: [['name', 'Full name', 'text'], ['phone', 'Phone', 'text'], ['email', 'Email', 'text'], ['carrier', 'Hiring carrier', 'select', carrierOpts], ['position', 'Position', 'select', [{ value: 'Company Driver', label: 'Company Driver' }, { value: 'Owner Operator', label: 'Owner Operator' }]]], after: () => go('pipeline') },
     driver: { title: 'Create driver', sub: 'Add a driver record.', fields: [['name', 'Full name', 'text'], ['phone', 'Phone', 'text'], ['email', 'Email', 'text'], ['carrier', 'Carrier', 'select', carrierOpts], ['cdl', 'CDL class', 'select', [{ value: 'A', label: 'Class A' }, { value: 'B', label: 'Class B' }, { value: 'C', label: 'Class C' }]]] },
-    task: { title: 'Create task', sub: 'Add a task to the workdeck.', fields: [['title', 'Task title', 'text'], ['due', 'Due date', 'date'], ['priority', 'Priority', 'select', [{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' }, { value: 'low', label: 'Low' }]], ['assignee', 'Assignee', 'text']] },
+    task: { title: 'Create task', sub: 'Add a task to the workdeck.', fields: [['title', 'Task title', 'text'], ['due', 'Due date', 'date'], ['priority', 'Priority', 'select', [{ value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }, { value: 'urgent', label: 'Urgent' }, { value: 'low', label: 'Low' }]], ['assignee', 'Assign to', 'select', memberOptions()]] },
     note: { title: 'Create note', sub: 'Save a note to the activity log.', fields: [['title', 'Title', 'text'], ['detail', 'Note', 'area']] },
     application_sent: { title: 'Send application', sub: 'Email a driver application link.', fields: [['driver', 'Candidate', 'select', driverOpts], ['template', 'Template', 'select', [{ value: 'standard', label: 'Standard Application' }, { value: 'oo', label: 'Owner-Operator Application' }]]] },
     truck_assignment: { title: 'Add truck assignment', sub: 'Assign equipment to a driver.', fields: [['carrier', 'Carrier', 'select', carrierOpts], ['unit', 'Unit number', 'text'], ['vin', 'VIN', 'text'], ['plate', 'Plate', 'text'], ['trailer', 'Trailer (optional)', 'text']] },
@@ -176,8 +178,8 @@ function CreateModal({ type, carrierOpts, driverOpts, drivers, go, toast, onClos
   const save = () => {
     if (type === 'task') {
       if (!vals.title?.trim()) { toast('Add a task title', 'error'); return; }
-      addExternalTask(makeTask({ title: vals.title, due: vals.due || null, priority: vals.priority || 'normal', assignee: (vals.assignee || 'NP').slice(0, 2).toUpperCase(), createdBy: 'Nina Patel' }));
-      svc.logActivity('task', `Task created — ${vals.title}`, vals.assignee ? `Assigned to ${vals.assignee}` : '');
+      addExternalTask(makeTask({ title: vals.title, due: vals.due || null, priority: vals.priority || 'normal', assignee: vals.assignee || meId(), createdBy: meName() }));
+      svc.logActivity('task', `Task created — ${vals.title}`, vals.assignee ? `Assigned to ${member(vals.assignee)?.name}` : '');
       svc.notify('info', 'Task created', vals.title);
       toast('Task created', 'success'); onClose(); return;
     }

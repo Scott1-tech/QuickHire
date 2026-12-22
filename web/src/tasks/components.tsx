@@ -1,3 +1,4 @@
+import { meId } from '../team/store';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import {
@@ -6,11 +7,11 @@ import {
   STATUS, STATUS_ORDER, PRIORITY_ORDER, PRIORITY, SOURCE, RELATED_ICON, dueInfo, fmtDate, iso, addDays,
   useTasksCtx,
 } from './lib';
-import { PEOPLE, nameOf, TAGS, CARRIERS, TRUCKS, CARRIER_MC } from './data';
+import { people, nameOf, TAGS, CARRIERS, TRUCKS, CARRIER_MC } from './data';
 
 /* ---- @mention rendering ---- */
 function MentionText({ text }: { text: string }) {
-  const names = PEOPLE.map((p) => p.name).sort((a, b) => b.length - a.length);
+  const names = people().map((p) => p.name).sort((a, b) => b.length - a.length);
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp('(@(?:' + names.map(esc).join('|') + '))', 'g');
   const parts = text.split(re);
@@ -38,9 +39,9 @@ function CommentComposer({ onSubmit, onCancel, placeholder = 'Write a comment…
     const nv = upto + text.slice(caret); setText(nv); setMq(null);
     setTimeout(() => { el.focus(); el.setSelectionRange(upto.length, upto.length); }, 0);
   };
-  const submit = () => { if (!text.trim()) return; const mentions = PEOPLE.filter((p) => text.includes('@' + p.name)).map((p) => p.name); onSubmit(text.trim(), mentions); setText(''); setMq(null); };
+  const submit = () => { if (!text.trim()) return; const mentions = people().filter((p) => text.includes('@' + p.name)).map((p) => p.name); onSubmit(text.trim(), mentions); setText(''); setMq(null); };
   const insertAt = () => { const el = ref.current!; const c = el.selectionStart; const nv = text.slice(0, c) + '@' + text.slice(c); setText(nv); setMq(''); setTimeout(() => { el.focus(); el.setSelectionRange(c + 1, c + 1); }, 0); };
-  const filtered = mq != null ? PEOPLE.filter((p) => p.name.toLowerCase().includes(mq.toLowerCase())) : [];
+  const filtered = mq != null ? people().filter((p) => p.name.toLowerCase().includes(mq.toLowerCase())) : [];
 
   return <div style={{ position: 'relative', border: `1px solid ${T.border}`, borderRadius: 12, background: '#fff', boxShadow: compact ? 'none' : '0 1px 2px rgba(0,0,0,0.03)' }}>
     {mq != null && filtered.length > 0 && <div style={{ position: 'absolute', bottom: 'calc(100% + 6px)', left: 0, zIndex: 30, width: 230, background: '#fff', border: '1px solid rgba(0,0,0,0.08)', borderRadius: 12, boxShadow: '0 12px 30px rgba(0,0,0,0.14)', padding: 6 }}>
@@ -211,7 +212,7 @@ export function TaskDetail({ task, onClose }: any) {
               <Row icon="building" label="Carrier">{task.carrier || <span style={{ color: T.faint }}>—</span>}</Row>
             </div>
             <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <Row icon="user" label="Assignee"><AssigneeSelect value={task.assignee} people={PEOPLE} onChange={(v: string) => update({ assignee: v })} size={24} /></Row>
+              <Row icon="user" label="Assignee"><AssigneeSelect value={task.assignee} people={people()} onChange={(v: string) => update({ assignee: v })} size={24} /></Row>
               <Row icon="flag" label="Priority"><PrioritySelect value={task.priority} onChange={(v: string) => update({ priority: v })} /></Row>
               <Row icon="clock" label="Track time"><Hover as="button" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, padding: '0 9px', borderRadius: 8, border: 'none', background: 'transparent', color: T.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="clock" size={14} />Start</Hover></Row>
               <Row icon={task.relatedType ? RELATED_ICON[task.relatedType] : 'link'} label="Related to">{task.related ? <span style={{ fontWeight: 600 }}>{task.related}</span> : <span style={{ color: T.faint }}>—</span>}</Row>
@@ -312,7 +313,7 @@ export function TaskDetail({ task, onClose }: any) {
 
 /* ============================ NEW TASK MODAL ============================ */
 export function NewTaskModal({ onClose, onCreate, initial }: any) {
-  const [f, setF] = React.useState<any>({ title: '', description: '', relatedType: '', related: '', carrier: '', assignee: 'NP', status: (initial && initial.status) || 'todo', priority: 'normal', due: null, tags: [], checklist: [] as any[] });
+  const [f, setF] = React.useState<any>({ title: '', description: '', relatedType: '', related: '', carrier: '', assignee: meId(), status: (initial && initial.status) || 'todo', priority: 'normal', due: null, tags: [], checklist: [] as any[] });
   const [check, setCheck] = React.useState('');
   const set = (patch: any) => setF((s: any) => ({ ...s, ...patch }));
   const dueOpts = [{ value: null, label: 'No date' }, { value: iso(addDays(new Date(), 0)), label: 'Today' }, { value: iso(addDays(new Date(), 1)), label: 'Tomorrow' }, { value: iso(addDays(new Date(), 3)), label: 'In 3 days' }, { value: iso(addDays(new Date(), 7)), label: 'Next week' }];
@@ -331,7 +332,7 @@ export function NewTaskModal({ onClose, onCreate, initial }: any) {
           <FilterSelect icon="zap" label="Related type" value={f.relatedType} onChange={(v: string) => set({ relatedType: v })} options={[{ value: '', label: 'No related' }, { value: 'candidate', label: 'Candidate' }, { value: 'driver', label: 'Driver' }, { value: 'carrier', label: 'Carrier' }, { value: 'truck', label: 'Truck' }, { value: 'document', label: 'Document' }, { value: 'docusign', label: 'DocuSign envelope' }]} />
           <input value={f.related} onChange={(e) => set({ related: e.target.value })} placeholder="Related name" style={{ height: 34, border: `1px solid ${T.border}`, borderRadius: 10, padding: '0 12px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
           <Menu width={210} trigger={<Hover as="div" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 34, padding: '0 12px', borderRadius: 10, border: `1px solid rgba(0,0,0,0.10)`, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#3a3a3c' }} hover={{ borderColor: 'rgba(0,0,0,0.18)' }}><Avatar name={nameOf(f.assignee)} size={22} />{nameOf(f.assignee)}<Icon name="chevronDown" size={14} style={{ marginLeft: 'auto' }} /></Hover>}>
-            {(close: any) => PEOPLE.map((p) => <Hover key={p.initials} as="button" onClick={() => { set({ assignee: p.initials }); close(); }} style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', height: 34, padding: '0 10px', border: 'none', background: 'transparent', borderRadius: 8, cursor: 'pointer', fontSize: 13 }} hover={{ background: 'rgba(0,0,0,0.05)' }}><Avatar name={p.name} size={22} />{p.name}</Hover>)}
+            {(close: any) => people().map((p) => <Hover key={p.initials} as="button" onClick={() => { set({ assignee: p.initials }); close(); }} style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', height: 34, padding: '0 10px', border: 'none', background: 'transparent', borderRadius: 8, cursor: 'pointer', fontSize: 13 }} hover={{ background: 'rgba(0,0,0,0.05)' }}><Avatar name={p.name} size={22} />{p.name}</Hover>)}
           </Menu>
           <FilterSelect icon="building" label="Carrier" value={f.carrier} onChange={(v: string) => set({ carrier: v })} options={[{ value: '', label: 'No carrier' }, ...CARRIERS.map((c) => ({ value: c, label: c }))]} />
           <FilterSelect icon="flag" label="Priority" value={f.priority} onChange={(v: string) => set({ priority: v })} options={PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY[p].label }))} />

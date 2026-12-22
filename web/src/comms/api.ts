@@ -52,6 +52,8 @@ export const api = {
     return URL.createObjectURL(await r.blob());
   },
   // Lead intake (Meta / Indeed / Zapier-generic / CSV)
+  team: () => req('GET', '/team'),
+  saveTeam: (rev: number, members: any[]) => req('PUT', '/team', { rev, members }),
   leadsStatus: () => req('GET', '/leads/status'),
   leadInbox: () => req('GET', '/leads/inbox'),
   leadPipeline: () => req('GET', '/leads/pipeline'),

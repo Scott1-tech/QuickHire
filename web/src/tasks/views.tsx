@@ -6,7 +6,7 @@ import {
   STATUS, STATUS_ORDER, PRIORITY, SOURCE, RELATED_ICON, PALETTE, dueInfo, fmtDate, iso, addDays, startOfDay,
   metaOf, columnKeys, useTasksCtx,
 } from './lib';
-import { PEOPLE, nameOf } from './data';
+import { people, nameOf } from './data';
 
 /* ============================ shared cells ============================ */
 function RelatedCell({ task }: any) {
@@ -100,7 +100,7 @@ export function ListView({ tasks, grouping, selected, onToggle, onToggleMany }: 
                 <NameMeta task={t} />
               </span>
               <span onClick={(e) => e.stopPropagation()}><StatusSelect value={t.status} onChange={(v: string) => ctx.updateTask(t.id, { status: v })} /></span>
-              <span onClick={(e) => e.stopPropagation()}><AssigneeSelect value={t.assignee} people={PEOPLE} onChange={(v: string) => ctx.updateTask(t.id, { assignee: v })} /></span>
+              <span onClick={(e) => e.stopPropagation()}><AssigneeSelect value={t.assignee} people={people()} onChange={(v: string) => ctx.updateTask(t.id, { assignee: v })} /></span>
               <span onClick={(e) => e.stopPropagation()}><PrioritySelect value={t.priority} onChange={(v: string) => ctx.updateTask(t.id, { priority: v })} /></span>
               <span onClick={(e) => e.stopPropagation()}><DueEditor task={t} /></span>
               <span style={{ minWidth: 0, color: '#3a3a3c' }}><RelatedCell task={t} /></span>
