@@ -5,11 +5,13 @@ import { api } from '../comms/api';
 import { CALL_OUTCOMES } from '../comms/store';
 import { hydrateRemote, useRecruit } from '../recruit/store';
 import { Call, clock, dayLabel, formatPhone, groupByDay, isMissed, resultLabel, sameNumber, Tab, visibleCalls, Voicemail } from './model';
-import { isBlocked, leadFor, loadCalls, nameFor, openPhone, playVoicemail, saveNotes, usePhone } from './store';
+import { isBlocked, leadFor, loadCalls, loadTexts, nameFor, openPhone, playVoicemail, saveNotes, usePhone } from './store';
+import { CallList, Texts } from './moreViews';
 import PhonePanel, { Outcomes } from './PhonePanel';
 
 const RED = '#D92D20', REFRESH_MS = 30000;
-const TABS: [Tab | 'voicemail', string, string][] = [['all', 'All calls', 'phone'], ['missed', 'Missed', 'phoneMissed'], ['voicemail', 'Voicemail', 'voicemail'], ['recordings', 'Recordings', 'mic']];
+type View = Tab | 'voicemail' | 'texts' | 'list';
+const TABS: [View, string, string][] = [['all', 'All calls', 'phone'], ['missed', 'Missed', 'phoneMissed'], ['voicemail', 'Voicemail', 'voicemail'], ['recordings', 'Recordings', 'mic'], ['texts', 'Texts', 'message'], ['list', 'Call list', 'listChecks']];
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const callIcon = (c: Call) => (isMissed(c) ? 'phoneMissed' : c.direction === 'inbound' ? 'phoneIncoming' : 'phone');
 
@@ -23,11 +25,13 @@ function useWide() {
 export default function CallsWorkspace() {
   const wide = useWide();
   const p = usePhone(); useRecruit(); const { toasts, toast } = useToasts();
-  const [tab, setTab] = React.useState<Tab | 'voicemail'>('all'); const [query, setQuery] = React.useState(''); const [picked, setPicked] = React.useState('');
-  React.useEffect(() => { loadCalls(); hydrateRemote(); const t = setInterval(loadCalls, REFRESH_MS); return () => clearInterval(t); }, []);
+  const [tab, setTab] = React.useState<View>('all'); const [query, setQuery] = React.useState(''); const [picked, setPicked] = React.useState(''); const [chat, setChat] = React.useState('');
+  React.useEffect(() => { const refresh = () => { loadCalls(); loadTexts(); }; refresh(); hydrateRemote(); const t = setInterval(refresh, REFRESH_MS); return () => clearInterval(t); }, []);
   const vm = tab === 'voicemail'; const q = query.trim().toLowerCase();
   const items: (Call | Voicemail)[] = vm ? p.voicemails.filter((v) => !q || nameFor(v).toLowerCase().includes(q) || (!!q.replace(/\D/g, '') && v.number.replace(/\D/g, '').includes(q.replace(/\D/g, '')))) : visibleCalls(p.calls, tab as Tab, query, nameFor);
   const sel = items.find((i) => i.id === picked); const unread = p.voicemails.filter((v) => v.unread).length;
+  const newTexts = p.texts.filter((t) => t.unread).length; const badge: Record<string, number> = { voicemail: unread, texts: newTexts };
+  const openChat = (number: string) => { setChat(number); setTab('texts'); };
   const empty = query ? 'Nothing matches your search.' : vm ? 'No voicemail in the last 30 days.' : tab === 'missed' ? 'No missed calls in the last 30 days.' : tab === 'recordings' ? 'No recorded calls in the last 30 days.' : 'No calls yet. Use the dial pad to make one.';
 
   return <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: T.bg }}>
@@ -37,10 +41,10 @@ export default function CallsWorkspace() {
     <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
       <nav aria-label="Phone sections" style={{ width: 156, flex: 'none', borderRight: `1px solid ${T.border}`, padding: '14px 8px', background: '#FAFAFC' }}>
         {TABS.map(([key, label, icon]) => { const on = tab === key; return <Hover key={key} as="button" aria-current={on ? 'page' : undefined} onClick={() => { setTab(key); setPicked(''); }} style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', height: 36, padding: '0 10px', border: 'none', borderRadius: 9, background: on ? 'rgba(0,122,255,0.10)' : 'transparent', color: on ? '#0066CC' : T.text, fontSize: 13, fontWeight: on ? 650 : 500, cursor: 'pointer', fontFamily: 'inherit' }} hover={{ background: on ? 'rgba(0,122,255,0.10)' : T.hover }}>
-          <Icon name={icon} size={15} /><span style={{ flex: 1, textAlign: 'left' }}>{label}</span>{key === 'voicemail' && unread > 0 && <span aria-label={`${unread} new`} style={{ fontSize: 10.5, fontWeight: 700, background: RED, color: '#fff', borderRadius: 99, padding: '1px 6px' }}>{unread}</span>}</Hover>; })}
+          <Icon name={icon} size={15} /><span style={{ flex: 1, textAlign: 'left' }}>{label}</span>{badge[key] > 0 && <span aria-label={`${badge[key]} new`} style={{ fontSize: 10.5, fontWeight: 700, background: RED, color: '#fff', borderRadius: 99, padding: '1px 6px' }}>{badge[key]}</span>}</Hover>; })}
         {!wide && <button onClick={() => openPhone()} style={{ width: '100%', height: 36, marginTop: 12, border: 'none', borderRadius: 9, background: '#1E8E3E', color: '#fff', fontSize: 13, fontWeight: 650, cursor: 'pointer', fontFamily: 'inherit' }}>Dial pad</button>}
       </nav>
-      <div style={{ width: wide ? 310 : 236, flex: 'none', borderRight: `1px solid ${T.border}`, background: '#fff', display: 'flex', flexDirection: 'column' }}>
+      {tab === 'texts' ? <Texts wide={wide} chat={chat} setChat={setChat} /> : tab === 'list' ? <CallList /> : <><div style={{ width: wide ? 310 : 236, flex: 'none', borderRight: `1px solid ${T.border}`, background: '#fff', display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: 12 }}><div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 34, padding: '0 11px', background: '#F2F2F7', borderRadius: 10 }}><Icon name="search" size={14} style={{ color: T.faint }} />
           <input aria-label="Search calls" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name or number" style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', fontSize: 13, fontFamily: 'inherit' }} /></div></div>
         <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -50,8 +54,8 @@ export default function CallsWorkspace() {
         </div>
       </div>
       <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: wide ? 24 : 16 }}>
-        {sel ? <Detail key={sel.id} item={sel} vm={vm} toast={toast} pick={(id) => { setTab('all'); setQuery(''); setPicked(id); }} /> : <p style={{ marginTop: 90, textAlign: 'center', fontSize: 13.5, color: T.muted }}>Choose a {vm ? 'voicemail' : 'call'} to see its details.</p>}
-      </div>
+        {sel ? <Detail key={sel.id} item={sel} vm={vm} toast={toast} text={() => openChat(sel.number)} pick={(id) => { setTab('all'); setQuery(''); setPicked(id); }} /> : <p style={{ marginTop: 90, textAlign: 'center', fontSize: 13.5, color: T.muted }}>Choose a {vm ? 'voicemail' : 'call'} to see its details.</p>}
+      </div></>}
       <PhonePanel docked={wide} />
     </div>
     <ToastHost toasts={toasts} />
@@ -70,7 +74,7 @@ function Row({ item, vm, on, pick }: { item: Call | Voicemail; vm: boolean; on: 
   </Hover>;
 }
 
-function Detail({ item, vm, toast, pick }: { item: Call | Voicemail; vm: boolean; toast: (m: string, k?: string) => void; pick: (id: string) => void }) {
+function Detail({ item, vm, toast, pick, text }: { item: Call | Voicemail; vm: boolean; text: () => void; toast: (m: string, k?: string) => void; pick: (id: string) => void }) {
   const p = usePhone(); const c = item as Call; const name = nameFor(item); const lead = leadFor(item.number, c.leadId); const blocked = isBlocked(item.number);
   const others = item.number ? p.calls.filter((x) => x.id !== item.id && sameNumber(x.number, item.number)).slice(0, 8) : [];
   const facts = vm ? [`Voicemail`, clock(item.durationSec)] : [c.direction === 'inbound' ? 'Incoming' : 'Outgoing', resultLabel(c), c.durationSec ? clock(c.durationSec) : ''];
@@ -79,6 +83,7 @@ function Detail({ item, vm, toast, pick }: { item: Call | Voicemail; vm: boolean
       <Avatar name={name || '#'} size={52} />
       <div style={{ flex: 1, minWidth: 150 }}><h2 style={{ margin: 0, fontSize: 19, fontWeight: 700 }}>{name || formatPhone(item.number) || 'Unknown caller'}</h2>
         <div style={{ fontSize: 13, color: T.muted, marginTop: 3 }}>{[name && formatPhone(item.number), lead?.stageName, c.location].filter(Boolean).join(' · ')}</div></div>
+      {item.number && !blocked && <button onClick={text} style={{ height: 36, padding: '0 14px', border: `1px solid ${T.border}`, borderRadius: 10, background: '#fff', fontSize: 13, fontWeight: 650, cursor: 'pointer', fontFamily: 'inherit' }}>Text</button>}
       <button disabled={blocked || !!p.active || !item.number} onClick={() => openPhone({ number: formatPhone(item.number), name, leadId: lead?.id })} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 36, padding: '0 15px', border: 'none', borderRadius: 10, background: '#1E8E3E', color: '#fff', fontSize: 13, fontWeight: 650, cursor: 'pointer', opacity: blocked || p.active || !item.number ? 0.45 : 1, fontFamily: 'inherit' }}><Icon name="phone" size={14} />Call back</button>
     </div>
     {blocked && <p style={{ fontSize: 13, color: RED, fontWeight: 600 }}>Marked Do-Not-Contact, so calling is off.</p>}

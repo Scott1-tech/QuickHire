@@ -67,6 +67,28 @@ def from_voicemail(m: dict) -> dict:
             "startedAt": m.get("creationTime"), "durationSec": int(audio.get("vmDuration") or 0), "unread": m.get("readStatus") == "Unread"}
 
 
+def from_text(m: dict) -> dict:
+    inbound = m.get("direction") == "Inbound"
+    others = [m.get("from") or {}] if inbound else (m.get("to") or [])
+    other = others[0] if others else {}
+    return {"id": str(m.get("id")), "direction": "inbound" if inbound else "outbound", "number": other.get("phoneNumber") or "", "name": other.get("name") or "",
+            "text": m.get("subject") or "", "at": m.get("creationTime"), "unread": inbound and m.get("readStatus") == "Unread",
+            "failed": m.get("messageStatus") in ("DeliveryFailed", "SendingFailed")}
+
+
+_STOP, _START = {"STOP", "UNSUBSCRIBE", "QUIT", "CANCEL", "END", "STOPALL"}, {"START", "UNSTOP", "YES"}
+
+
+def stopped_numbers(texts: list[dict]) -> set[str]:
+    """Numbers whose latest keyword reply was STOP."""
+    latest: dict[str, bool] = {}
+    for t in sorted((t for t in texts if t["direction"] == "inbound"), key=lambda t: _ts(t["at"])):
+        word = t["text"].strip().strip(".!").upper()
+        if word in _STOP or word in _START:
+            latest[t["number"]] = word in _STOP
+    return {number for number, stopped in latest.items() if stopped}
+
+
 def _ts(iso) -> float:
     try:
         return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
@@ -78,7 +100,7 @@ def merge_history(records: list[dict], own: list[dict], notes: dict[str, dict]) 
     """RingCentral's log plus calls saved here. A call placed from QuickHire appears in both, so show it once."""
     out = [{**r, **notes.get(r["id"], {})} for r in records]
     for call in own:
-        twin = next((r for r in out if call.get("ringOutId") and not r.get("appId") and r["direction"] == "outbound"
+        twin = next((r for r in out if (call.get("ringOutId") or call.get("browser")) and not r.get("appId") and r["direction"] == call["direction"]
                      and norm_phone(r["number"]) == norm_phone(call["number"])
                      and abs(_ts(r["startedAt"]) - _ts(call["startedAt"])) <= 120), None)
         if twin:

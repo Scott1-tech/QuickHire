@@ -186,7 +186,25 @@ async def voicemails(date_from: str) -> list[dict]:
     return data.get("records") or []
 
 
-async def mark_voicemail_read(message_id: str) -> None:
+async def text_messages(date_from: str) -> list[dict]:
+    data = await _api("GET", f"{_EXT}/message-store", params={"messageType": "SMS", "dateFrom": date_from, "perPage": 500})
+    return data.get("records") or []
+
+
+async def send_text(to: str, text: str) -> dict:
+    return await _api("POST", f"{_EXT}/sms", json={"from": {"phoneNumber": RC_FROM}, "to": [{"phoneNumber": to}], "text": text})
+
+
+async def browser_phone() -> dict:
+    """Sign-in details that let a browser act as one of this user's phones."""
+    data = await _api("POST", "/restapi/v1.0/client-info/sip-provision", json={"sipInfo": [{"transport": "WSS"}]})
+    info = (data.get("sipInfo") or [None])[0]
+    if not info:
+        raise RingCentralError("RingCentral didn't return a browser phone. Check that this user has a phone line.")
+    return info
+
+
+async def mark_message_read(message_id: str) -> None:
     await _api("PUT", f"{_EXT}/message-store/{message_id}", json={"readStatus": "Read"})
 
 

@@ -61,6 +61,8 @@ async def lifespan(app: FastAPI):
         print("NOTE: ANTHROPIC_API_KEY not set — Molly AI disabled; Anna runs in deterministic mode.")
     print(f"Link TTL: {config.LINK_TTL_DAYS} days")
     yield
+    # Cancelling init partway can leave the database locked, so give it a moment to finish.
+    await asyncio.wait({db_task}, timeout=5)
     db_task.cancel()
 
 

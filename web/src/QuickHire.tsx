@@ -4,7 +4,7 @@ import { QuickHireLogic } from './logic';
 import TasksWorkspace from './tasks/TasksWorkspace';
 import MessagesWorkspace from './comms/MessagesWorkspace';
 import CallsWorkspace from './calls/CallsWorkspace';
-import PhonePanel from './calls/PhonePanel';
+import PhonePanel, { IncomingCalls } from './calls/PhonePanel';
 import { IntegrationSettings } from './comms/settings';
 import { CarrierFmcsaPanel } from './comms/fmcsa';
 import { EmploymentVerification } from './comms/pev';
@@ -113,6 +113,7 @@ export default class QuickHire extends QuickHireLogic {
         </div>
 
         {!v.isCalls && <PhonePanel />}
+        <IncomingCalls />
         {v.builderOpen && this.renderBuilder(v)}
         {v.missingSheetOpen && this.renderMissingSheet(v)}
         {v.taskDrawerOpen && this.renderTaskDrawer(v)}

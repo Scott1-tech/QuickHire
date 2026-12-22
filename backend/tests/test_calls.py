@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import config, ringcentral
-from app.calls import from_log, merge_history, phase_of, us_number
+from app.calls import from_log, merge_history, phase_of, stopped_numbers, us_number
 from app.routers import calls as calls_router
 from tests.test_leads import _create_schema  # noqa: F401
 
@@ -40,6 +40,8 @@ def live(monkeypatch, client):
     monkeypatch.setattr(config, "ADMIN_PASSWORD", "pw")
     client.headers["X-Admin-Token"] = "pw"
     calls_router._cache.update(at=0.0, calls=[], voicemails=[], error="")
+    calls_router._texts.update(at=0.0, items=[])
+    calls_router._browser_phone.update(at=0.0, info=None)
     return fake
 
 
@@ -64,7 +66,7 @@ def _rc(i, number, at, direction="Outbound", result="Call connected"):
 
 
 def test_history_shows_a_call_placed_here_once():
-    own = {"id": "app-1", "ringOutId": "9", "number": "+15125550171", "startedAt": "2026-01-05T15:00:00+00:00", "leadId": "L", "name": "Walt", "outcome": "connected", "notes": "hi"}
+    own = {"id": "app-1", "direction": "outbound", "ringOutId": "9", "number": "+15125550171", "startedAt": "2026-01-05T15:00:00+00:00", "leadId": "L", "name": "Walt", "outcome": "connected", "notes": "hi"}
     merged = merge_history([_rc("a", "+15125550171", "2026-01-05T15:00:20.000Z"), _rc("b", "+15125550171", "2026-01-05T18:00:00.000Z"),
                             _rc("c", "+15125550199", "2026-01-05T14:00:00.000Z", "Inbound", "Missed")], [own], {"rc-c": {"notes": "called back"}})
     assert [(c["id"], c["notes"], c["leadId"]) for c in merged] == [("rc-b", "", None), ("rc-a", "hi", "L"), ("rc-c", "called back", None)]
@@ -125,3 +127,57 @@ def test_manual_log_works_without_ringcentral(client):
     r = client.post("/api/calls/log", json={"to": "512-555-0172", "outcome": "no_answer", "notes": "try later"}).json()
     assert any(c["id"] == r["call"]["id"] and c["outcome"] == "no_answer" for c in client.get("/api/calls").json()["calls"])
     assert client.post("/api/calls/log", json={"to": ""}).status_code == 400
+
+
+def test_browser_call_is_checked_and_recorded_but_not_rung(client, live):
+    r = client.post("/api/calls", json={"to": "512-555-0171", "browser": True}).json()
+    assert r["ok"] and live.sent == []
+    assert client.post("/api/calls", json={"to": "*813", "browser": True}).json()["ok"]
+    assert client.post("/api/calls", json={"to": "*813", "from": "512-555-0100"}).json()["reason"] == "bad_number"
+    assert client.post("/api/calls", json={"to": "911", "browser": True}).json()["reason"] == "bad_number"
+
+
+def test_answered_browser_call_appears_once(client, live):
+    live.replies = {("GET", "/call-log"): {"records": [{"id": "z", "direction": "Inbound", "from": {"phoneNumber": "+15125550173"}, "startTime": "2026-01-05T15:00:00Z", "duration": 61, "result": "Accepted"}]}}
+    client.post("/api/calls/log", json={"to": "+15125550173", "direction": "inbound", "browser": True, "startedAt": "2026-01-05T15:00:09Z", "outcome": "connected", "notes": "hired?"})
+    mine = [c for c in client.get("/api/calls").json()["calls"] if c["number"] == "+15125550173"]
+    assert [(c["id"], c["notes"], c["durationSec"], c["direction"]) for c in mine] == [("rc-z", "hired?", 61, "inbound")]
+
+
+def test_browser_phone_sign_in(client, live, monkeypatch):
+    live.replies = {("POST", "/sip-provision"): {"sipInfo": [{"username": "u", "domain": "d"}]}}
+    ask = lambda **b: client.post("/api/calls/browser-phone", json=b)  # noqa: E731
+    assert ask().json()["sipInfo"]["username"] == "u" and ask().headers["cache-control"] == "no-store"
+    assert len(live.sent) == 1
+    ask(fresh=True)
+    assert len(live.sent) == 2
+    del client.headers["X-Admin-Token"]
+    assert ask().status_code == 401
+    monkeypatch.setattr(config, "ADMIN_PASSWORD", "")
+    assert ask().json()["ok"] is False
+
+
+def _sms(i, number, text, at, direction="Inbound", read="Unread"):
+    side = {"from": {"phoneNumber": number}} if direction == "Inbound" else {"to": [{"phoneNumber": number}]}
+    return {"id": i, "direction": direction, "subject": text, "creationTime": at, "readStatus": read, **side}
+
+
+def test_texts_list_read_send_and_stop(client, live):
+    live.replies = {("GET", "/message-store"): {"records": [_sms(2, "+15125550181", "Stop.", "2026-01-05T15:00:00Z"), _sms(1, "+15125550182", "Hi", "2026-01-05T14:00:00Z")]},
+                    ("POST", "/sms"): {"id": 9, "messageStatus": "Queued"}}
+    got = client.get("/api/calls/texts").json()["texts"]
+    assert [(t["id"], t["unread"]) for t in got] == [("1", True), ("2", True)]
+    client.post("/api/calls/texts/read", json={"ids": ["1", "777"]})
+    assert [s[1] for s in live.sent if s[0] == "PUT"] == ["/message-store/1"]
+    send = lambda to, text="hello": client.post("/api/calls/texts", json={"to": to, "text": text}).json()  # noqa: E731
+    assert send("512-555-0181")["reason"] == "opted_out"
+    assert send("512-555-0182", " ")["reason"] == "bad_text"
+    assert send("512-555-0182")["text"]["text"] == "hello"
+    assert len([s for s in live.sent if s[0] == "POST"]) == 1
+    assert client.post("/api/calls/texts/read", json={"ids": ["../1"]}).status_code == 400
+
+
+def test_latest_keyword_wins():
+    t = lambda text, at: {"direction": "inbound", "number": "+1", "text": text, "at": at}  # noqa: E731
+    assert stopped_numbers([t("STOP", "2026-01-01T00:00:00Z"), t("start", "2026-01-02T00:00:00Z")]) == set()
+    assert stopped_numbers([t("stop", "2026-01-03T00:00:00Z"), t("start", "2026-01-02T00:00:00Z")]) == {"+1"}

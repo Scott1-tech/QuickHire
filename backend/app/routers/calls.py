@@ -9,25 +9,31 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 
 from .. import config, ringcentral
-from ..calls import OUTCOMES, from_log, from_voicemail, merge_history, phase_of, us_number
+from ..calls import OUTCOMES, from_log, from_text, from_voicemail, merge_history, phase_of, stopped_numbers, us_number
 from ..deps import require_admin
 from ..errors import error
 from ..ringcentral import RingCentralError
-from ..store import find_by_id, kv_get, kv_prefix, kv_set, new_uuid, norm_phone
+from ..store import add_optout, find_by_id, is_opted_out, kv_get, kv_prefix, kv_set, new_uuid, norm_phone
 
 router = APIRouter(prefix="/api/calls", dependencies=[Depends(require_admin)])
 
 _CALL, _NOTE = "call:", "callnote:"
 _HISTORY_DAYS = 30
 _CACHE_SECONDS = 20  # RingCentral allows few call-log reads a minute, and the whole team shares them
+_texts: dict = {"at": 0.0, "items": []}
+_browser_phone: dict = {"at": 0.0, "info": None}
 _cache: dict = {"at": 0.0, "calls": [], "voicemails": [], "error": ""}
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _since() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=_HISTORY_DAYS)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _refuse(reason: str, message: str) -> dict:
@@ -100,7 +106,7 @@ async def _load(call_id: str) -> dict:
 async def _refresh_history() -> None:
     if time.monotonic() - _cache["at"] < _CACHE_SECONDS and _cache["at"]:
         return
-    since = (datetime.now(timezone.utc) - timedelta(days=_HISTORY_DAYS)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    since = _since()
     problems = []
     for key, fetch, convert in (("calls", ringcentral.call_log, from_log), ("voicemails", ringcentral.voicemails, from_voicemail)):
         try:
@@ -126,15 +132,25 @@ async def history():
 
 @router.post("")
 async def place_call(request: Request):
-    """Ring the recruiter's phone, then connect it to the driver."""
+    """Ring the recruiter's phone, then connect it to the driver.
+
+    With ``browser`` set, only check and record the call: the browser dials it.
+    """
     body = await _body(request)
-    to = us_number(body.get("to"))
+    browser = body.get("browser") is True
+    raw = str(body.get("to") or "").strip()
+    pickup = browser and re.fullmatch(r"\*\d{3,5}", raw)  # a parked call
+    to = raw if pickup else us_number(raw)
     if not to:
         return _refuse("bad_number", "That isn't a US or Canadian phone number we can call.")
     if await _do_not_contact(to):
         return _refuse("do_not_contact", "This driver is marked Do-Not-Contact.")
     if not _live():
         return _refuse("not_connected", "Calling isn't connected yet.")
+    if browser:
+        call = _record(to, body, browser=True)
+        await kv_set(_CALL + call["id"], json.dumps(call))
+        return {"ok": True, "call": call, "callerId": ringcentral.RC_FROM}
     me = us_number(body.get("from"))
     if not me:
         return _refuse("my_phone", "Enter the phone RingCentral should ring for you.")
@@ -153,14 +169,95 @@ async def place_call(request: Request):
 
 @router.post("/log")
 async def log_call(request: Request):
-    """Save a call the recruiter made from their own phone."""
+    """Save a call made from the recruiter's own phone, or one answered in the browser."""
     body = await _body(request)
     number = str(body.get("to") or "").strip()[:40]
     if not norm_phone(number):
         raise error(400, "A phone number is required.")
-    call = _record(us_number(number) or number, body, result="logged", **_wrap_up(body))
+    extra = _wrap_up(body)
+    if body.get("direction") == "inbound":
+        extra["direction"] = "inbound"
+    if body.get("browser") is True:
+        extra.update(browser=True, result="connected")
+        try:
+            started = datetime.fromisoformat(str(body.get("startedAt")).replace("Z", "+00:00"))
+        except ValueError:
+            started = None
+        if started and started.tzinfo:
+            extra["startedAt"] = started.isoformat()
+    call = _record(us_number(number) or number, body, **{"result": "logged", **extra})
     await kv_set(_CALL + call["id"], json.dumps(call))
     return {"ok": True, "call": call}
+
+
+@router.post("/browser-phone")
+async def browser_phone(request: Request):
+    """Let this signed-in browser register as a phone on the connected RingCentral user."""
+    fresh = (await _body(request)).get("fresh") is True
+    if not _live():
+        return _refuse("not_connected", "Calling isn't connected yet.")
+    if fresh or not _browser_phone["info"] or time.monotonic() - _browser_phone["at"] > 3600:
+        try:
+            _browser_phone.update(at=time.monotonic(), info=await ringcentral.browser_phone())
+        except RingCentralError as e:
+            return _refuse("ringcentral", "The RingCentral app needs the VoIP Calling permission." if e.status == 403 else str(e))
+    return JSONResponse({"ok": True, "sipInfo": _browser_phone["info"]}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/texts")
+async def texts():
+    """The last 30 days of text messages, oldest first."""
+    if not _live():
+        return {"connected": False, "error": "", "texts": []}
+    problem = ""
+    if not _texts["at"] or time.monotonic() - _texts["at"] > _CACHE_SECONDS:
+        try:
+            _texts["items"] = [from_text(m) for m in await ringcentral.text_messages(_since())]
+            for number in stopped_numbers(_texts["items"]):
+                await add_optout(number)
+        except RingCentralError as e:
+            problem = str(e)
+        _texts["at"] = time.monotonic()
+    return {"connected": True, "error": problem, "texts": sorted(_texts["items"], key=lambda t: str(t["at"]))}
+
+
+@router.post("/texts")
+async def send_text(request: Request):
+    body = await _body(request)
+    to, text = us_number(body.get("to")), str(body.get("text") or "").strip()
+    if not to:
+        return _refuse("bad_number", "That isn't a US or Canadian phone number we can text.")
+    if not text or len(text) > 1000:
+        return _refuse("bad_text", "Write a message of up to 1,000 characters.")
+    if await _do_not_contact(to):
+        return _refuse("do_not_contact", "This driver is marked Do-Not-Contact.")
+    if await is_opted_out(to):
+        return _refuse("opted_out", "This driver replied STOP, so they can't be texted.")
+    if not _live():
+        return _refuse("not_connected", "Texting isn't connected yet.")
+    try:
+        sent = from_text({"direction": "Outbound", "to": [{"phoneNumber": to}], "subject": text, "creationTime": _now(), **await ringcentral.send_text(to, text)})
+    except RingCentralError as e:
+        return _refuse("ringcentral", str(e))
+    _texts["items"].append(sent)
+    return {"ok": True, "text": sent}
+
+
+@router.post("/texts/read")
+async def read_texts(request: Request):
+    ids = (await _body(request)).get("ids")
+    if not isinstance(ids, list) or len(ids) > 50 or not all(isinstance(i, str) and re.fullmatch(r"\d{1,30}", i) for i in ids):
+        raise error(400, "Expected up to 50 message ids.")
+    known = {t["id"]: t for t in _texts["items"] if t["unread"]}
+    if _live():
+        for i in ids:
+            if i in known:
+                try:
+                    await ringcentral.mark_message_read(i)
+                    known[i]["unread"] = False
+                except RingCentralError:
+                    break  # still unread, so it's tried again next time
+    return {"ok": True}
 
 
 @router.get("/{call_id}/status")
@@ -213,7 +310,7 @@ async def audio(kind: str, media_id: str):
         raise error(404 if e.status == 404 else 502, str(e)) from e
     if kind == "voicemail":
         try:
-            await ringcentral.mark_voicemail_read(media_id)
+            await ringcentral.mark_message_read(media_id)
             next((v.update(unread=False) for v in _cache["voicemails"] if v["id"] == media_id), None)
         except RingCentralError:
             pass  # playing it matters more than the read mark

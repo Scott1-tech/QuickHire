@@ -23,7 +23,7 @@ login, ideal for a backend.
 2. **Console → Apps → Create App → REST API App.**
    - Auth type: **JWT auth flow**
    - Scopes: **SMS**, **Read Messages**, **Edit Messages**, **Read Call Log**,
-     **Read Call Recording**, **RingOut**, **Read Accounts**
+     **Read Call Recording**, **RingOut**, **VoIP Calling**, **Read Accounts**
      (add **Webhook Subscriptions** if you want inbound messages).
 3. After creating it, copy the **Client ID** and **Client Secret**.
 4. **Credentials → JWT** (or *Console → Credentials*) → **Create JWT** for your
@@ -59,11 +59,19 @@ card to show **Connected**.
 ### The Calls page
 - Set `ADMIN_PASSWORD` as well. Calls cost money, so QuickHire won't place them
   while the dashboard is open to anyone.
-- Each recruiter enters **Your phone** once on the dial pad. RingCentral rings
-  that phone first, then connects it to the driver (RingOut). The driver sees
-  `RINGCENTRAL_FROM`, which must be a number that allows caller ID.
-- Audio is on the recruiter's phone, not in the browser. Once a call is
-  answered, it ends when the recruiter hangs up.
+- **This computer** (default): talk through the browser with a headset. Needs the
+  **VoIP Calling** scope, an `https://` address and microphone permission.
+  Incoming calls ring in QuickHire while it is open.
+- **My phone**: RingCentral rings the recruiter's phone first, then the driver
+  (RingOut). There is no hold, mute or transfer in this mode.
+- The driver sees `RINGCENTRAL_FROM`, which must be a number that allows caller ID.
+- Everyone shares the one RingCentral user behind the JWT: incoming calls ring in
+  every open QuickHire, and RingCentral allows about five connected devices per user.
+- RingCentral reports outgoing browser calls as answered straight away, so the
+  panel says "On the line" rather than claiming the driver picked up.
+- **Record** needs call recording enabled in RingCentral. Many states require you
+  to tell the driver first.
+- **Texts** sends real SMS. Numbers whose last reply was STOP are refused.
 - History, voicemail and recordings cover the last 30 days for the user who
   created the JWT. Recordings appear only if RingCentral recorded the call.
 - Only US and Canadian numbers can be dialed. Do-Not-Contact leads are refused.
