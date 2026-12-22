@@ -6,7 +6,7 @@
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { api } from '../comms/api';
-import { boardState, fromRemote } from './remote';
+import { boardState, fromRemote, resolveStage } from './remote';
 import { daysUntil, hasActivity, outcomeOf, stageColor } from './boardModel';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -62,6 +62,9 @@ const DEFAULT_STAGES = [
   ['Ready for Review', 1], ['Approved', 0], ['Rejected', 0], ['Refused / Not Interested', 0], ['Hired', 0], ['Archived', 0],
 ].map(([name, maxDays], i) => ({ id: uid('stg'), name, order: i, maxDays, disabled: false, terminal: ['Approved', 'Rejected', 'Refused / Not Interested', 'Hired', 'Archived'].includes(name as string) }));
 
+const shape = (stages: any[]) => JSON.stringify(stages.slice().sort((a, b) => a.order - b.order).map((s) => [s.name, s.maxDays, !!s.disabled, s.color || '']));
+const PRISTINE = shape(DEFAULT_STAGES);
+
 /* ── persistence ── */
 const LS = 'qh_recruit_v1';
 function load(): any | null { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
@@ -109,11 +112,11 @@ function seedLeads() {
 /** Built-in stages keep their role when renamed, so automations and decisions still find them. */
 function withRoles(stages: any[]) {
   const builtIn = DEFAULT_STAGES.map((s) => s.name);
-  stages.forEach((s) => { if (s.role === undefined) s.role = builtIn.includes(s.name) ? s.name : null; });
+  stages.forEach((s) => { if (s.role === undefined) s.role = builtIn.includes(s.name) ? s.name : null; if (s.role) s.id = `role:${s.role}`; }); // same id in every browser
   return stages;
 }
 
-export const store: any = { stages: [], leads: [], automations: [], syncError: false };
+export const store: any = { stages: [], leads: [], automations: [], syncError: false, stageNotice: '' };
 (function init() {
   const s = load();
   if (s && s.leads) { store.stages = s.stages || DEFAULT_STAGES; store.leads = s.leads; store.automations = s.automations || DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); }
@@ -127,11 +130,41 @@ const emit = () => { persist(); scheduleSync(); notify(); };
 
 /* ── backend sync: real intake leads live on the server, not in localStorage ── */
 const saved = new Map<string, string>(); // lead id → board state the server has
-const isDirty = (l: any) => l.remote && saved.get(l.id) !== JSON.stringify(boardState(l));
+const snapshot = (l: any) => JSON.stringify({ ...boardState(l), stageId: stageByName(l.stageName)?.id });
+const isDirty = (l: any) => l.remote && saved.get(l.id) !== snapshot(l);
+
+/* Stages belong to the whole team. `stageRev` is null until the server has answered. */
+let stageRev: number | null = null;
+let savedStages = '';
+const stagesDirty = () => stageRev !== null && savedStages !== JSON.stringify(store.stages);
+export function dismissStageNotice() { store.stageNotice = ''; notify(); }
+/** Switch to the team's stages, keeping every lead in the stage it was in. */
+function adoptStages(res: { rev: number; stages: any[] | null }) {
+  const first = stageRev === null; stageRev = res.rev;
+  if (!res.stages) { savedStages = shape(store.stages) === PRISTINE ? JSON.stringify(store.stages) : ''; return; } // share stages customised before sharing existed
+  if (first && shape(store.stages) !== PRISTINE && shape(store.stages) !== shape(res.stages)) store.stageNotice = "You're now using your team's shared stages.";
+  const clean = store.leads.filter((l: any) => l.remote && !isDirty(l));
+  const ids = new Map(store.stages.map((s: any) => [s.name, s.id]));
+  store.leads.forEach((l: any) => { l.stageName = resolveStage(res.stages!, { stageId: ids.get(l.stageName) as string, stageName: l.stageName }); });
+  store.stages = res.stages; savedStages = JSON.stringify(res.stages);
+  clean.forEach((l: any) => saved.set(l.id, snapshot(l))); // following a rename is not an edit
+  persist();
+}
+async function saveStages(): Promise<boolean> {
+  if (!stagesDirty()) return true;
+  const json = JSON.stringify(store.stages);
+  try { const r = await api.saveLeadStages(stageRev!, JSON.parse(json)); stageRev = r.rev; savedStages = json; return true; }
+  catch (e: any) {
+    if (!/ 409$/.test(e?.message || '')) return false;
+    try { adoptStages(await api.leadStages()); } catch { return false; }
+    store.stageNotice = "A teammate changed the stages at the same time, so your last stage change wasn't saved. Please make it again."; notify();
+    return true;
+  }
+}
 let timer: any = null;
 let queue: Promise<void> = Promise.resolve();
 function scheduleSync(ms = 500) {
-  if (!store.leads.some(isDirty)) return;
+  if (!stagesDirty() && !store.leads.some(isDirty)) return;
   clearTimeout(timer);
   timer = setTimeout(() => { flushRemote(); }, ms);
 }
@@ -139,9 +172,9 @@ function scheduleSync(ms = 500) {
 export function flushRemote(): Promise<void> {
   clearTimeout(timer);
   queue = queue.then(async () => {
-    let failed = false;
+    let failed = !(await saveStages());
     for (const l of store.leads.filter(isDirty)) {
-      const json = JSON.stringify(boardState(l));
+      const json = snapshot(l);
       try { await api.saveLeadBoard(l.id, JSON.parse(json)); saved.set(l.id, json); } catch { failed = true; }
     }
     if (failed !== store.syncError) { store.syncError = failed; notify(); }
@@ -153,15 +186,17 @@ let version = 0; // discards responses that a newer load or a dismissal overtook
 /** Load intake leads. Leads with unsaved local edits keep them. */
 export async function hydrateRemote(): Promise<void> {
   const mine = ++version;
-  let rows: any;
-  try { rows = await api.leadPipeline(); } catch { return; /* offline / static preview */ }
-  if (mine !== version || !Array.isArray(rows)) return;
-  const names = svc.stages().map((s: any) => s.name);
+  if (stagesDirty()) await flushRemote();
+  const [stages, rows] = await Promise.all([api.leadStages().catch(() => null), api.leadPipeline().catch(() => null)]); // null: offline / static preview
+  if (mine !== version) return;
+  // Skip an answer older than our own save, and never drop an edit that is still being saved.
+  if (stages && (stageRev === null || (stages.rev > stageRev && !stagesDirty()))) { adoptStages(stages); scheduleSync(); notify(); }
+  if (!Array.isArray(rows)) return;
   const current = new Map(store.leads.filter((l: any) => l.remote).map((l: any) => [l.id, l]));
   const remote = rows.map((r: any) => {
-    const l = fromRemote(r, names); const cur: any = current.get(r.id);
+    const l = fromRemote(r, store.stages); const cur: any = current.get(r.id);
     if (cur && isDirty(cur)) Object.assign(l, boardState(cur));
-    else saved.set(l.id, JSON.stringify(boardState(l)));
+    else saved.set(l.id, snapshot(l));
     l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
     return l;
   });

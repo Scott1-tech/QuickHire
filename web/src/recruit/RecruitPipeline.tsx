@@ -9,7 +9,7 @@ import { LeadProfile } from './LeadProfile';
 import { Kanban } from './Kanban';
 import { ActivityBoard, LeadCalendar, LeadList } from './otherViews';
 import { RecruitModals } from './modals';
-import { useRecruit, svc, USERS, SOURCES, SCORE_META, hydrateRemote } from './store';
+import { useRecruit, svc, USERS, SOURCES, SCORE_META, dismissStageNotice, hydrateRemote } from './store';
 import { NO_FILTER, PRESETS, Sort, bucketOf, compareBy, isClosed, matches, outcomeOf } from './boardModel';
 
 const ME = 'NP';
@@ -67,6 +67,8 @@ export default function RecruitPipeline({ go }: { go?: (p: string) => void }) {
     </div>
 
     {store.syncError && <div role="alert" style={{ marginTop: 12, padding: '9px 12px', borderRadius: 10, background: '#FDE7E5', color: '#B3261E', fontSize: 12.5, fontWeight: 600, flex: 'none' }}>Some lead changes aren't saved to the server yet. Retrying — keep this page open.</div>}
+
+    {store.stageNotice && <div role="status" style={{ marginTop: 12, padding: '9px 12px', borderRadius: 10, background: '#FFF4E0', color: '#7A4B00', fontSize: 12.5, fontWeight: 600, flex: 'none', display: 'flex', gap: 10 }}><span style={{ flex: 1 }}>{store.stageNotice}</span><button onClick={dismissStageNotice} style={{ border: 'none', background: 'none', color: 'inherit', font: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>OK</button></div>}
 
     {page !== 'board' ? <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 2px 24px' }}>
       {page === 'dashboard' && <RecruitDashboard onOpen={setOpenId} />}

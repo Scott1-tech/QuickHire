@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ leadPipeline: vi.fn(), saveLeadBoard: vi.fn(), convertLead: vi.fn(), dismissLead: vi.fn() }));
+const api = vi.hoisted(() => ({ leadPipeline: vi.fn(), saveLeadBoard: vi.fn(), convertLead: vi.fn(), dismissLead: vi.fn(), leadStages: vi.fn(), saveLeadStages: vi.fn() }));
 vi.mock('../comms/api', () => ({ api, bg: () => {} }));
 import { flushRemote, hydrateRemote, store, svc } from './store';
 
@@ -10,6 +10,8 @@ beforeEach(async () => {
   await flushRemote();
   Object.values(api).forEach((f) => f.mockReset());
   api.saveLeadBoard.mockResolvedValue({ ok: true });
+  api.leadStages.mockResolvedValue({ rev: 0, stages: null });
+  api.saveLeadStages.mockImplementation(async (rev: number) => ({ rev: rev + 1 }));
   store.leads = store.leads.filter((l: any) => !l.remote);
 });
 
@@ -97,5 +99,59 @@ describe('pipeline stages', () => {
     svc.archive(l.id, 'No response', true);
     svc.moveStage(l.id, 'Pre-Screening');
     expect(l).toMatchObject({ stageName: 'Pre-Screening', archived: false });
+  });
+});
+
+describe('stages shared with the team', () => {
+  // A fresh copy of the store plays the part of one teammate's browser.
+  const browser = async () => { vi.resetModules(); localStorage.clear(); return import('./store'); };
+  const renamed = (stages: any[], from: string, to: string) => stages.map((s) => (s.name === from ? { ...s, name: to } : { ...s }));
+  const id = (m: any, n: string) => m.store.stages.find((s: any) => s.name === n).id;
+
+  it('does not upload untouched default stages, but does upload a change', async () => {
+    const m = await browser(); api.leadPipeline.mockResolvedValue([]);
+    await m.hydrateRemote(); await m.flushRemote();
+    expect(api.saveLeadStages).not.toHaveBeenCalled();
+    m.svc.renameStage(id(m, 'Pre-Screening'), 'Phone Screen'); await m.flushRemote();
+    expect(api.saveLeadStages.mock.calls[0][0]).toBe(0);
+    expect(api.saveLeadStages.mock.calls[0][1].some((s: any) => s.name === 'Phone Screen')).toBe(true);
+  });
+
+  it("follows a teammate's rename without re-saving leads", async () => {
+    const m = await browser();
+    api.leadPipeline.mockResolvedValue([row({ board: { stageName: 'Pre-Screening', stageId: 'role:Pre-Screening' } })]);
+    await m.hydrateRemote();
+    const local = m.store.leads.find((l: any) => !l.remote && l.stageName === 'Pre-Screening');
+    api.leadStages.mockResolvedValue({ rev: 1, stages: renamed(m.store.stages, 'Pre-Screening', 'Phone Screen') });
+    await m.hydrateRemote(); await m.flushRemote();
+    expect([m.svc.lead('r1').stageName, local.stageName]).toEqual(['Phone Screen', 'Phone Screen']);
+    expect(api.saveLeadBoard).not.toHaveBeenCalled(); expect(api.saveLeadStages).not.toHaveBeenCalled();
+  });
+
+  it('moves leads out of a stage a teammate removed or hid, so none disappear', async () => {
+    const m = await browser(); api.leadPipeline.mockResolvedValue([]); await m.hydrateRemote();
+    const local = m.store.leads.find((l: any) => l.stageName === 'Pre-Screening');
+    api.leadStages.mockResolvedValue({ rev: 1, stages: m.store.stages.map((s: any) => ({ ...s, disabled: s.name === 'Pre-Screening' })) });
+    await m.hydrateRemote();
+    expect(local.stageName).toBe('New Lead');
+  });
+
+  it("keeps the teammate's version on a clash and says so", async () => {
+    const m = await browser(); api.leadPipeline.mockResolvedValue([]); await m.hydrateRemote();
+    const theirs = renamed(m.store.stages, 'Approved', 'Cleared');
+    api.saveLeadStages.mockRejectedValueOnce(new Error('PUT /leads/stages → 409')); api.leadStages.mockResolvedValue({ rev: 5, stages: theirs });
+    m.svc.renameStage(id(m, 'Pre-Screening'), 'Mine'); await m.flushRemote();
+    const names = m.store.stages.map((s: any) => s.name);
+    expect(names).toContain('Cleared'); expect(names).not.toContain('Mine');
+    expect(m.store.stageNotice).toMatch(/teammate/); expect(m.store.syncError).toBe(false);
+    m.svc.renameStage(id(m, 'Pre-Screening'), 'Mine'); await m.flushRemote();
+    expect(api.saveLeadStages.mock.lastCall![0]).toBe(5);
+  });
+
+  it('keeps retrying when the server is down', async () => {
+    const m = await browser(); api.leadPipeline.mockResolvedValue([]); await m.hydrateRemote();
+    api.saveLeadStages.mockRejectedValue(new Error('down'));
+    m.svc.addStage('Road Test'); await m.flushRemote(); await m.hydrateRemote();
+    expect(m.store.syncError).toBe(true); expect(m.store.stages.some((s: any) => s.name === 'Road Test')).toBe(true);
   });
 });

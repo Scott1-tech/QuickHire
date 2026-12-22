@@ -40,6 +40,8 @@ export const api = {
   leadInbox: () => req('GET', '/leads/inbox'),
   leadPipeline: () => req('GET', '/leads/pipeline'),
   saveLeadBoard: (id: string, board: any) => req('PUT', `/leads/${id}/board`, board),
+  leadStages: () => req('GET', '/leads/stages'),
+  saveLeadStages: (rev: number, stages: any[]) => req('PUT', '/leads/stages', { rev, stages }),
   convertLead: (id: string, b: any = {}) => req('POST', `/leads/${id}/convert`, b),
   dismissLead: (id: string, b: any = {}) => req('POST', `/leads/${id}/dismiss`, b),
   testLead: (source: string) => req('POST', '/leads/test', { source }),

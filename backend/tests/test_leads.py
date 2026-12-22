@@ -192,3 +192,17 @@ def test_pipeline_excludes_non_leads_and_board_rejects_bad_input(client):
     lid = _lead(client, "board4@ex.com")
     assert client.put(f"/api/leads/{lid}/board", json=[1]).status_code == 400
     assert client.put(f"/api/leads/{lid}/board", json={"x": "a" * 300000}).status_code == 413
+
+
+def test_stages_are_shared_and_stale_edits_are_refused(client):
+    first = client.get("/api/leads/stages").json()
+    assert first == {"rev": 0, "stages": None}
+    a, b = {"id": "a", "name": "New", "order": 0, "color": "#39A8EF"}, {"id": "b", "name": "Road Test", "order": 1, "color": "red"}
+    assert client.put("/api/leads/stages", json={"rev": 0, "stages": [a, b]}).json() == {"rev": 1}
+    got = client.get("/api/leads/stages").json()
+    assert [s["name"] for s in got["stages"]] == ["New", "Road Test"]
+    assert [s["color"] for s in got["stages"]] == ["#39A8EF", None]
+    assert client.put("/api/leads/stages", json={"rev": 0, "stages": [a]}).status_code == 409
+    for bad in ([], [a, {**b, "name": "New"}], [{**a, "disabled": True}], [{**a, "order": "x"}], "x", [1]):
+        assert client.put("/api/leads/stages", json={"rev": 1, "stages": bad}).status_code == 400
+    assert client.get("/api/leads/stages").json()["rev"] == 1
