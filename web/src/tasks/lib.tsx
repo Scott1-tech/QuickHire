@@ -1,5 +1,6 @@
 import React from 'react';
 import { Hover } from '../lib/dc';
+import { useEscape } from '../shell/useEscape';
 
 /* ============================ Design tokens ============================ */
 export const T = {
@@ -255,6 +256,7 @@ export function MenuItem({ icon, label, onClick, danger, trailing }: any) {
 export function Menu({ trigger, children, align = 'left', width = 200 }: any) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLSpanElement>(null);
+  useEscape(() => setOpen(false), open);
   React.useEffect(() => {
     if (!open) return;
     const h = (e: any) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -309,7 +311,7 @@ export function useToasts() {
 export function ToastHost({ toasts }: any) {
   const conf: any = { success: ['rgba(52,199,89,0.16)', '#248A3D', 'check'], info: ['rgba(0,122,255,0.14)', '#0066CC', 'checkCircle'], warning: ['rgba(255,159,10,0.18)', '#A05A00', 'alert'], danger: ['rgba(255,59,48,0.14)', '#C62820', 'alert'] };
   return <div style={{ position: 'fixed', top: 18, right: 18, zIndex: 200, display: 'flex', flexDirection: 'column', gap: 10, width: 320, maxWidth: '90vw', pointerEvents: 'none' }}>
-    {toasts.map((t: any) => { const c = conf[t.kind] || conf.success; return (
+    {toasts.map((t: any) => { const c = conf[t.kind === 'error' ? 'danger' : t.kind] || conf.success; return (
       <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '12px 14px', background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(20px)', border: '1px solid rgba(0,0,0,0.08)', borderRadius: 13, boxShadow: '0 12px 30px rgba(0,0,0,0.12)', animation: 'qhToastIn .24s ease' }}>
         <span style={{ width: 22, height: 22, flex: 'none', borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: c[0], color: c[1] }}><Icon name={c[2]} size={14} /></span>
         <div style={{ fontSize: 13.5, fontWeight: 600 }}>{t.title}</div>

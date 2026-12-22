@@ -6,6 +6,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# Fonts for signed PDFs, so names in any alphabet print correctly.
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+
 # Install backend dependencies first for better layer caching.
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt

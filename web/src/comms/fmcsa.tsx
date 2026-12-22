@@ -2,6 +2,8 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, SegTabs, useToasts, ToastHost } from '../tasks/lib';
 import { useComms, svc, fmtWhen } from './store';
+import { useEscape } from '../shell/useEscape';
+import { showUndo } from '../shell/undo';
 
 const OK = '#34C759', WARN = '#FF9500', ERR = '#FF3B30', PRI = '#007AFF';
 
@@ -52,7 +54,7 @@ export function FmcsaResearch({ onClose }: any) {
   const [result, setResult] = React.useState<any>(null);
   const [searched, setSearched] = React.useState(false);
 
-  React.useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+  useEscape(onClose);
 
   const run = (kind: string) => {
     const query: any = kind === 'dot' ? { dot: q } : kind === 'mc' ? { mc: q } : { q, state };
@@ -109,7 +111,7 @@ export function FmcsaResearch({ onClose }: any) {
                 <div style={{ flex: 1 }}><div style={{ fontSize: 14.5, fontWeight: 650 }}>{w.name}</div><div style={{ fontSize: 12, color: T.faint }}>DOT {w.dotNumber} · {w.mcNumber} · checked {fmtWhen(w.lastChecked)} ago</div></div>
                 {authChip(w.authorityStatus)}
                 <Hover as="button" onClick={() => { const ch = svc.checkWatch(w.id); toast(ch ? `Change detected: ${ch.field}` : 'No change', ch ? 'warning' : 'success'); }} style={{ height: 32, padding: '0 12px', fontSize: 12.5, fontWeight: 600, background: '#fff', border: `1px solid ${T.border}`, borderRadius: 9, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.04)' }}>Check now</Hover>
-                <Hover as="button" onClick={() => svc.removeWatch(w.id)} style={{ width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'transparent', borderRadius: 8, color: T.faint, cursor: 'pointer' }} hover={{ background: 'rgba(255,59,48,0.08)', color: ERR }}><Icon name="trash" size={15} /></Hover>
+                <Hover as="button" aria-label={`Remove ${w.name} from watchlist`} title="Remove from watchlist" onClick={() => { const idx = store.watchlist.indexOf(w); svc.removeWatch(w.id); showUndo(`${w.name} removed from watchlist`, () => svc.restoreWatch(w, idx), { kind: 'warning' }); }} style={{ width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'transparent', borderRadius: 8, color: T.faint, cursor: 'pointer' }} hover={{ background: 'rgba(255,59,48,0.08)', color: ERR }}><Icon name="trash" size={15} /></Hover>
               </div>
               {w.change && <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${T.hair}`, fontSize: 12.5, color: '#A05A00', background: 'rgba(255,149,0,0.08)', borderRadius: 10, padding: '9px 12px' }}><Icon name="alert" size={14} />{w.change.field}: <b>{w.change.before}</b><Icon name="arrowRight" size={12} /><b>{w.change.after}</b> · task created</div>}
             </div>)}

@@ -1,10 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import QuickHire from './QuickHire';
+import { Boot } from './shell/Boot';
 import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <QuickHire />
+    <Boot />
   </React.StrictMode>,
 );

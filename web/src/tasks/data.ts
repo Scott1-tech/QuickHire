@@ -1,8 +1,10 @@
 import { iso, addDays } from './lib';
+import { EVERYONE, MY_ID, MY_NAME, session } from '../shell/session';
 
-export const ME = { name: 'John McCollins', initials: 'JM' };
+// The signed-in user — the same person the shell, phone and pipelines act as.
+export const ME = { name: MY_NAME, initials: MY_ID };
 
-export const PEOPLE = [
+const EXAMPLE_PEOPLE = [
   { name: 'John McCollins', initials: 'JM' },
   { name: 'Nina Patel', initials: 'NP' },
   { name: 'Dana Reed', initials: 'DR' },
@@ -10,7 +12,9 @@ export const PEOPLE = [
   { name: 'Mark Hill', initials: 'MH' },
   { name: 'Ben Adams', initials: 'BA' },
 ];
-export const nameOf = (i: string) => (PEOPLE.find((p) => p.initials === i) || { name: i }).name;
+/** The team; with real accounts it follows Settings → Users & Roles. */
+export const PEOPLE: { name: string; initials: string }[] = session ? session.team.filter((m) => m.status !== 'disabled').map((m) => ({ name: m.name, initials: m.code })) : EXAMPLE_PEOPLE;
+export const nameOf = (i: string) => (PEOPLE.find((p) => p.initials === i) || EVERYONE.find((m) => m.code === i) || { name: i }).name;
 
 export const CARRIERS = ['Grand One LLC', 'DT National Transportation', 'Premier Trucking Group', 'RMR Transport'];
 

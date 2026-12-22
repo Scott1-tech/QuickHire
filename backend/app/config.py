@@ -73,3 +73,6 @@ def email_enabled() -> bool:
 
 def sms_enabled() -> bool:
     return bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM)
+
+# E-sign: address of an RFC 3161 timestamp service that vouches for signing times
+ESIGN_TSA_URL = os.environ.get("ESIGN_TSA_URL", "")

@@ -4,6 +4,7 @@ import { T, Icon, Btn, Toggle, Menu, MenuItem, useToasts, ToastHost } from '../t
 import { useComms, svc, fmtWhen } from './store';
 import { FmcsaResearch } from './fmcsa';
 import { api } from './api';
+import { PhoneCallingSettings } from '../phone/PhoneSettings';
 
 const OK = '#34C759', WARN = '#FF9500', PRI = '#007AFF';
 
@@ -82,7 +83,7 @@ function LeadSources() {
       auto-contacted, so cold-lead texting stays TCPA-safe. Convert a lead to send the application link.
     </p>
 
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 24 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 14, marginBottom: 24 }}>
       {sources.map((s: any) => {
         const m = SOURCE_META[s.type] || { mark: (s.type || '?').slice(0, 2).toUpperCase(), bg: '#8E8E9314', fg: '#8E8E93', blurb: '' };
         return <Card key={s.type}>
@@ -144,22 +145,24 @@ function RingCentralSettings() {
     <p style={{ margin: '0 0 20px', fontSize: 14, color: T.muted }}>Phone, SMS, voicemail and call logging across multiple numbers.</p>
 
     <Card style={{ marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <span style={{ width: 40, height: 40, borderRadius: 10, background: '#FF6B0014', color: '#FF6B00', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>RC</span>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: '1 1 180px', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 650 }}><StatusDot status={acc.status} />{acc.status === 'connected' ? 'Connected' : acc.status}</div>
           <div style={{ fontSize: 12.5, color: T.faint, marginTop: 2 }}>Last sync {fmtWhen(acc.lastSyncAt)} ago</div>
         </div>
         <Btn variant="secondary" icon="message" onClick={() => { svc.testSms('rc1'); toast('Test SMS sent from Recruiting Main', 'success'); }}>Test SMS</Btn>
         <Btn variant="secondary" icon="refresh" onClick={() => { svc.syncNumbers(); toast('Numbers synced', 'success'); }}>Sync numbers</Btn>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 16, marginTop: 18, paddingTop: 16, borderTop: `1px solid ${T.hair}` }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 16, marginTop: 18, paddingTop: 16, borderTop: `1px solid ${T.hair}` }}>
         <Field label="Account ID">{acc.accountId}</Field>
         <Field label="Extension ID">{acc.extensionId}</Field>
         <Field label="Webhook"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><StatusDot status={acc.webhookStatus} />{acc.webhookStatus}</span></Field>
         <Field label="Last sync">{fmtWhen(acc.lastSyncAt)} ago</Field>
       </div>
     </Card>
+
+    <PhoneCallingSettings />
 
     <Card style={{ padding: 0, overflow: 'hidden' }}>
       <div style={{ padding: '14px 18px', fontSize: 15, fontWeight: 650 }}>Phone Numbers</div>
@@ -197,9 +200,9 @@ function EmailSettings() {
     <p style={{ margin: '0 0 20px', fontSize: 14, color: T.muted }}>Multi-inbox email for recruiting, safety, compliance and dispatch.</p>
 
     <Card style={{ marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <span style={{ width: 40, height: 40, borderRadius: 10, background: '#EA433514', color: '#EA4335', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="mail" size={20} /></span>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: '1 1 180px', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 650 }}><StatusDot status={acc.status} />Connected</div>
           <div style={{ fontSize: 12.5, color: T.faint, marginTop: 2 }}>{store.emailInboxes.length} inboxes · last sync {fmtWhen(acc.lastSyncAt)} ago</div>
         </div>
@@ -208,7 +211,7 @@ function EmailSettings() {
         </Menu>
         <Btn variant="secondary" icon="send" onClick={() => { svc.testEmail('em1'); toast('Test email sent', 'success'); }}>Test email</Btn>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 16, marginTop: 18, paddingTop: 16, borderTop: `1px solid ${T.hair}` }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 16, marginTop: 18, paddingTop: 16, borderTop: `1px solid ${T.hair}` }}>
         <Field label="Default sender">{def?.emailAddress}</Field>
         <Field label="Connected inboxes">{store.emailInboxes.length}</Field>
         <Field label="Signature">{def?.signature?.slice(0, 28)}…</Field>
@@ -256,9 +259,9 @@ function FmcsaSettings() {
     </div>
 
     <Card style={{ marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <span style={{ width: 40, height: 40, borderRadius: 10, background: '#1F4E9614', color: '#1F4E96', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="shield" size={20} /></span>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: '1 1 180px', minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 650 }}><StatusDot status={acc.status} />{acc.dataMode === 'demo' ? 'Demo mode (public dataset)' : acc.dataMode === 'api' ? 'API connected' : 'Public dataset'}</div>
           <div style={{ fontSize: 12.5, color: T.faint, marginTop: 2 }}>Last sync {fmtWhen(acc.lastSyncAt)} ago · PSP & Clearinghouse require authorized consent</div>
         </div>
@@ -267,7 +270,7 @@ function FmcsaSettings() {
     </Card>
 
     <Card style={{ marginBottom: 16 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 14 }}>
         <div><div style={labelStyle}>API key / webKey</div><input value={acc.webKey} onChange={(e) => set({ webKey: e.target.value })} placeholder="Enter FMCSA webKey" style={input} /></div>
         <div><div style={labelStyle}>Data mode</div>
           <Menu width={220} trigger={<Hover as="div" style={{ ...input, display: 'flex', alignItems: 'center', cursor: 'pointer' }} hover={{ borderColor: 'rgba(0,0,0,0.18)' }}><span style={{ flex: 1, textTransform: 'capitalize' }}>{acc.dataMode}</span><Icon name="chevronDown" size={14} /></Hover>}>

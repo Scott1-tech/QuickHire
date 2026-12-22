@@ -1,3 +1,4 @@
+import { MY_NAME } from '../shell/session';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Avatar, SegTabs, useToasts, ToastHost } from '../tasks/lib';
@@ -66,19 +67,19 @@ export default function AnnaWorkspace({ go }: { go?: (page: string, payload?: an
   return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: T.bg }}>
     <ToastHost toasts={toasts} />
     {/* header */}
-    <div style={{ flex: 'none', padding: '22px 28px 0' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+    <div style={{ flex: 'none', padding: 'clamp(16px, 4vw, 22px) clamp(16px, 4vw, 28px) 0' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <span style={{ width: 44, height: 44, flex: 'none', borderRadius: 12, background: 'linear-gradient(135deg,#007AFF,#5856D6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="sparkles" size={22} /></span>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ flex: '1 1 200px', minWidth: 0 }}>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, letterSpacing: '-0.02em' }}>Anna</h1>
           <p style={{ margin: '2px 0 0', fontSize: 13.5, color: T.muted }}>Driver qualification & carrier matching — intake, screening, and compliance.</p>
         </div>
         <ConnBadge conn={conn} go={go} />
       </div>
-      <div style={{ marginTop: 16 }}><SegTabs tabs={tabs} value={tab} onChange={setTab} /></div>
+      <div style={{ marginTop: 16, maxWidth: '100%', overflowX: 'auto' }}><SegTabs tabs={tabs} value={tab} onChange={setTab} /></div>
     </div>
     {/* body */}
-    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 28px 28px' }}>
+    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px clamp(16px, 4vw, 28px) 28px' }}>
       {tab === 'assistant' && <AssistantTab conn={conn} go={go} />}
       {tab === 'intake' && <IntakeTab conn={conn} toast={toast} />}
       {tab === 'portfolios' && <PortfoliosTab toast={toast} />}
@@ -366,8 +367,8 @@ function PortfolioDrawer({ id, onClose, onChange, toast }: any) {
           {/* decision */}
           {p.carrier && <Section title="Recruiter decision" icon="checkCircle">
             <div style={{ display: 'flex', gap: 8 }}>
-              <Btn variant="primary" icon="check" onClick={() => act(() => annaApi.decision(p.id, { decision: 'approved', by: 'Nina Patel' }), 'Driver approved.')}>Approve</Btn>
-              <Btn icon="x" onClick={() => act(() => annaApi.decision(p.id, { decision: 'rejected', by: 'Nina Patel' }), 'Driver rejected.')}>Reject</Btn>
+              <Btn variant="primary" icon="check" onClick={() => act(() => annaApi.decision(p.id, { decision: 'approved', by: MY_NAME }), 'Driver approved.')}>Approve</Btn>
+              <Btn icon="x" onClick={() => act(() => annaApi.decision(p.id, { decision: 'rejected', by: MY_NAME }), 'Driver rejected.')}>Reject</Btn>
             </div>
           </Section>}
           {/* outcome */}

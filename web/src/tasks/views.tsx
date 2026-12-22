@@ -92,7 +92,7 @@ export function ListView({ tasks, grouping, selected, onToggle, onToggleMany }: 
           {open && g.items.map((t: any) => {
             const done = t.status === 'complete';
             const sel = selected.has(t.id);
-            return <Hover key={t.id} onClick={() => ctx.openTask(t.id)} style={{ display: 'grid', gridTemplateColumns: COLS, gap: 10, alignItems: 'center', padding: '0 16px', height: 52, borderBottom: `1px solid ${T.hair}`, background: sel ? 'rgba(0,122,255,0.04)' : '#fff', cursor: 'pointer', fontSize: 13 }} hover={{ background: sel ? 'rgba(0,122,255,0.06)' : T.hover }}>
+            return <Hover key={t.id} onClick={() => ctx.openTask(t.id)} style={{ display: 'grid', gridTemplateColumns: COLS, gap: 10, alignItems: 'center', padding: '0 16px', height: 'var(--qh-row-h, 52px)', borderBottom: `1px solid ${T.hair}`, background: sel ? 'rgba(0,122,255,0.04)' : '#fff', cursor: 'pointer', fontSize: 13 }} hover={{ background: sel ? 'rgba(0,122,255,0.06)' : T.hover }}>
               <Square on={sel} onClick={() => onToggle(t.id)} />
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, minWidth: 0 }} onClick={(e) => e.stopPropagation()}>
                 <CheckCircle done={done} onClick={() => ctx.toggleComplete(t.id)} />
@@ -326,7 +326,7 @@ export function MyWorkView({ tasks, me }: any) {
         <span style={{ fontSize: 11.5, fontWeight: 600, color: T.muted, background: '#F2F2F7', borderRadius: 999, padding: '1px 8px' }}>{sec.items.length}</span>
       </div>
       {sec.items.length === 0 ? <div style={{ padding: '4px 16px 16px', color: T.faint, fontSize: 12.5 }}>{sec.key === 'overdue' ? "Nothing overdue. You're caught up." : 'Nothing here.'}</div> : sec.items.map((t: any) => (
-        <Hover key={t.id} onClick={() => ctx.openTask(t.id)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '11px 16px', borderTop: `1px solid ${T.hair}`, cursor: 'pointer' }} hover={{ background: T.hover }}>
+        <Hover key={t.id} onClick={() => ctx.openTask(t.id)} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: 'var(--qh-row-py, 11px) 16px', borderTop: `1px solid ${T.hair}`, cursor: 'pointer' }} hover={{ background: T.hover }}>
           <CheckCircle done={t.status === 'complete'} onClick={() => ctx.toggleComplete(t.id)} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textDecoration: t.status === 'complete' ? 'line-through' : 'none', color: t.status === 'complete' ? T.faint : T.text }}>{t.title}</div>

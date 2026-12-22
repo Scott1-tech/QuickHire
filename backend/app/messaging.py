@@ -165,12 +165,13 @@ async def send_sms(to, name, link) -> dict:
 
 
 # ── Carrier invite (generic deliver helpers) ─────────────────────────────────
-async def deliver_email(to, subject, html, text=None) -> dict:
+async def deliver_email(to, subject, html, text=None, reply_to=None) -> dict:
+    reply_to = reply_to or config.REPLY_TO_EMAIL or None
     if config.RESEND_API_KEY:
         try:
             payload = {"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html, "text": text}
-            if config.REPLY_TO_EMAIL:
-                payload["reply_to"] = config.REPLY_TO_EMAIL
+            if reply_to:
+                payload["reply_to"] = reply_to
             r = await _resend_send(payload)
             if r.is_success:
                 return {"sent": True, "provider": "resend"}
@@ -179,7 +180,7 @@ async def deliver_email(to, subject, html, text=None) -> dict:
             return {"sent": False, "provider": "resend", "reason": "Resend error: " + str(e)}
     if config.SMTP_HOST:
         try:
-            _smtp_send(to, subject, html, text, config.REPLY_TO_EMAIL or None)
+            _smtp_send(to, subject, html, text, reply_to)
             return {"sent": True, "provider": "smtp"}
         except Exception as e:  # noqa: BLE001
             return {"sent": False, "provider": "smtp", "reason": "SMTP error: " + str(e)}

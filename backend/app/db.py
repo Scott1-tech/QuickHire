@@ -8,6 +8,7 @@ mirror of the old ``readAll()/upsert()`` helpers while running on Postgres.
 """
 import os
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -23,6 +24,17 @@ if config.DATABASE_IS_SQLITE:
     os.makedirs(config.DATA_DIR, exist_ok=True)
 
 engine = create_async_engine(config.DATABASE_URL, future=True, pool_pre_ping=True)
+
+if config.DATABASE_IS_SQLITE:
+    # Several people (and the background loop) use the app at once: let readers
+    # and a writer overlap, and have writers queue instead of failing.
+    @event.listens_for(engine.sync_engine, "connect")
+    def _sqlite_setup(conn, _record):
+        cur = conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.execute("PRAGMA busy_timeout=15000")
+        cur.close()
+
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import {
   T, Icon, Avatar, StatusChip, PriorityFlag, SourceChip, TagChip, CheckCircle, Btn, TruckStatusChip,
@@ -7,6 +8,9 @@ import {
   useTasksCtx,
 } from './lib';
 import { PEOPLE, nameOf, TAGS, CARRIERS, TRUCKS, CARRIER_MC } from './data';
+import { useEscape } from '../shell/useEscape';
+import { findLinkedRecord } from './sync';
+import { openRecord } from '../phone/nav';
 
 /* ---- @mention rendering ---- */
 function MentionText({ text }: { text: string }) {
@@ -156,10 +160,12 @@ export function TaskDetail({ task, onClose }: any) {
   const [showHistory, setShowHistory] = React.useState(false);
   const [narrow, setNarrow] = React.useState(typeof window !== 'undefined' && window.innerWidth < 880);
   React.useEffect(() => { setTitle(task.title); setDesc(task.description || ''); }, [task.id]);
-  React.useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+  useEscape(onClose);
   React.useEffect(() => { const h = () => setNarrow(window.innerWidth < 880); window.addEventListener('resize', h); return () => window.removeEventListener('resize', h); }, []);
 
   const update = (patch: any) => ctx.updateTask(task.id, patch);
+  const linked = findLinkedRecord(task);
+  const openLinked = () => { if (linked && openRecord(linked.kind, linked.id)) onClose(); else ctx.toast(task.related ? `${task.related} isn’t linked to a driver or lead` : 'No related record', 'info'); };
   const checkDone = task.checklist.filter((c: any) => c.done).length;
   const info = dueInfo(task);
   const dueOpts = [['Today', 0], ['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7], ['No date', null]] as any[];
@@ -185,7 +191,7 @@ export function TaskDetail({ task, onClose }: any) {
           {(close: any) => <>
             <MenuItem icon="checkCircle" label={task.status === 'complete' ? 'Reopen' : 'Mark complete'} onClick={() => { ctx.toggleComplete(task.id); close(); }} />
             <MenuItem icon="copy" label="Duplicate" onClick={() => { ctx.duplicateTask(task.id); close(); }} />
-            <MenuItem icon="user" label="Open related" onClick={() => { ctx.toast('Opening ' + (task.related || 'record'), 'info'); close(); }} />
+            <MenuItem icon="user" label="Open related" onClick={() => { close(); openLinked(); }} />
             <MenuItem icon="snooze" label="Snooze 1 day" onClick={() => { update({ due: iso(addDays(task.due ? new Date(task.due) : new Date(), 1)) }); ctx.toast('Snoozed 1 day', 'info'); close(); }} />
             <div style={{ height: 1, background: T.hair, margin: '6px 4px' }} />
             <MenuItem icon="trash" label="Delete" danger onClick={() => { ctx.deleteTask(task.id); close(); }} />
@@ -214,7 +220,9 @@ export function TaskDetail({ task, onClose }: any) {
               <Row icon="user" label="Assignee"><AssigneeSelect value={task.assignee} people={PEOPLE} onChange={(v: string) => update({ assignee: v })} size={24} /></Row>
               <Row icon="flag" label="Priority"><PrioritySelect value={task.priority} onChange={(v: string) => update({ priority: v })} /></Row>
               <Row icon="clock" label="Track time"><Hover as="button" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, padding: '0 9px', borderRadius: 8, border: 'none', background: 'transparent', color: T.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="clock" size={14} />Start</Hover></Row>
-              <Row icon={task.relatedType ? RELATED_ICON[task.relatedType] : 'link'} label="Related to">{task.related ? <span style={{ fontWeight: 600 }}>{task.related}</span> : <span style={{ color: T.faint }}>—</span>}</Row>
+              <Row icon={task.relatedType ? RELATED_ICON[task.relatedType] : 'link'} label="Related to">{task.related ? (linked
+                ? <button type="button" onClick={openLinked} title={`Open ${linked.name}`} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: '#007AFF', cursor: 'pointer' }}>{task.related}</button>
+                : <span style={{ fontWeight: 600 }}>{task.related}</span>) : <span style={{ color: T.faint }}>—</span>}</Row>
               <Row icon="zap" label="Source"><SourceChip source={task.source} /></Row>
             </div>
           </div>
@@ -312,8 +320,9 @@ export function TaskDetail({ task, onClose }: any) {
 
 /* ============================ NEW TASK MODAL ============================ */
 export function NewTaskModal({ onClose, onCreate, initial }: any) {
-  const [f, setF] = React.useState<any>({ title: '', description: '', relatedType: '', related: '', carrier: '', assignee: 'NP', status: (initial && initial.status) || 'todo', priority: 'normal', due: null, tags: [], checklist: [] as any[] });
+  const [f, setF] = React.useState<any>({ title: '', description: '', relatedType: '', related: '', carrier: '', assignee: MY_ID, status: (initial && initial.status) || 'todo', priority: 'normal', due: null, tags: [], checklist: [] as any[] });
   const [check, setCheck] = React.useState('');
+  useEscape(onClose);
   const set = (patch: any) => setF((s: any) => ({ ...s, ...patch }));
   const dueOpts = [{ value: null, label: 'No date' }, { value: iso(addDays(new Date(), 0)), label: 'Today' }, { value: iso(addDays(new Date(), 1)), label: 'Tomorrow' }, { value: iso(addDays(new Date(), 3)), label: 'In 3 days' }, { value: iso(addDays(new Date(), 7)), label: 'Next week' }];
 
@@ -361,6 +370,7 @@ export function NewTaskModal({ onClose, onCreate, initial }: any) {
 
 /* ============================ TEMPLATES DRAWER ============================ */
 export function TemplatesDrawer({ templates, onClose, onUse }: any) {
+  useEscape(onClose);
   return <>
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,0.22)', backdropFilter: 'blur(3px)', animation: 'qhFade .18s ease' }} />
     <aside onClick={(e) => e.stopPropagation()} style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 460, maxWidth: '100vw', zIndex: 121, background: '#fff', borderLeft: `1px solid ${T.border}`, boxShadow: '-12px 0 40px rgba(0,0,0,0.12)', display: 'flex', flexDirection: 'column', animation: 'qhSheetIn .22s ease' }}>

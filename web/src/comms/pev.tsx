@@ -2,6 +2,7 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, Toggle, SegTabs, useToasts, ToastHost } from '../tasks/lib';
 import { useComms, svc, fmtWhen, PEV_STATUS } from './store';
+import { showUndo } from '../shell/undo';
 
 const OK = '#34C759', WARN = '#FF9500', ERR = '#FF3B30', PRI = '#007AFF', TS = '#0B7285';
 
@@ -85,7 +86,7 @@ function EmployerCard({ e, onSend, toast }: any) {
       <Menu align="right" width={170} trigger={<Hover as="button" style={{ width: 32, height: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${T.border}`, background: '#fff', borderRadius: 9, color: T.muted, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="more" size={16} /></Hover>}>
         {(close: any) => <>
           <MenuItem icon="listChecks" label="Create task" onClick={() => { svc._task({ title: `Follow up PEV — ${e.employer.legalName}`, contactId: e.contactId, tags: ['PEV'] }); toast('Task created', 'success'); close(); }} />
-          <MenuItem icon="trash" label="Remove" danger onClick={() => { svc.removeEmployer(e.id); close(); }} />
+          <MenuItem icon="trash" label="Remove" danger onClick={() => { close(); const idx = svc.removeEmployer(e.id); showUndo(`${e.employer?.legalName || 'Employer'} removed`, () => svc.restoreEmployer(e, idx), { kind: 'warning' }); }} />
         </>}
       </Menu>
     </div>

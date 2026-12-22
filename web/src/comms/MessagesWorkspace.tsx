@@ -1,10 +1,17 @@
 import React from 'react';
+import { MY_NAME } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, Avatar, Toggle, useToasts, ToastHost, avatarColor, initials } from '../tasks/lib';
 import { useComms, svc, fmtWhen, fmtClock, CALL_OUTCOMES, MSG_STATUS } from './store';
+import { PhoneLink } from '../phone/PhoneLink';
+import { callNumber } from '../phone/store';
+import { usePersistentState } from '../shell/prefs';
+import { CopyText } from '../shell/CopyText';
+import { TimeAgo } from '../shell/TimeAgo';
+import { useViewportWidth } from '../pipes/ui';
 
 const WARN = '#FF9500', OK = '#34C759', ERR = '#FF3B30', PRI = '#007AFF';
-const ME = 'Nina Patel';
+const ME = MY_NAME;
 const CHAN: Record<string, any> = {
   sms: { icon: 'message', color: PRI, label: 'SMS' },
   email: { icon: 'mail', color: '#5856D6', label: 'Email' },
@@ -17,10 +24,14 @@ const fillTpl = (s: string, c: any, sig = '') => (s || '').replace(/{name}/g, c?
 export default function MessagesWorkspace() {
   const store = useComms();
   const { toasts, toast } = useToasts();
-  const [filter, setFilter] = React.useState('all');
+  // remembered between visits: inbox filter, open conversation and composer channel
+  const [filter, setFilter] = usePersistentState('qh_msgs_filter_v1', 'all', (v) => typeof v === 'string');
   const [search, setSearch] = React.useState('');
-  const [sel, setSel] = React.useState<string>(store.contacts[0]?.id);
-  const [tab, setTab] = React.useState<'sms' | 'email' | 'internal_note' | 'call'>('sms');
+  const [sel, setSel] = usePersistentState<string>('qh_msgs_sel_v1', store.contacts[0]?.id, (v) => typeof v === 'string' && store.contacts.some((x) => x.id === v));
+  const [tab, setTab] = usePersistentState<'sms' | 'email' | 'internal_note' | 'call'>('qh_msgs_tab_v1', 'sms', (v) => ['sms', 'email', 'internal_note', 'call'].includes(v));
+  const vw = useViewportWidth();
+  const narrow = vw < 760;
+  const [mobileThread, setMobileThread] = React.useState(false);
   const [fromRc, setFromRc] = React.useState<string>('');
   const [fromEmail, setFromEmail] = React.useState<string>('');
   const [smsBody, setSmsBody] = React.useState('');
@@ -70,26 +81,33 @@ export default function MessagesWorkspace() {
 
   const chip = (active: boolean) => ({ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 11px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer', flex: 'none', border: active ? '1px solid #007AFF' : '1px solid rgba(0,0,0,0.10)', background: active ? 'rgba(0,122,255,0.08)' : '#fff', color: active ? '#007AFF' : '#6E6E73' });
 
+  const showList = !narrow || !mobileThread;
+  const showThread = !narrow || mobileThread;
   return <div style={{ display: 'flex', height: '100%', overflow: 'hidden', background: T.bg }}>
     {/* ============ LEFT: conversation list ============ */}
-    <div style={{ width: 312, flex: 'none', borderRight: `1px solid ${T.border}`, background: '#fff', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ width: narrow ? '100%' : 312, flex: 'none', borderRight: narrow ? 'none' : `1px solid ${T.border}`, background: '#fff', display: showList ? 'flex' : 'none', flexDirection: 'column' }}>
       <div style={{ padding: '16px 16px 10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}><h1 style={{ margin: 0, fontSize: 20, fontWeight: 700, letterSpacing: '-0.01em' }}>Messages</h1><Icon name="inbox" size={18} style={{ color: T.faint }} /></div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 34, padding: '0 11px', marginTop: 12, background: '#F2F2F7', borderRadius: 10 }}>
           <Icon name="search" size={15} style={{ color: T.faint }} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search conversations" style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 13, fontFamily: 'inherit' }} />
+          <input data-qh-search value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search conversations" style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: 13, fontFamily: 'inherit' }} />
         </div>
       </div>
       <div style={{ display: 'flex', gap: 6, padding: '0 14px 10px', overflowX: 'auto' }}>
         {filters.map(([k, l]) => <button key={k} onClick={() => setFilter(k)} style={chip(filter === k)}>{l}</button>)}
       </div>
       <div style={{ flex: 1, overflowY: 'auto' }}>
-        {list.length === 0 && <div style={{ color: T.faint, fontSize: 13, padding: 20, textAlign: 'center' }}>No conversations.</div>}
+        {list.length === 0 && <div style={{ color: T.faint, fontSize: 13, padding: '28px 20px', textAlign: 'center' }}>
+          <div style={{ fontWeight: 650, color: T.muted, marginBottom: 4 }}>{filter !== 'all' || search ? 'No conversations match' : 'No conversations yet'}</div>
+          {filter !== 'all' || search
+            ? <button onClick={() => { setFilter('all'); setSearch(''); }} style={{ marginTop: 8, height: 32, padding: '0 12px', borderRadius: 9, border: '1px solid rgba(0,0,0,0.12)', background: '#fff', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Show all conversations</button>
+            : 'Texts, emails and calls with drivers show up here.'}
+        </div>}
         {list.map((cv) => { const via = cv.last.channel === 'email' ? store.emailInboxes.find((i) => i.id === cv.last.via)?.label : store.rcNumbers.find((n) => n.id === cv.last.via)?.label; const ch = CHAN[cv.last.channel]; const active = cv.ct.id === sel; return (
-          <button key={cv.ct.id} onClick={() => setSel(cv.ct.id)} style={{ display: 'flex', alignItems: 'flex-start', gap: 11, width: '100%', textAlign: 'left', padding: '11px 16px', border: 'none', borderLeft: active ? '3px solid #007AFF' : '3px solid transparent', background: active ? 'rgba(0,122,255,0.05)' : 'transparent', cursor: 'pointer' }}>
+          <button key={cv.ct.id} onClick={() => { setSel(cv.ct.id); if (narrow) setMobileThread(true); }} style={{ display: 'flex', alignItems: 'flex-start', gap: 11, width: '100%', textAlign: 'left', padding: '11px 16px', border: 'none', borderLeft: active ? '3px solid #007AFF' : '3px solid transparent', background: active ? 'rgba(0,122,255,0.05)' : 'transparent', cursor: 'pointer' }}>
             <Avatar name={cv.ct.name} size={38} />
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}><span style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cv.ct.name}</span><span style={{ fontSize: 11, color: T.faint, flex: 'none' }}>{fmtWhen(cv.last.time)}</span></div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}><span style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cv.ct.name}</span><TimeAgo iso={cv.last.time} format={fmtWhen} style={{ fontSize: 11, color: T.faint, flex: 'none' }} /></div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: ch.color, flex: 'none' }}><Icon name={ch.icon} size={11} /></span>
                 <span style={{ fontSize: 12, color: T.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cv.last.channel === 'internal_note' ? 'Note: ' : ''}{cv.last.subject ? cv.last.subject + ' — ' : ''}{cv.last.body}</span>
@@ -106,23 +124,24 @@ export default function MessagesWorkspace() {
     </div>
 
     {/* ============ CENTER: thread + composer ============ */}
-    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', background: T.bg }}>
+    <div style={{ flex: 1, minWidth: 0, display: showThread ? 'flex' : 'none', flexDirection: 'column', background: T.bg }}>
       {c && <>
-        <div style={{ height: 60, flex: 'none', display: 'flex', alignItems: 'center', gap: 12, padding: '0 20px', background: 'rgba(255,255,255,0.86)', backdropFilter: 'blur(20px)', borderBottom: `1px solid ${T.border}` }}>
+        <div style={{ height: 60, flex: 'none', display: 'flex', alignItems: 'center', gap: narrow ? 8 : 12, padding: narrow ? '0 10px' : '0 20px', background: 'rgba(255,255,255,0.86)', backdropFilter: 'blur(20px)', borderBottom: `1px solid ${T.border}` }}>
+          {narrow && <Hover as="button" onClick={() => setMobileThread(false)} aria-label="Back to conversations" title="Back" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="chevronLeft" size={18} /></Hover>}
           <Avatar name={c.name} size={36} />
-          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 650 }}>{c.name}</div><div style={{ fontSize: 12, color: T.faint }}>{c.phone} · {c.email}</div></div>
-          <Hover as="button" onClick={() => { setTab('call'); doCall('connected'); }} title="Call" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="phone" size={17} /></Hover>
+          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div><div style={{ fontSize: 12, color: T.faint, display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden' }}><PhoneLink phone={c.phone} name={c.name} recordId={c.id} kind={c.kind === 'lead' ? 'lead' : 'driver'} />{!narrow && <> · <CopyText text={c.email} href={`mailto:${c.email}`} label="email" /></>}</div></div>
+          <Hover as="button" onClick={() => callNumber(c.phone, { name: c.name, recordId: c.id, kind: c.kind === 'lead' ? 'lead' : 'driver' })} title={`Call ${c.name}`} style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="phone" size={17} /></Hover>
           <Hover as="button" onClick={() => setTab('sms')} title="SMS" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="message" size={17} /></Hover>
           <Hover as="button" onClick={() => setTab('email')} title="Email" style={iconBtn} hover={{ background: 'rgba(0,0,0,0.05)' }}><Icon name="mail" size={17} /></Hover>
         </div>
 
-        <div ref={threadRef} style={{ flex: 1, overflowY: 'auto', padding: '22px 26px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div ref={threadRef} style={{ flex: 1, overflowY: 'auto', padding: narrow ? '16px 14px' : '22px 26px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           {msgs.map((m: any) => <ThreadItem key={m.id} m={m} store={store} />)}
         </div>
 
         {/* composer */}
-        <div style={{ flex: 'none', borderTop: `1px solid ${T.border}`, background: '#fff', padding: '12px 18px 16px' }}>
-          <div style={{ display: 'flex', gap: 2, padding: 3, background: '#F2F2F7', borderRadius: 10, width: 'fit-content', marginBottom: 12 }}>
+        <div style={{ flex: 'none', borderTop: `1px solid ${T.border}`, background: '#fff', padding: narrow ? '10px 12px 14px' : '12px 18px 16px' }}>
+          <div style={{ display: 'flex', gap: 2, padding: 3, background: '#F2F2F7', borderRadius: 10, width: 'fit-content', maxWidth: '100%', overflowX: 'auto', marginBottom: 12 }}>
             {[['sms', 'SMS', 'message'], ['email', 'Email', 'mail'], ['internal_note', 'Internal Note', 'pencil'], ['call', 'Call', 'phone']].map(([k, l, ic]: any) => { const on = tab === k; return <button key={k} onClick={() => setTab(k)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 13px', fontSize: 12.5, fontWeight: 600, border: 'none', borderRadius: 8, cursor: 'pointer', background: on ? '#fff' : 'transparent', color: on ? T.text : T.muted, boxShadow: on ? '0 1px 2px rgba(0,0,0,0.10)' : 'none' }}><Icon name={ic} size={14} />{l}</button>; })}
           </div>
 
@@ -179,7 +198,7 @@ export default function MessagesWorkspace() {
     </div>
 
     {/* ============ RIGHT: contact info ============ */}
-    {c && <div style={{ width: 288, flex: 'none', borderLeft: `1px solid ${T.border}`, background: '#fff', overflowY: 'auto', padding: '22px 18px' }}>
+    {c && vw >= 1100 && <div style={{ width: 288, flex: 'none', borderLeft: `1px solid ${T.border}`, background: '#fff', overflowY: 'auto', padding: '22px 18px' }}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', paddingBottom: 16, borderBottom: `1px solid ${T.hair}` }}>
         <Avatar name={c.name} size={58} />
         <div style={{ fontSize: 15, fontWeight: 650, marginTop: 10 }}>{c.name}</div>
