@@ -6,6 +6,7 @@
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { api } from '../comms/api';
+import { isSamplePerson } from '../samplePeople';
 import { boardState, fromRemote, resolveStage } from './remote';
 import { daysUntil, hasActivity, outcomeOf, stageColor } from './boardModel';
 
@@ -95,20 +96,6 @@ function mkLead(p: any) {
   l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
   return l;
 }
-const SAMPLE = { location: 'Dallas, TX', licenseType: 'Class A', experienceYears: 3, availability: 'immediate', age: 2, stageAge: 1 };
-function seedLeads() {
-  return [
-    mkLead({ ...SAMPLE, name: 'Marcus Bell', phone: '+1 469-555-0188', email: 'marcus.bell@example.com', source: 'anna', stageName: 'Anna AI Contacted', ownerId: 'NP', interest: 'high', experienceYears: 5, annaSummary: 'Driver replied within 3 min, very interested in OTR dry van. Asked about pay and home time.', activities: [{ id: uid('a'), type: 'lead', title: 'Lead created by Anna AI', detail: 'Ad campaign → website', at: daysAgo(1), user: 'Anna' }, { id: uid('a'), type: 'anna', channel: 'sms', direction: 'outbound', title: 'Anna sent intro message', at: daysAgo(1), user: 'Anna' }, { id: uid('a'), type: 'comm', channel: 'sms', direction: 'inbound', outcome: 'replied', title: 'Driver replied — interested', at: daysAgo(1), user: 'Anna' }], consent: { status: 'in', at: daysAgo(1), channel: 'sms', doNotContact: false } }),
-    mkLead({ ...SAMPLE, name: 'Robert Johnson', phone: '+1 214-555-0101', email: 'rj@example.com', source: 'referral', stageName: 'Needs Follow-Up', ownerId: 'NP', interest: 'medium', experienceYears: 4, overdue: true, stageAge: 4 }),
-    mkLead({ ...SAMPLE, name: 'Tracy Bowman', phone: '+1 305-555-0106', email: 'tb@example.com', source: 'website', stageName: 'New Lead', ownerId: 'SP', interest: 'unknown', experienceYears: 1, location: 'Miami, FL' }),
-    mkLead({ ...SAMPLE, name: 'Kevin Brooks', phone: '+1 214-555-0107', email: 'kb@example.com', source: 'ad', stageName: 'Pre-Screening', ownerId: 'DR', interest: 'high', experienceYears: 7 }),
-    mkLead({ ...SAMPLE, name: 'Aisha Bello', phone: '+1 404-555-0140', email: 'ab@example.com', source: 'anna', stageName: 'Documents Requested', ownerId: 'DR', interest: 'medium', experienceYears: 3, stageAge: 4 }),
-    mkLead({ ...SAMPLE, name: 'Derek Hill', phone: '+1 214-555-0103', email: 'dh@example.com', source: 'referral', stageName: 'Ready for Review', ownerId: 'NP', interest: 'high', experienceYears: 6 }),
-    mkLead({ ...SAMPLE, name: 'Linda Martinez', phone: '+1 214-555-0102', email: 'lm@example.com', source: 'manual', stageName: 'Documents Received', ownerId: 'NP', interest: 'medium', experienceYears: 2 }),
-    mkLead({ ...SAMPLE, name: 'Carlos Mendez', phone: '+1 214-555-0130', email: 'cm@example.com', source: 'website', stageName: 'Interview / Call Scheduled', ownerId: 'DR', interest: 'high', experienceYears: 8 }),
-  ];
-}
-
 /** Built-in stages keep their role when renamed, so automations and decisions still find them. */
 function withRoles(stages: any[]) {
   const builtIn = DEFAULT_STAGES.map((s) => s.name);
@@ -119,8 +106,8 @@ function withRoles(stages: any[]) {
 export const store: any = { stages: [], leads: [], automations: [], syncError: false, stageNotice: '' };
 (function init() {
   const s = load();
-  if (s && s.leads) { store.stages = s.stages || DEFAULT_STAGES; store.leads = s.leads; store.automations = s.automations || DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); }
-  else { store.stages = DEFAULT_STAGES; store.leads = seedLeads(); store.automations = DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); persist(); }
+  if (s && s.leads) { store.stages = s.stages || DEFAULT_STAGES; store.leads = s.leads.filter((l: any) => !isSamplePerson(l)); store.automations = s.automations || DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); }
+  else { store.stages = DEFAULT_STAGES; store.leads = []; store.automations = DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); persist(); }
   withRoles(store.stages);
 })();
 

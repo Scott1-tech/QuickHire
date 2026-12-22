@@ -99,11 +99,11 @@ function AddCandidate({ stage, onClose, onAdd, toast }: any) {
   const [v, setV] = React.useState({ name: '', phone: '', email: '', carrier: svc.carriers()[0]?.name || '', position: 'Company Driver', cdlClass: 'A' });
   const set = (k: string, val: any) => setV((s) => ({ ...s, [k]: val }));
   return <Modal title="Add candidate" subtitle={`New candidate in ${stage}`} width={500} onClose={onClose}
-    footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!v.name.trim()) { toast('Add a name', 'error'); return; } const d = svc.addDriver({ ...v, email: v.email || v.name.toLowerCase().replace(/[^a-z]/g, '.') + '@example.com' }, stage); toast('Candidate added', 'success'); onAdd(d.id); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Add candidate</Hover></>}>
+    footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!v.name.trim()) { toast('Add a name', 'error'); return; } const d = svc.addDriver(v, stage); toast('Candidate added', 'success'); onAdd(d.id); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Add candidate</Hover></>}>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
       <Field label="Full name"><Input value={v.name} onChange={(e: any) => set('name', e.target.value)} /></Field>
       <Field label="Phone"><Input value={v.phone} onChange={(e: any) => set('phone', e.target.value)} /></Field>
-      <Field label="Email"><Input value={v.email} onChange={(e: any) => set('email', e.target.value)} placeholder="auto from name" /></Field>
+      <Field label="Email"><Input value={v.email} onChange={(e: any) => set('email', e.target.value)} placeholder="Optional" /></Field>
       <Field label="Hiring carrier"><Select value={v.carrier} onChange={(x: string) => set('carrier', x)} options={svc.carriers().map((c: any) => ({ value: c.name, label: c.name }))} /></Field>
       <Field label="Position"><Select value={v.position} onChange={(x: string) => set('position', x)} options={['Company Driver', 'Owner Operator']} /></Field>
       <Field label="CDL class"><Select value={v.cdlClass} onChange={(x: string) => set('cdlClass', x)} options={['A', 'B', 'C']} /></Field>

@@ -268,7 +268,7 @@ export function SendPackageModal({ pkg, drivers, onClose, onSent, toast }: any) 
       <Field label="Email"><Input value={email} onChange={(e: any) => setEmail(e.target.value)} placeholder="driver@example.com" /></Field>
     </div>
     {drivers && <datalist id="qh-drivers">{drivers.map((d: any) => <option key={d.id} value={d.name} />)}</datalist>}
-    {drivers && drivers.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>{drivers.slice(0, 6).map((d: any) => <Hover key={d.id} as="button" onClick={() => { setName(d.name); setEmail(d.email || (d.name.toLowerCase().replace(/[^a-z]/g, '.') + '@example.com')); setCarrier(d.carrier || carrier); }} style={{ height: 26, padding: '0 10px', borderRadius: 999, border: `1px solid ${T.border}`, background: '#fff', fontSize: 11.5, cursor: 'pointer', color: T.muted }} hover={{ background: 'rgba(0,0,0,0.04)' }}>{d.name}</Hover>)}</div>}
+    {drivers && drivers.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>{drivers.slice(0, 6).map((d: any) => <Hover key={d.id} as="button" onClick={() => { setName(d.name); setEmail(d.email || ''); setCarrier(d.carrier || carrier); }} style={{ height: 26, padding: '0 10px', borderRadius: 999, border: `1px solid ${T.border}`, background: '#fff', fontSize: 11.5, cursor: 'pointer', color: T.muted }} hover={{ background: 'rgba(0,0,0,0.04)' }}>{d.name}</Hover>)}</div>}
     <Field label="Carrier / company"><Input value={carrier} onChange={(e: any) => setCarrier(e.target.value)} /></Field>
   </Modal>;
 }

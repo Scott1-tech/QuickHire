@@ -2,6 +2,7 @@
    Everything persists to localStorage so the module behaves end-to-end with no
    backend; a best-effort backend sync layer (api.ts) mirrors actions to
    /api/docusign/* when a real deployment is serving the SPA. */
+import { isSampleAgreement } from '../samplePeople';
 import React from 'react';
 import { esignApi, bg } from './api';
 
@@ -140,29 +141,6 @@ export function defaultFieldsFor(docKey: string, recipientId: string): any[] {
   return out;
 }
 
-function seedEnvelopes(): any[] {
-  const mk = (driverName: string, carrier: string, docKey: string, status: string, daysAgo: number, recipStatus = 'pending') => {
-    const r = { id: uid('r'), name: driverName, email: driverName.toLowerCase().replace(/[^a-z]/g, '.') + '@example.com', role: 'signer', order: 1, color: colorFor(driverName), status: recipStatus };
-    const created = new Date(Date.now() - daysAgo * 864e5).toISOString();
-    return {
-      id: uid('env'), title: DOC_CATALOG[docKey].name, documentKeys: [docKey], recipients: [r],
-      fields: defaultFieldsFor(docKey, r.id), status, subject: `Please sign: ${DOC_CATALOG[docKey].name}`, message: '',
-      reminderEveryDays: 3, maxReminders: 3, remindersSent: 0, expiresAt: daysFromNow(status === 'expiring_soon' ? 2 : 14),
-      createdAt: created, updatedAt: created, lastActivity: created, driverName, carrier,
-      audit: [{ id: uid('a'), event: 'created', at: created, actor: 'Nina Patel', detail: 'Envelope created' }],
-      certificate: status === 'completed' ? { completedAt: created, sealId: uid('seal').toUpperCase() } : null,
-    };
-  };
-  return [
-    mk('Sarah Chen', 'GRAND ONE LLC', 'offer_letter', 'sent', 1, 'viewed'),
-    mk('Mike Okafor', 'GRAND ONE LLC', 'company_driver_agreement', 'completed', 5, 'signed'),
-    mk('Derek Hill', 'GRAND ONE LLC', 'psp_consent', 'viewed', 2, 'viewed'),
-    mk('Aisha Bello', 'DT NATIONAL', 'clearinghouse_consent', 'expiring_soon', 12),
-    mk('Robert Johnson', 'GRAND ONE LLC', 'mvr_consent', 'draft', 0),
-    mk('Tracy Bowman', 'DT NATIONAL', 'w9', 'needs_action', 3),
-  ];
-}
-
 export function colorFor(name: string) {
   const palette = ['#007AFF', '#34C759', '#FF9500', '#5856D6', '#FF2D55', '#AF52DE', '#00C7BE'];
   let h = 0; for (let i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h);
@@ -174,13 +152,13 @@ export const store: any = { envelopes: [], packages: [], templates: [], settings
 (function init() {
   const saved = load();
   if (saved) {
-    store.envelopes = saved.envelopes || [];
+    store.envelopes = (saved.envelopes || []).filter((e: any) => !isSampleAgreement(e));
     store.packages = saved.packages || [];
     store.templates = saved.templates || [];
     store.settings = { ...structuredClone(DEFAULT_SETTINGS), ...(saved.settings || {}) };
     store.notifications = saved.notifications || [];
   } else {
-    store.envelopes = seedEnvelopes();
+    store.envelopes = [];
     store.packages = seedPackages();
     store.templates = seedTemplates();
     store.notifications = [];
@@ -396,7 +374,8 @@ export const svc = {
   setSettingPath(path: string, value: any) { const parts = path.split('.'); let o = store.settings; for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]]; o[parts[parts.length - 1]] = value; emit(); },
 
   markNotificationsRead() { store.notifications.forEach((n: any) => (n.read = true)); emit(); },
-  resetDemo() { store.envelopes = seedEnvelopes(); store.packages = seedPackages(); store.templates = seedTemplates(); store.notifications = []; store.settings = structuredClone(DEFAULT_SETTINGS); emit(); },
+  /** Restores the built-in templates, packages and settings. Never touches agreements. */
+  resetDefaults() { store.packages = seedPackages(); store.templates = seedTemplates(); store.settings = structuredClone(DEFAULT_SETTINGS); emit(); },
 };
 
 /* ───────────────────────── formatting ───────────────────────── */

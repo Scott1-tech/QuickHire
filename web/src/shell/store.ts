@@ -2,6 +2,7 @@
    Local-first (localStorage) so the top bar's Create / notifications / search
    behave end-to-end and every action is logged, with no backend. */
 import React from 'react';
+import { isSampleNotice } from '../samplePeople';
 import { store as esignStore } from '../esign/store';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -14,13 +15,9 @@ function persist() { try { localStorage.setItem(LS, JSON.stringify({ notificatio
 export const store: any = { notifications: [], activities: [], records: [] };
 (function init() {
   const s = load();
-  if (s) { store.notifications = s.notifications || []; store.activities = s.activities || []; store.records = s.records || []; }
+  if (s) { store.notifications = (s.notifications || []).filter((n: any) => !isSampleNotice(n)); store.activities = s.activities || []; store.records = s.records || []; }
   else {
-    store.notifications = [
-      { id: uid('n'), kind: 'action', title: 'Robert Johnson — Medical Card missing', body: 'Required before screening can complete.', at: new Date(Date.now() - 36e5).toISOString(), read: false },
-      { id: uid('n'), kind: 'sign', title: 'Sarah Chen viewed the Offer Letter', body: 'Awaiting signature.', at: new Date(Date.now() - 72e5).toISOString(), read: false },
-      { id: uid('n'), kind: 'info', title: 'Mike Okafor completed onboarding', body: 'Company Driver Agreement signed.', at: new Date(Date.now() - 18e5 * 6).toISOString(), read: true },
-    ];
+    store.notifications = [];
     store.activities = []; store.records = []; persist();
   }
 })();

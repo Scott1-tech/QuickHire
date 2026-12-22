@@ -86,7 +86,7 @@ export function TopBar({ go, openCandidate, openTasks, taskCount, drivers, carri
     {/* Tasks */}
     <Hover as="button" onClick={openTasks} title="Tasks" style={iconBtnBox} hover={{ background: 'rgba(0,0,0,0.03)' }}>
       <Icon name="list" size={18} />
-      <span style={badge}>{taskCount}</span>
+      {taskCount > 0 && <span style={badge}>{taskCount}</span>}
     </Hover>
 
     {/* Notifications */}

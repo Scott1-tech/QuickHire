@@ -470,7 +470,7 @@ function SettingsTab({ store, toast }: any) {
     </Card>
 
     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-      <Hover as="button" onClick={() => { svc.resetDemo(); toast('Demo data reset', 'info'); }} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="refresh" size={15} />Reset demo data</Hover>
+      <Hover as="button" onClick={() => { svc.resetDefaults(); toast('Templates, packages and settings reset', 'info'); }} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="refresh" size={15} />Reset templates and settings</Hover>
       <span style={{ fontSize: 12, color: T.faint, alignSelf: 'center' }}>Settings save automatically</span>
     </div>
   </div>;

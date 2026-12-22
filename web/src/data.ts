@@ -13,73 +13,17 @@ export const CARRIER_LIST = [
   { id: 'c4', name: 'RMR TRANSPORT', dot: '4567890', mc: 'MC-456789', auth: 'pending', complete: 41, address: '77 Depot Way, Phoenix, AZ', phone: '(602) 555-0400', dba: 'RMR' },
 ];
 
-export const TASKS = [
-  { id: 'tk1', title: 'Verify CDL for Robert Johnson', cand: 'p1', related: 'Robert Johnson · GRAND ONE LLC', group: 'overdue', due: '2d overdue', prio: 'urgent', assignee: 'NP', auto: false, desc: 'Confirm CDL Class A and endorsements with the TX DMV before advancing to background check.' },
-  { id: 'tk2', title: 'Order MVR — Derek Hill', cand: 'p3', related: 'Derek Hill · GRAND ONE LLC', group: 'today', due: 'Today 4:00 PM', prio: 'high', assignee: 'DR', auto: true, desc: 'Pull the motor vehicle record from the state DMV. Auto-created when the candidate entered Background Check.' },
-  { id: 'tk3', title: 'Review drug test results — Sarah Chen', cand: 'p4', related: 'Sarah Chen · GRAND ONE LLC', group: 'today', due: 'Today 5:30 PM', prio: 'urgent', assignee: 'DR', auto: false, desc: '5-panel DOT pre-employment results have returned. Verify negative and attach to the candidate file.' },
-  { id: 'tk4', title: 'Send offer package — Sarah Chen', cand: 'p4', related: 'Sarah Chen · GRAND ONE LLC', group: 'today', due: 'Today', prio: 'normal', assignee: 'NP', auto: false, desc: 'Generate and send the company driver offer package via DocuSign.' },
-  { id: 'tk5', title: 'Assign truck — Mike Okafor', cand: 'p5', related: 'Mike Okafor · GRAND ONE LLC', group: 'tomorrow', due: 'Tomorrow', prio: 'high', assignee: 'DR', auto: false, desc: 'Assign an available unit and schedule orientation.' },
-  { id: 'tk6', title: 'Follow up — Tracy Bowman stale 8 days', cand: 'p6', related: 'Tracy Bowman · DT NATIONAL', group: 'tomorrow', due: 'Tomorrow', prio: 'low', assignee: 'SP', auto: true, desc: 'Candidate has been idle in Lead for 8 days. Auto-created stale-candidate reminder.' },
-  { id: 'tk7', title: 'Medical card expires in 30 days — James Wilson', cand: null, related: 'James Wilson · GRAND ONE LLC', group: 'week', due: 'In 5 days', prio: 'normal', assignee: 'NP', auto: true, desc: 'Driver medical certificate expires soon. Request an updated medical card.' },
-  { id: 'tk8', title: 'Employer verification not returned — Aisha Bello', cand: 'p8', related: 'Aisha Bello · GRAND ONE LLC', group: 'waiting', due: 'Waiting', prio: 'normal', assignee: 'DR', auto: true, desc: 'Previous employer has not returned the verification request. Awaiting response.' },
-  { id: 'tk9', title: 'SMS failed — Kevin Brooks', cand: 'p7', related: 'Kevin Brooks · GRAND ONE LLC', group: 'waiting', due: 'Waiting', prio: 'high', assignee: 'NP', auto: true, desc: 'Outbound SMS could not be delivered. Verify the number or switch to email.' },
-];
-
-export const DRIVERS_TBL = [
-  { name: 'James Wilson', carrier: 'GRAND ONE LLC', cdl: 'TX12345678', med: 'Mar 2027', medOk: true, truck: '#101', status: 'Active', comp: 'Compliant' },
-  { name: 'Maria Garcia', carrier: 'GRAND ONE LLC', cdl: 'TX87654321', med: 'Aug 2026', medOk: true, truck: '#102', status: 'On-trip', comp: 'Compliant' },
-  { name: 'Carlos Mendez', carrier: 'DT NATIONAL', cdl: 'FL44332211', med: 'Jun 2026', medOk: false, truck: '—', status: 'Home', comp: 'Expiring' },
-  { name: 'Angela White', carrier: 'GRAND ONE LLC', cdl: 'GA99887766', med: 'Jan 2027', medOk: true, truck: '—', status: 'Unassigned', comp: 'Review' },
-  { name: 'Tony Russo', carrier: 'DT NATIONAL', cdl: 'FL11223344', med: 'Expired', medOk: false, truck: '—', status: 'Inactive', comp: 'Missing' },
-];
-
 export const TRUCKS_TBL = [
-  { unit: '101', carrier: 'GRAND ONE LLC', driver: 'James Wilson', status: 'Assigned', reg: 'Sep 2026', regOk: true, insp: 'Jul 2026', inspOk: true, ins: 'Dec 2026', insOk: true },
-  { unit: '102', carrier: 'GRAND ONE LLC', driver: 'Maria Garcia', status: 'Assigned', reg: 'Aug 2026', regOk: true, insp: 'Oct 2026', inspOk: true, ins: 'Nov 2026', insOk: true },
+  { unit: '101', carrier: 'GRAND ONE LLC', driver: '—', status: 'Available', reg: 'Sep 2026', regOk: true, insp: 'Jul 2026', inspOk: true, ins: 'Dec 2026', insOk: true },
+  { unit: '102', carrier: 'GRAND ONE LLC', driver: '—', status: 'Available', reg: 'Aug 2026', regOk: true, insp: 'Oct 2026', inspOk: true, ins: 'Nov 2026', insOk: true },
   { unit: '103', carrier: 'GRAND ONE LLC', driver: '—', status: 'Available', reg: 'Jun 2026', regOk: false, insp: 'Jun 2026', inspOk: false, ins: 'Oct 2026', insOk: true },
   { unit: '104', carrier: 'GRAND ONE LLC', driver: '—', status: 'Shop', reg: 'Jan 2027', regOk: true, insp: 'Sep 2026', inspOk: true, ins: 'Jan 2027', insOk: true },
-  { unit: '201', carrier: 'DT NATIONAL', driver: 'Carlos Mendez', status: 'In-Transit', reg: 'Jul 2026', regOk: true, insp: 'Aug 2026', inspOk: true, ins: 'Nov 2026', insOk: true },
-];
-
-export const CANDS = [
-  { id: 'p1', name: 'Robert Johnson', stage: 'Screening', time: '3d in stage', missing: 'Medical Card', score: 82, risk: 'Medium', next: 'Run MVR', owner: 'NP', ownerName: 'Nina Patel', carrier: 'GRAND ONE LLC', email: 'rj@example.com', phone: '(555) 010-0101', cdl: 'TX · Class A', position: 'Company Driver' },
-  { id: 'p2', name: 'Linda Martinez', stage: 'Lead', time: '6d in stage', missing: 'CDL Back', score: 71, risk: 'Medium', next: 'Send application', owner: 'NP', ownerName: 'Nina Patel', carrier: 'GRAND ONE LLC', email: 'lm@example.com', phone: '(555) 010-0102', cdl: 'TX · Class A', position: 'Company Driver' },
-  { id: 'p3', name: 'Derek Hill', stage: 'Background Check', time: '1d in stage', missing: '', score: 88, risk: 'Low', next: 'Review PSP', owner: 'DR', ownerName: 'Dana Reed', carrier: 'GRAND ONE LLC', email: 'dh@example.com', phone: '(555) 010-0103', cdl: 'TX · Class A', position: 'Company Driver' },
-  { id: 'p4', name: 'Sarah Chen', stage: 'Offer', time: '2d in stage', missing: '', score: 91, risk: 'Low', next: 'Send offer package', owner: 'NP', ownerName: 'Nina Patel', carrier: 'GRAND ONE LLC', email: 'sc@example.com', phone: '(555) 010-0104', cdl: 'TX · Class A', position: 'Company Driver' },
-  { id: 'p5', name: 'Mike Okafor', stage: 'Onboarding', time: '4h in stage', missing: 'W-9', score: 95, risk: 'Low', next: 'Assign truck', owner: 'DR', ownerName: 'Dana Reed', carrier: 'GRAND ONE LLC', email: 'mo@example.com', phone: '(555) 010-0105', cdl: 'TX · Class A', position: 'Company Driver' },
-  { id: 'p6', name: 'Tracy Bowman', stage: 'Lead', time: '8d in stage', missing: 'CDL Front', score: 48, risk: 'High', next: 'First contact', owner: 'SP', ownerName: 'Sam Pike', carrier: 'DT NATIONAL', email: 'tb@example.com', phone: '(555) 010-0106', cdl: 'FL · Class A', position: 'Owner Operator' },
-  { id: 'p7', name: 'Kevin Brooks', stage: 'Screening', time: '1d in stage', missing: 'Medical Card', score: 77, risk: 'Medium', next: 'Order drug test', owner: 'NP', ownerName: 'Nina Patel', carrier: 'GRAND ONE LLC', email: 'kb@example.com', phone: '(555) 010-0107', cdl: 'TX · Class A', position: 'Company Driver' },
-  { id: 'p8', name: 'Aisha Bello', stage: 'Background Check', time: '2d in stage', missing: 'PSP Consent', score: 84, risk: 'Low', next: 'Pull PSP', owner: 'DR', ownerName: 'Dana Reed', carrier: 'GRAND ONE LLC', email: 'ab@example.com', phone: '(555) 010-0108', cdl: 'GA · Class A', position: 'Company Driver' },
-  { id: 'p9', name: 'Diego Ramos', stage: 'Offer', time: '1d in stage', missing: '', score: 89, risk: 'Low', next: 'Confirm start date', owner: 'SP', ownerName: 'Sam Pike', carrier: 'DT NATIONAL', email: 'dr@example.com', phone: '(555) 010-0109', cdl: 'FL · Class A', position: 'Company Driver' },
-  { id: 'p10', name: 'Janet Cole', stage: 'Hired', time: 'Hired 2d ago', missing: '', score: 92, risk: 'Low', next: 'Orientation set', owner: 'DR', ownerName: 'Dana Reed', carrier: 'GRAND ONE LLC', email: 'jc@example.com', phone: '(555) 010-0110', cdl: 'TX · Class A', position: 'Company Driver' },
+  { unit: '201', carrier: 'DT NATIONAL', driver: '—', status: 'Available', reg: 'Jul 2026', regOk: true, insp: 'Aug 2026', inspOk: true, ins: 'Nov 2026', insOk: true },
 ];
 
 export const STAGES = ['Lead', 'Screening', 'Background Check', 'Offer', 'Onboarding', 'Hired'];
 export const STAGE_TITLES: Record<string, string> = { Lead: 'Lead', Screening: 'Screening', 'Background Check': 'Background Check', Offer: 'Offer', Onboarding: 'Onboarding', Hired: 'Hired / Complete' };
 export const STAGE_DOT: Record<string, string> = { Lead: '#8E8E93', Screening: '#007AFF', 'Background Check': '#FF9F0A', Offer: '#007AFF', Onboarding: '#34C759', Hired: '#34C759' };
-
-export const THREADS = [
-  { id: 'm1', candId: 'p1', name: 'Robert Johnson', channel: 'SMS', preview: 'Yes I can come in Thursday for orientation', age: '12m', unread: true,
-    messages: [
-      { from: 'them', text: 'Hi, I got your message about the medical card. Where do I send it?', meta: 'Robert · 1:04 PM' },
-      { from: 'me', text: 'You can upload it through the secure link I just texted, or reply with a photo here.', meta: 'You · 1:09 PM' },
-      { from: 'them', text: 'Yes I can come in Thursday for orientation', meta: 'Robert · 1:22 PM' },
-    ] },
-  { id: 'm2', candId: 'p4', name: 'Sarah Chen', channel: 'Email', preview: 'Reviewing the offer now, thank you!', age: '1h', unread: true,
-    messages: [
-      { from: 'me', text: 'Hi Sarah — your offer package is ready for signature. Let me know if you have any questions.', meta: 'You · 11:40 AM' },
-      { from: 'them', text: 'Reviewing the offer now, thank you!', meta: 'Sarah · 12:15 PM' },
-    ] },
-  { id: 'm3', candId: 'p3', name: 'Derek Hill', channel: 'SMS', preview: 'Background check consent signed', age: '3h', unread: false,
-    messages: [
-      { from: 'them', text: 'Background check consent signed', meta: 'Derek · 10:02 AM' },
-      { from: 'me', text: 'Perfect, we are pulling your PSP and MVR now. Should hear back within 24h.', meta: 'You · 10:15 AM' },
-    ] },
-  { id: 'm4', candId: 'p5', name: 'Mike Okafor', channel: 'Email', preview: 'Which W-9 box do I check?', age: '5h', unread: false,
-    messages: [
-      { from: 'them', text: 'Which W-9 box do I check for an LLC?', meta: 'Mike · 8:30 AM' },
-    ] },
-];
 
 export const TEMPLATES = [
   { name: 'Offer Letter', fields: 8, updated: '2d ago', status: 'Live', carriers: 'All carriers' },
@@ -97,24 +41,6 @@ export const PACKAGES = [
   { name: 'Owner Operator Onboarding', docs: ['Owner Operator Agreement', 'Equipment Lease', 'W-9 Tax Form', 'MVR Consent'] },
   { name: 'Compliance Consent Package', docs: ['MVR Consent', 'PSP Consent', 'Clearinghouse Consent'] },
   { name: 'Rehire Package', docs: ['Offer Letter', 'Drug Testing Consent', 'MVR Consent'] },
-];
-
-export const AGREEMENTS = [
-  { doc: 'Offer Letter', candidate: 'Sarah Chen', carrier: 'GRAND ONE LLC', status: 'In Progress', event: '2h ago' },
-  { doc: 'Company Driver Agreement', candidate: 'Mike Okafor', carrier: 'GRAND ONE LLC', status: 'Pending', event: '5h ago' },
-  { doc: 'MVR Consent', candidate: 'Derek Hill', carrier: 'GRAND ONE LLC', status: 'Complete', event: '1d ago' },
-  { doc: 'Clearinghouse Consent', candidate: 'Aisha Bello', carrier: 'GRAND ONE LLC', status: 'Missing', event: '2d ago' },
-  { doc: 'Owner Operator Agreement', candidate: 'Diego Ramos', carrier: 'DT NATIONAL', status: 'In Progress', event: '3d ago' },
-];
-
-export const COMP_ROWS = [
-  { id: 'cr1', driver: 'Robert Johnson', carrier: 'GRAND ONE LLC', doc: 'Medical Card', status: 'Missing', expiry: '—', days: '—', daysColor: '#C62820', action: 'Request' },
-  { id: 'cr2', driver: 'James Wilson', carrier: 'GRAND ONE LLC', doc: 'CDL', status: 'Pending', expiry: 'Aug 12, 2026', days: '46d', daysColor: '#A05A00', action: 'View' },
-  { id: 'cr3', driver: 'Maria Garcia', carrier: 'GRAND ONE LLC', doc: 'Medical Card', status: 'Complete', expiry: 'Mar 03, 2027', days: '249d', daysColor: '#6E6E73', action: 'View' },
-  { id: 'cr4', driver: 'Kevin Brooks', carrier: 'GRAND ONE LLC', doc: 'Medical Card', status: 'Missing', expiry: '—', days: '—', daysColor: '#C62820', action: 'Request' },
-  { id: 'cr5', driver: 'Carlos Mendez', carrier: 'DT NATIONAL', doc: 'CDL', status: 'Pending', expiry: 'Jul 09, 2026', days: '12d', daysColor: '#C62820', action: 'Approve' },
-  { id: 'cr6', driver: 'Aisha Bello', carrier: 'GRAND ONE LLC', doc: 'PSP Consent', status: 'In Progress', expiry: '—', days: '—', daysColor: '#0066CC', action: 'View' },
-  { id: 'cr7', driver: 'Diego Ramos', carrier: 'DT NATIONAL', doc: 'Drug Test', status: 'Complete', expiry: 'n/a', days: '—', daysColor: '#6E6E73', action: 'View' },
 ];
 
 export const INTEGRATIONS = [

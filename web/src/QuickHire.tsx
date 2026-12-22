@@ -16,7 +16,9 @@ import CarrierFolders from './hire/CarrierFolders';
 import HiringPipeline from './hire/HiringPipeline';
 import RecruitPipeline from './recruit/RecruitPipeline';
 import { TopBar } from './shell/TopBar';
-import { CARRIER_LIST, CANDS } from './data';
+import { CARRIER_LIST } from './data';
+
+const Empty = ({ children }: any) => <div style={css('padding:20px 18px; border-top:1px solid rgba(0,0,0,0.06); font-size:13px; color:#6E6E73;')}>{children}</div>;
 
 /**
  * QuickHire — recruiter command center. Faithful React port of the QuickHire.dc
@@ -89,7 +91,7 @@ export default class QuickHire extends QuickHireLogic {
               <span style={css('font-size:13.5px; font-weight:600; color:#1D1D1F; white-space:nowrap;')}>{v.pageTitle}</span>
             </div>
             <div style={css('flex:1;')}></div>
-            <TopBar go={(p: string) => this.go(p)} openCandidate={(id: string) => this.openCand(id)} openTasks={() => this.setState({ taskDrawerOpen: true })} taskCount={v.taskCount} drivers={CANDS} carriers={CARRIER_LIST} toggleTheme={v.toggleTheme} themeDark={this.effTheme() === 'dark'} />
+            <TopBar go={(p: string) => this.go(p)} openCandidate={(id: string) => this.openCand(id)} openTasks={() => this.go('tasks')} taskCount={0} drivers={this.drivers()} carriers={CARRIER_LIST} toggleTheme={v.toggleTheme} themeDark={this.effTheme() === 'dark'} />
           </header>
 
           {/* SCROLL CONTENT */}
@@ -116,8 +118,6 @@ export default class QuickHire extends QuickHireLogic {
         <IncomingCalls />
         {v.builderOpen && this.renderBuilder(v)}
         {v.missingSheetOpen && this.renderMissingSheet(v)}
-        {v.taskDrawerOpen && this.renderTaskDrawer(v)}
-        {v.taskDetailOpen && this.renderTaskDetail(v)}
         {v.dotSheetOpen && this.renderDotSheet(v)}
         {v.paletteOpen && this.renderPalette(v)}
         {this.renderToasts(v)}
@@ -132,7 +132,7 @@ export default class QuickHire extends QuickHireLogic {
     if (target === 'settings') { this.setState({ page: 'settings', settingsSection: payload?.section || 'company', paletteOpen: false }); return; }
     if (target === 'profile' && payload?.name) {
       const q = String(payload.name).toLowerCase();
-      const hit = CANDS.find((c: any) => c.name.toLowerCase().includes(q));
+      const hit = this.drivers().find((c: any) => c.name.toLowerCase().includes(q));
       if (hit) { this.openCand(hit.id); return; }
       this.go('pipeline'); this.toast('No match', 'Could not find “' + payload.name + '” in the pipeline', 'warning'); return;
     }
@@ -145,7 +145,7 @@ export default class QuickHire extends QuickHireLogic {
       <div style={css('max-width:1180px; margin:0 auto; padding:32px 32px 64px;')}>
         <div style={css('margin-bottom:24px;')}>
           <h1 style={css('margin:0; font-size:28px; font-weight:700; letter-spacing:-0.02em;')}>{v.greeting}</h1>
-          <p style={css('margin:6px 0 0; font-size:15px; color:#6E6E73;')}>You have <span style={css('color:#1D1D1F; font-weight:600;')}>18 items</span> needing attention.</p>
+          <p style={css('margin:6px 0 0; font-size:15px; color:#6E6E73;')}>{v.attention ? <>You have <span style={css('color:#1D1D1F; font-weight:600;')}>{v.attention} {v.attention === 1 ? 'item' : 'items'}</span> needing attention.</> : 'Nothing needs attention right now.'}</p>
         </div>
 
         <div style={css('display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:28px;')}>
@@ -153,7 +153,6 @@ export default class QuickHire extends QuickHireLogic {
             <H as="button" key={i} onClick={m.onClick} style={css('text-align:left; cursor:pointer; background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; padding:16px 18px; display:flex; flex-direction:column; gap:10px; transition:box-shadow .18s, transform .18s;')} hover={css('box-shadow:0 8px 24px rgba(0,0,0,0.08); transform:translateY(-1px);')}>
               <div style={css('display:flex; align-items:center; justify-content:space-between;')}>
                 <span style={{ ...css('width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center;'), background: m.iconBg, color: m.iconFg }}>{m.icon}</span>
-                <span style={m.trendStyle}>{m.trend}</span>
               </div>
               <div style={css('font-size:30px; font-weight:700; letter-spacing:-0.02em; line-height:1;')}>{m.value}</div>
               <div style={css('font-size:13px; color:#6E6E73;')}>{m.label}</div>
@@ -167,6 +166,7 @@ export default class QuickHire extends QuickHireLogic {
               <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Today's Priorities</h2>
               <span style={css('font-size:12px; color:#8E8E93;')}>{v.priorities.length} items</span>
             </div>
+            {!v.priorities.length && <Empty>New leads and overdue follow-ups show up here.</Empty>}
             {v.priorities.map((p: any, i: number) => (
               <H key={i} style={css('display:flex; align-items:center; gap:13px; padding:12px 18px; border-top:1px solid rgba(0,0,0,0.06);')} hover={css('background:rgba(0,0,0,0.018);')}>
                 <span style={{ ...css('width:9px; height:9px; border-radius:999px; flex:none;'), background: p.dot }}></span>
@@ -186,6 +186,7 @@ export default class QuickHire extends QuickHireLogic {
                 <span style={css('color:#FF9F0A; display:flex;')}>{v.icAlert}</span>
                 <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Compliance Alerts</h2>
               </div>
+              {!v.complianceAlerts.length && <Empty>No document problems.</Empty>}
               {v.complianceAlerts.map((a: any, i: number) => (
                 <H as="button" key={i} onClick={a.onClick} style={css('width:100%; text-align:left; display:flex; align-items:center; gap:11px; padding:11px 18px; border-top:1px solid rgba(0,0,0,0.06); background:transparent; border-left:none; border-right:none; border-bottom:none; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
                   <div style={css('flex:1; min-width:0;')}>
@@ -202,13 +203,13 @@ export default class QuickHire extends QuickHireLogic {
                 <span style={css('color:#007AFF; display:flex;')}>{v.icDoc}</span>
                 <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>DocuSign Waiting</h2>
               </div>
+              {!v.docusignWaiting.length && <Empty>No signatures waiting.</Empty>}
               {v.docusignWaiting.map((d: any, i: number) => (
                 <H key={i} onClick={d.onOpen} style={css('display:flex; align-items:center; gap:11px; padding:11px 18px; border-top:1px solid rgba(0,0,0,0.06); cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
                   <div style={css('flex:1; min-width:0;')}>
                     <div style={css('font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{d.doc}</div>
                     <div style={css('font-size:12px; color:#6E6E73;')}>{d.who} · {d.age}</div>
                   </div>
-                  <H as="button" onClick={(e: any) => { e.stopPropagation(); d.onClick(); }} style={css('height:28px; padding:0 11px; font-size:12px; font-weight:600; color:#0066CC; background:rgba(0,122,255,0.10); border:none; border-radius:8px; cursor:pointer;')} hover={css('background:rgba(0,122,255,0.18);')}>Remind</H>
                 </H>
               ))}
             </section>
@@ -221,6 +222,7 @@ export default class QuickHire extends QuickHireLogic {
               <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Recent Applications</h2>
               <button onClick={v.goPipeline} style={css('font-size:12.5px; font-weight:600; color:#007AFF; background:none; border:none; cursor:pointer;')}>View pipeline</button>
             </div>
+            {!v.recentApps.length && <Empty>No drivers in hiring yet.</Empty>}
             {v.recentApps.map((r: any, i: number) => (
               <H as="button" key={i} onClick={r.onClick} style={css('width:100%; text-align:left; display:flex; align-items:center; gap:12px; padding:11px 18px; border-top:1px solid rgba(0,0,0,0.06); background:transparent; border-left:none; border-right:none; border-bottom:none; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
                 <div style={{ ...css('width:34px; height:34px; border-radius:999px; flex:none; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; color:#fff;'), background: r.avatarBg }}>{r.initials}</div>
@@ -233,22 +235,6 @@ export default class QuickHire extends QuickHireLogic {
             ))}
           </section>
 
-          <section style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden;')}>
-            <div style={css('display:flex; align-items:center; justify-content:space-between; padding:16px 18px 12px;')}>
-              <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Messages Needing Reply</h2>
-              <button onClick={v.goMessages} style={css('font-size:12.5px; font-weight:600; color:#007AFF; background:none; border:none; cursor:pointer;')}>Open inbox</button>
-            </div>
-            {v.messagesReply.map((m: any, i: number) => (
-              <H as="button" key={i} onClick={m.onClick} style={css('width:100%; text-align:left; display:flex; align-items:flex-start; gap:12px; padding:12px 18px; border-top:1px solid rgba(0,0,0,0.06); background:transparent; border-left:none; border-right:none; border-bottom:none; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
-                <div style={{ ...css('width:34px; height:34px; border-radius:999px; flex:none; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; color:#fff;'), background: m.avatarBg }}>{m.initials}</div>
-                <div style={css('flex:1; min-width:0;')}>
-                  <div style={css('display:flex; align-items:center; gap:8px;')}><span style={css('font-size:13.5px; font-weight:600;')}>{m.name}</span><span style={m.chanStyle}>{m.channel}</span></div>
-                  <div style={css('font-size:12.5px; color:#6E6E73; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{m.preview}</div>
-                </div>
-                <span style={css('font-size:11.5px; color:#8E8E93; white-space:nowrap;')}>{m.age}</span>
-              </H>
-            ))}
-          </section>
         </div>
       </div>
     );
@@ -259,186 +245,14 @@ export default class QuickHire extends QuickHireLogic {
     return <HiringPipeline openDriver={(id: string) => this.openCand(id)} />;
   }
 
-  renderPipelineLegacy(v: any) {
-    return (
-      <div style={css('padding:28px 28px 0; height:100%; display:flex; flex-direction:column;')}>
-        <div style={css('display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex:none;')}>
-          <div>
-            <h1 style={css('margin:0; font-size:28px; font-weight:700; letter-spacing:-0.02em;')}>Hiring Pipeline</h1>
-            <p style={css('margin:6px 0 0; font-size:14px; color:#6E6E73;')}>142 candidates · <span style={css('color:#A05A00; font-weight:600;')}>18 need action</span> · <span style={css('color:#248A3D; font-weight:600;')}>6 ready for onboarding</span></p>
-          </div>
-          <div style={css('display:flex; gap:8px; flex:none;')}>
-            <H as="button" onClick={v.inviteDriver} style={css('display:flex; align-items:center; gap:7px; height:38px; padding:0 14px; background:#007AFF; border:none; border-radius:10px; color:#fff; font-size:13.5px; font-weight:600; cursor:pointer;')} hover={css('background:#0066D6;')}>{v.icPlus}<span>Invite Driver</span></H>
-            <H as="button" onClick={v.importDrivers} style={css('height:38px; padding:0 14px; background:#fff; border:1px solid rgba(0,0,0,0.10); border-radius:10px; color:#1D1D1F; font-size:13.5px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Import</H>
-            <H as="button" onClick={v.exportData} style={css('height:38px; padding:0 14px; background:transparent; border:none; border-radius:10px; color:#6E6E73; font-size:13.5px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.05);')}>Export</H>
-          </div>
-        </div>
-
-        <div style={css('display:flex; align-items:center; gap:8px; margin:18px 0 16px; flex:none;')}>
-          {v.pipelineFilters.map((f: any, i: number) => (
-            <button key={i} onClick={f.onClick} style={f.style}>{f.label}{f.hasCount && (<span style={css('margin-left:6px; opacity:0.7;')}>{f.count}</span>)}</button>
-          ))}
-        </div>
-
-        <div style={css('flex:1; overflow-x:auto; overflow-y:hidden; padding-bottom:24px;')}>
-          <div style={css('display:flex; gap:14px; height:100%; min-width:max-content;')}>
-            {v.columns.map((col: any) => (
-              <div key={col.key} onDragOver={col.onDragOver} onDrop={col.onDrop} style={css('width:288px; flex:none; background:#F9FAFB; border:1px solid rgba(0,0,0,0.06); border-radius:14px; display:flex; flex-direction:column; max-height:100%;')}>
-                <div style={css('display:flex; align-items:center; gap:8px; padding:13px 14px 10px; flex:none;')}>
-                  <span style={{ ...css('width:8px; height:8px; border-radius:999px;'), background: col.dot }}></span>
-                  <span style={css('font-size:13px; font-weight:650; letter-spacing:-0.01em;')}>{col.title}</span>
-                  <span style={css('font-size:11.5px; font-weight:600; color:#6E6E73; background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:999px; padding:1px 8px;')}>{col.count}</span>
-                </div>
-                <div style={css('flex:1; overflow-y:auto; padding:4px 10px 10px; display:flex; flex-direction:column; gap:9px;')}>
-                  {col.cards.map((c: any) => (
-                    <H key={c.id} draggable onDragStart={c.onDragStart} onClick={c.onClick} style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:12px; padding:12px; cursor:pointer; transition:box-shadow .16s, transform .16s;')} hover={css('box-shadow:0 6px 18px rgba(0,0,0,0.08); transform:translateY(-1px);')}>
-                      <div style={css('display:flex; align-items:center; justify-content:space-between; gap:8px;')}>
-                        <span style={css('font-size:13.5px; font-weight:650; letter-spacing:-0.01em;')}>{c.name}</span>
-                        <span style={c.riskStyle}>{c.risk}</span>
-                      </div>
-                      <div style={css('font-size:11.5px; color:#8E8E93; margin-top:3px;')}>{c.stageTime}</div>
-                      {c.hasMissing && (
-                        <div style={css('display:inline-flex; align-items:center; gap:5px; margin-top:9px; font-size:11.5px; font-weight:600; color:#C62820; background:rgba(255,59,48,0.10); border-radius:7px; padding:3px 8px;')}>{v.icAlertSm}Missing: {c.missing}</div>
-                      )}
-                      <div style={css('display:flex; align-items:center; justify-content:space-between; margin-top:11px; padding-top:10px; border-top:1px solid rgba(0,0,0,0.06);')}>
-                        <div style={css('display:flex; align-items:center; gap:7px; min-width:0;')}>
-                          <span style={{ ...css('width:22px; height:22px; border-radius:999px; flex:none; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:650; color:#fff;'), background: c.ownerColor }}>{c.owner}</span>
-                          <span style={css('font-size:11.5px; color:#6E6E73; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{c.next}</span>
-                        </div>
-                        <span style={{ ...css('font-size:11px; font-weight:700;'), color: c.scoreColor }}>{c.score}</span>
-                      </div>
-                    </H>
-                  ))}
-                  <H as="button" onClick={col.onAdd} style={css('display:flex; align-items:center; justify-content:center; gap:6px; padding:9px; font-size:12.5px; font-weight:600; color:#6E6E73; background:transparent; border:1px dashed rgba(0,0,0,0.14); border-radius:10px; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.03); color:#1D1D1F;')}>{v.icPlusSm}Add candidate</H>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   // ===================== CANDIDATE PROFILE =====================
-  pevContact() {
-    const c = CANDS.find((x: any) => x.id === this.state.candidateId) || CANDS[0];
-    return { id: c.id, name: c.name, phone: c.phone, email: c.email };
-  }
-
   renderProfile(_v: any) {
     return <DriverProfile driverId={this.state.candidateId} go={(p: string) => this.go(p)} onBack={() => this.go('pipeline')} />;
   }
 
-  renderProfileLegacy(v: any) {
-    const c = v.cand;
-    return (
-      <div style={css('display:flex; height:100%;')}>
-        <div style={css('width:300px; flex:none; border-right:1px solid rgba(0,0,0,0.08); background:#fff; overflow-y:auto; padding:24px 20px;')}>
-          <button onClick={v.goPipeline} style={css('display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; color:#6E6E73; background:none; border:none; cursor:pointer; padding:0; margin-bottom:18px;')}>{v.icBack}Pipeline</button>
-          <div style={css('display:flex; flex-direction:column; align-items:center; text-align:center;')}>
-            <div style={{ ...css('width:76px; height:76px; border-radius:999px; display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:650; color:#fff;'), background: c.avatarBg }}>{c.initials}</div>
-            <h1 style={css('margin:14px 0 0; font-size:20px; font-weight:700; letter-spacing:-0.01em;')}>{c.name}</h1>
-            <div style={css('margin-top:8px;')}><span style={c.chipStyle}><span style={{ ...css('width:6px; height:6px; border-radius:999px;'), background: c.chipDot }}></span>{c.stage}</span></div>
-            <div style={css('font-size:12.5px; color:#6E6E73; margin-top:8px;')}>Recruiter · {c.recruiter}</div>
-          </div>
-          <div style={css('display:grid; grid-template-columns:repeat(5,1fr); gap:6px; margin:20px 0;')}>
-            {c.quickActions.map((q: any, i: number) => (
-              <H as="button" key={i} onClick={q.onClick} title={q.label} style={css('display:flex; flex-direction:column; align-items:center; gap:4px; padding:9px 0; background:#F2F2F7; border:none; border-radius:10px; color:#1D1D1F; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.07);')}>{q.icon}<span style={css('font-size:10px; font-weight:600; color:#6E6E73;')}>{q.label}</span></H>
-            ))}
-          </div>
-          <div style={css('border-top:1px solid rgba(0,0,0,0.07); padding-top:16px;')}>
-            <div style={css('font-size:11px; font-weight:600; letter-spacing:0.04em; text-transform:uppercase; color:#8E8E93; margin-bottom:12px;')}>About</div>
-            {c.about.map((a: any, i: number) => (
-              <div key={i} style={css('display:flex; justify-content:space-between; gap:12px; padding:7px 0; font-size:13px;')}>
-                <span style={css('color:#8E8E93;')}>{a.label}</span>
-                <span style={css('font-weight:550; text-align:right;')}>{a.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div style={css('flex:1; min-width:0; display:flex; flex-direction:column; overflow:hidden;')}>
-          <div style={css('display:flex; gap:2px; padding:0 24px; border-bottom:1px solid rgba(0,0,0,0.08); flex:none; overflow-x:auto;')}>
-            {c.tabs.map((t: any, i: number) => (
-              <button key={i} onClick={t.onClick} style={t.style}>{t.label}</button>
-            ))}
-          </div>
-          <div style={css('flex:1; overflow-y:auto; padding:24px;')}>
-            {this.state.profileTab === 'pev' ? <EmploymentVerification contact={this.pevContact()} /> : (<>
-            <div style={css('display:grid; grid-template-columns:1fr 1fr; gap:16px;')}>
-              <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; padding:18px;')}>
-                <div style={css('font-size:13px; font-weight:650; margin-bottom:14px;')}>Scorecard</div>
-                <div style={css('display:flex; align-items:flex-end; gap:8px;')}><span style={{ ...css('font-size:40px; font-weight:700; letter-spacing:-0.02em; line-height:1;'), color: c.scoreColor }}>{c.score}</span><span style={css('font-size:13px; color:#6E6E73; padding-bottom:5px;')}>/ 100</span></div>
-                <div style={css('margin-top:10px;')}><span style={c.riskStyle}>{c.risk}</span></div>
-              </div>
-              <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; padding:18px;')}>
-                <div style={css('font-size:13px; font-weight:650; margin-bottom:14px;')}>Progress</div>
-                {c.progress.map((pr: any, i: number) => (
-                  <div key={i} style={css('margin-bottom:12px;')}>
-                    <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:5px;')}><span style={css('color:#6E6E73;')}>{pr.label}</span><span style={css('font-weight:600;')}>{pr.pct}%</span></div>
-                    <div style={css('height:7px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={{ ...css('height:100%; border-radius:999px;'), width: pr.pct + '%', background: pr.color }}></div></div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; padding:18px; margin-top:16px;')}>
-              <div style={css('font-size:13px; font-weight:650; margin-bottom:6px;')}>Missing Items</div>
-              {c.missingItems.map((mi: any, i: number) => (
-                <div key={i} style={css('display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid rgba(0,0,0,0.06);')}>
-                  <span style={css('color:#C62820; display:flex;')}>{v.icAlertSm2}</span>
-                  <span style={css('flex:1; font-size:13.5px; font-weight:550;')}>{mi.name}</span>
-                  <H as="button" onClick={mi.onClick} style={css('height:30px; padding:0 12px; font-size:12.5px; font-weight:600; color:#1D1D1F; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:9px; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Request</H>
-                </div>
-              ))}
-              {c.noMissing && (
-                <div style={css('display:flex; align-items:center; gap:9px; padding:10px 0; color:#248A3D; font-size:13.5px; font-weight:550;')}>{v.icCheckSm}All required documents collected.</div>
-              )}
-            </div>
-
-            <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; padding:18px; margin-top:16px;')}>
-              <div style={css('font-size:13px; font-weight:650; margin-bottom:6px;')}>Recent Activity</div>
-              {c.activity.map((ac: any, i: number) => (
-                <div key={i} style={css('display:flex; gap:12px; padding:11px 0; border-top:1px solid rgba(0,0,0,0.06);')}>
-                  <span style={{ ...css('width:7px; height:7px; border-radius:999px; margin-top:5px; flex:none;'), background: ac.dot }}></span>
-                  <div style={css('flex:1; min-width:0;')}><div style={css('font-size:13px;')}>{ac.text}</div><div style={css('font-size:11.5px; color:#8E8E93; margin-top:1px;')}>{ac.time}</div></div>
-                </div>
-              ))}
-            </div>
-            </>)}
-          </div>
-        </div>
-
-        <div style={css('width:300px; flex:none; border-left:1px solid rgba(0,0,0,0.08); background:#fafafa; overflow-y:auto; padding:24px 20px;')}>
-          <div style={css('background:linear-gradient(135deg,#F0F6FF,#E3F0FF); border:1px solid rgba(0,122,255,0.18); border-radius:14px; padding:16px;')}>
-            <div style={css('display:flex; align-items:center; gap:7px; font-size:11px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:#007AFF;')}>{v.icSpark}Next Best Action</div>
-            <div style={css('font-size:14.5px; font-weight:650; margin:9px 0 4px;')}>{c.nextAction}</div>
-            <div style={css('font-size:12.5px; color:#6E6E73;')}>{c.nextReason}</div>
-            <H as="button" onClick={c.doNext} style={css('margin-top:12px; width:100%; height:36px; background:#007AFF; border:none; border-radius:9px; color:#fff; font-size:13px; font-weight:600; cursor:pointer;')} hover={css('background:#0066D6;')}>{c.nextCta}</H>
-          </div>
-          <div style={css('margin-top:18px;')}>
-            {c.inspector.map((ins: any, i: number) => (
-              <div key={i} style={css('display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 0; border-bottom:1px solid rgba(0,0,0,0.06);')}>
-                <span style={css('font-size:12.5px; color:#8E8E93;')}>{ins.label}</span>
-                {ins.isChip && (<span style={ins.chipStyle}>{ins.value}</span>)}
-                {ins.isText && (<span style={css('font-size:12.5px; font-weight:600; text-align:right;')}>{ins.value}</span>)}
-              </div>
-            ))}
-          </div>
-          <div style={css('display:flex; flex-direction:column; gap:8px; margin-top:18px;')}>
-            <H as="button" onClick={c.sendOffer} style={css('width:100%; height:40px; background:#007AFF; border:none; border-radius:10px; color:#fff; font-size:13.5px; font-weight:600; cursor:pointer;')} hover={css('background:#0066D6;')}>Send Offer Package</H>
-            <H as="button" onClick={c.requestDocs} style={css('width:100%; height:38px; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Request Documents</H>
-            <H as="button" onClick={c.moveStage} style={css('width:100%; height:38px; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Move Stage</H>
-            <H as="button" onClick={c.archive} style={css('width:100%; height:36px; background:transparent; border:none; border-radius:10px; color:#C62820; font-size:12.5px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(255,59,48,0.06);')}>Archive Candidate</H>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   // ===================== DOCUSIGN =====================
   renderDocusign(v: any) {
-    return <EsignWorkspace drivers={CANDS} go={(p: string) => this.go(p)} />;
+    return <EsignWorkspace drivers={this.drivers()} go={(p: string) => this.go(p)} />;
   }
 
   // ===================== COMPLIANCE =====================
@@ -458,29 +272,20 @@ export default class QuickHire extends QuickHireLogic {
         <div style={css('display:flex; align-items:center; gap:8px; margin-bottom:16px; flex-wrap:wrap;')}>
           {v.compFilters.map((f: any, i: number) => (<button key={i} onClick={f.onClick} style={f.style}>{f.label}</button>))}
         </div>
-        {v.compHasSelection && (
-          <div style={css('display:flex; align-items:center; gap:12px; padding:10px 16px; background:#1D1D1F; border-radius:12px; margin-bottom:12px; animation:qhSlideUp .2s ease;')}>
-            <span style={css('font-size:13px; font-weight:600; color:#fff;')}>{v.compSelCount} selected</span>
-            <div style={css('flex:1;')}></div>
-            <button onClick={v.bulkRequest} style={css('height:30px; padding:0 12px; font-size:12.5px; font-weight:600; color:#1D1D1F; background:#fff; border:none; border-radius:8px; cursor:pointer;')}>Request Upload</button>
-            <button onClick={v.bulkApprove} style={css('height:30px; padding:0 12px; font-size:12.5px; font-weight:600; color:#fff; background:#34C759; border:none; border-radius:8px; cursor:pointer;')}>Approve</button>
-            <button onClick={v.clearSelection} style={css('width:30px; height:30px; display:flex; align-items:center; justify-content:center; color:#fff; background:rgba(255,255,255,0.14); border:none; border-radius:8px; cursor:pointer;')}>{v.icXsm}</button>
-          </div>
-        )}
         <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden;')}>
-          <div style={css('display:grid; grid-template-columns:34px 1.3fr 1.2fr 1.3fr 1fr 1fr 0.9fr 90px; gap:10px; padding:11px 16px; background:#FAFAFA; border-bottom:1px solid rgba(0,0,0,0.06); font-size:11px; font-weight:600; letter-spacing:0.03em; text-transform:uppercase; color:#8E8E93; align-items:center;')}>
-            <span></span><span>Driver</span><span>Carrier</span><span>Document</span><span>Status</span><span>Expiration</span><span>Days Left</span><span style={css('text-align:right;')}>Action</span>
+          <div style={css('display:grid; grid-template-columns:1.3fr 1.2fr 1.3fr 1fr 1fr 0.9fr 90px; gap:10px; padding:11px 16px; background:#FAFAFA; border-bottom:1px solid rgba(0,0,0,0.06); font-size:11px; font-weight:600; letter-spacing:0.03em; text-transform:uppercase; color:#8E8E93; align-items:center;')}>
+            <span>Driver</span><span>Carrier</span><span>Document</span><span>Status</span><span>Expiration</span><span>Days Left</span><span style={css('text-align:right;')}>Action</span>
           </div>
+          {!v.compRows.length && <Empty>Nothing to show here.</Empty>}
           {v.compRows.map((r: any, i: number) => (
-            <H key={i} style={css('display:grid; grid-template-columns:34px 1.3fr 1.2fr 1.3fr 1fr 1fr 0.9fr 90px; gap:10px; align-items:center; padding:0 16px; height:52px; border-top:1px solid rgba(0,0,0,0.06); font-size:13px;')} hover={css('background:rgba(0,0,0,0.022);')}>
-              <button onClick={r.onToggle} style={{ ...css('width:18px; height:18px; border-radius:5px; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0;'), border: `1.5px solid ${r.checkBorder}`, background: r.checkBg }}>{r.check}</button>
+            <H key={i} style={css('display:grid; grid-template-columns:1.3fr 1.2fr 1.3fr 1fr 1fr 0.9fr 90px; gap:10px; align-items:center; padding:0 16px; height:52px; border-top:1px solid rgba(0,0,0,0.06); font-size:13px;')} hover={css('background:rgba(0,0,0,0.022);')}>
               <span style={css('font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{r.driver}</span>
               <span style={css('color:#6E6E73; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{r.carrier}</span>
               <span style={css('white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{r.doc}</span>
               <span><span style={r.chipStyle}><span style={{ ...css('width:6px; height:6px; border-radius:999px;'), background: r.chipDot }}></span>{r.status}</span></span>
               <span style={css('color:#6E6E73;')}>{r.expiry}</span>
               <span style={{ ...css('font-weight:600;'), color: r.daysColor }}>{r.days}</span>
-              <span style={css('text-align:right;')}><H as="button" onClick={r.onAction} style={css('height:28px; padding:0 10px; font-size:12px; font-weight:600; color:#1D1D1F; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:8px; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>{r.actionLabel}</H></span>
+              <span style={css('text-align:right;')}><H as="button" onClick={r.onAction} style={css('height:28px; padding:0 10px; font-size:12px; font-weight:600; color:#1D1D1F; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:8px; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Open</H></span>
             </H>
           ))}
         </div>
@@ -564,6 +369,7 @@ export default class QuickHire extends QuickHireLogic {
             <div style={css('display:grid; grid-template-columns:1.4fr 1.3fr 1fr 1.1fr 0.8fr 1fr 1.1fr 70px; gap:10px; padding:11px 18px; background:#FAFAFA; border-bottom:1px solid rgba(0,0,0,0.06); font-size:11px; font-weight:600; letter-spacing:0.03em; text-transform:uppercase; color:#8E8E93;')}>
               <span>Driver</span><span>Carrier</span><span>CDL</span><span>Medical Exp</span><span>Truck</span><span>Status</span><span>Compliance</span><span style={css('text-align:right;')}>Actions</span>
             </div>
+            {!v.driverRows.length && <Empty>Drivers appear here once they reach Onboarding or Hired.</Empty>}
             {v.driverRows.map((r: any, i: number) => (
               <H key={i} style={css('display:grid; grid-template-columns:1.4fr 1.3fr 1fr 1.1fr 0.8fr 1fr 1.1fr 70px; gap:10px; align-items:center; padding:0 18px; height:52px; border-top:1px solid rgba(0,0,0,0.06); font-size:13px;')} hover={css('background:rgba(0,0,0,0.022);')}>
                 <div style={css('display:flex; align-items:center; gap:10px; min-width:0;')}><span style={{ ...css('width:30px; height:30px; border-radius:999px; flex:none; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:650; color:#fff;'), background: r.avatarBg }}>{r.initials}</span><span style={css('font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{r.name}</span></div>
@@ -699,7 +505,7 @@ export default class QuickHire extends QuickHireLogic {
     return (
       <div style={css('max-width:1240px; margin:0 auto; padding:28px 32px 64px;')}>
         <h1 style={css('margin:0 0 4px; font-size:28px; font-weight:700; letter-spacing:-0.02em;')}>Reports</h1>
-        <p style={css('margin:0 0 22px; font-size:14px; color:#6E6E73;')}>Recruiting and compliance performance · Last 90 days</p>
+        <p style={css('margin:0 0 22px; font-size:14px; color:#6E6E73;')}>Recruiting and compliance performance</p>
         <div style={css('display:grid; grid-template-columns:1.3fr 1fr; gap:16px; align-items:start;')}>
           <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
             <div style={css('font-size:15px; font-weight:650; margin-bottom:16px;')}>Hiring Funnel</div>
@@ -712,22 +518,16 @@ export default class QuickHire extends QuickHireLogic {
           </div>
           <div style={css('display:flex; flex-direction:column; gap:16px;')}>
             <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
-              <div style={css('font-size:13px; font-weight:650; color:#6E6E73; margin-bottom:6px;')}>Avg. Time to Hire</div>
-              <div style={css('display:flex; align-items:flex-end; gap:8px;')}><span style={css('font-size:38px; font-weight:700; letter-spacing:-0.02em; line-height:1;')}>14</span><span style={css('font-size:14px; color:#6E6E73; padding-bottom:5px;')}>days</span><span style={css('font-size:12px; font-weight:600; color:#248A3D; padding-bottom:6px;')}>↓ 3 days</span></div>
-              <div style={css('display:flex; align-items:flex-end; gap:5px; height:48px; margin-top:14px;')}>
-                {v.tthBars.map((b: any, i: number) => (<div key={i} style={{ ...css('flex:1; border-radius:4px 4px 0 0;'), background: b.color, height: b.h + '%' }}></div>))}
-              </div>
-            </div>
-            <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
               <div style={css('font-size:13px; font-weight:650; margin-bottom:14px;')}>DocuSign Completion</div>
-              <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:6px;')}><span style={css('color:#6E6E73;')}>Signed within 48h</span><span style={css('font-weight:600;')}>78%</span></div>
-              <div style={css('height:10px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={css('height:100%; width:78%; background:#007AFF; border-radius:999px;')}></div></div>
+              <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:6px;')}><span style={css('color:#6E6E73;')}>Agreements signed</span><span style={css('font-weight:600;')}>{v.signed.text}</span></div>
+              <div style={css('height:10px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={{ ...css('height:100%; background:#007AFF; border-radius:999px;'), width: v.signed.pct + '%' }}></div></div>
             </div>
           </div>
         </div>
         <div style={css('display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:16px; align-items:start;')}>
           <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
             <div style={css('font-size:14px; font-weight:650; margin-bottom:16px;')}>Recruiter Performance</div>
+            {!v.recruiters.length && <Empty>No hires yet.</Empty>}
             {v.recruiters.map((r: any, i: number) => (
               <div key={i} style={css('margin-bottom:13px;')}>
                 <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:5px;')}><span>{r.name}</span><span style={css('font-weight:600; color:#6E6E73;')}>{r.hires} hires</span></div>
@@ -737,7 +537,7 @@ export default class QuickHire extends QuickHireLogic {
           </div>
           <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px; display:flex; flex-direction:column; align-items:center;')}>
             <div style={css('font-size:14px; font-weight:650; align-self:flex-start; margin-bottom:8px;')}>Candidate Sources</div>
-            <div style={css('position:relative;')}>{v.sourcesDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:22px; font-weight:700;')}>142</div><div style={css('font-size:11px; color:#8E8E93;')}>candidates</div></div></div>
+            <div style={css('position:relative;')}>{v.sourcesDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:22px; font-weight:700;')}>{v.leadCount}</div><div style={css('font-size:11px; color:#8E8E93;')}>candidates</div></div></div>
             <div style={css('display:flex; flex-direction:column; gap:6px; width:100%; margin-top:14px;')}>
               {v.sources.map((s: any, i: number) => (
                 <div key={i} style={css('display:flex; align-items:center; gap:8px; font-size:12px;')}><span style={{ ...css('width:9px; height:9px; border-radius:3px;'), background: s.color }}></span><span style={css('flex:1; color:#3a3a3c;')}>{s.label}</span><span style={css('font-weight:600; color:#6E6E73;')}>{s.pct}%</span></div>
@@ -746,8 +546,8 @@ export default class QuickHire extends QuickHireLogic {
           </div>
           <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px; display:flex; flex-direction:column; align-items:center;')}>
             <div style={css('font-size:14px; font-weight:650; align-self:flex-start; margin-bottom:8px;')}>Compliance Readiness</div>
-            <div style={css('position:relative; margin-top:6px;')}>{v.complianceDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:26px; font-weight:700; color:#248A3D;')}>86%</div><div style={css('font-size:11px; color:#8E8E93;')}>ready</div></div></div>
-            <div style={css('font-size:12.5px; color:#6E6E73; text-align:center; margin-top:14px; line-height:1.5;')}>11 of 18 active candidates are<br />fully compliant and ready.</div>
+            <div style={css('position:relative; margin-top:6px;')}>{v.complianceDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:26px; font-weight:700; color:#248A3D;')}>{v.ready.pct}%</div><div style={css('font-size:11px; color:#8E8E93;')}>ready</div></div></div>
+            <div style={css('font-size:12.5px; color:#6E6E73; text-align:center; margin-top:14px; line-height:1.5;')}>{v.ready.text}</div>
           </div>
         </div>
       </div>
@@ -784,7 +584,7 @@ export default class QuickHire extends QuickHireLogic {
       <div style={css('position:fixed; inset:0; z-index:60; background:#F5F5F7; display:flex; flex-direction:column;')}>
         <div style={css('height:58px; flex:none; display:flex; align-items:center; gap:14px; padding:0 18px; background:#fff; border-bottom:1px solid rgba(0,0,0,0.08);')}>
           <H as="button" onClick={v.closeBuilder} style={css('width:34px; height:34px; display:flex; align-items:center; justify-content:center; background:transparent; border:none; border-radius:9px; color:#6E6E73; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.05);')}>{v.icXsm}</H>
-          <div><div style={css('font-size:14px; font-weight:650;')}>Company Driver Agreement</div><div style={css('font-size:12px; color:#8E8E93;')}>Sarah Chen · GRAND ONE LLC</div></div>
+          <div><div style={css('font-size:14px; font-weight:650;')}>Company Driver Agreement</div><div style={css('font-size:12px; color:#8E8E93;')}>Driver · GRAND ONE LLC</div></div>
           <div style={css('flex:1;')}></div>
           <H as="button" onClick={v.builderPreview} style={css('height:36px; padding:0 14px; font-size:13px; font-weight:600; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:9px; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Preview</H>
           <H as="button" onClick={v.builderSaveDraft} style={css('height:36px; padding:0 14px; font-size:13px; font-weight:600; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:9px; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Save Draft</H>
@@ -883,78 +683,6 @@ export default class QuickHire extends QuickHireLogic {
   }
 
   // ===================== TASK DRAWER =====================
-  renderTaskDrawer(v: any) {
-    return (
-      <>
-        <div onClick={v.closeTasks} style={css('position:fixed; inset:0; z-index:65; background:rgba(0,0,0,0.24); backdrop-filter:blur(3px); animation:qhFade .18s ease;')}></div>
-        <aside onClick={v.stop} style={css('position:fixed; top:0; right:0; bottom:0; width:380px; max-width:92vw; z-index:66; background:rgba(255,255,255,0.92); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); border-left:1px solid rgba(0,0,0,0.08); box-shadow:-12px 0 40px rgba(0,0,0,0.12); display:flex; flex-direction:column;')}>
-          <div style={css('display:flex; align-items:center; justify-content:space-between; padding:18px 18px 12px; flex:none;')}>
-            <div><div style={css('font-size:18px; font-weight:700; letter-spacing:-0.01em;')}>Tasks</div><div style={css('font-size:12.5px; color:#6E6E73; margin-top:2px;')}>Today · {v.taskTodayCount}</div></div>
-            <div style={css('display:flex; align-items:center; gap:6px;')}>
-              <H as="button" onClick={v.newTask} style={css('display:flex; align-items:center; gap:6px; height:32px; padding:0 12px; background:#007AFF; border:none; border-radius:9px; color:#fff; font-size:12.5px; font-weight:600; cursor:pointer;')} hover={css('background:#0066D6;')}>{v.icPlusSm}New Task</H>
-              <H as="button" onClick={v.closeTasks} style={css('width:32px; height:32px; display:flex; align-items:center; justify-content:center; background:transparent; border:none; border-radius:8px; color:#6E6E73; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.06);')}>{v.icXsm}</H>
-            </div>
-          </div>
-          <div style={css('padding:0 16px 12px; flex:none;')}>
-            <div style={css('display:flex; gap:2px; padding:3px; background:#F2F2F7; border-radius:10px;')}>
-              {v.taskSeg.map((s: any, i: number) => (<button key={i} onClick={s.onClick} style={s.style}>{s.label}</button>))}
-            </div>
-          </div>
-          <div style={css('flex:1; overflow-y:auto; padding:4px 16px 24px;')}>
-            {v.taskGroups.map((g: any, i: number) => (
-              <div key={i} style={css('margin-bottom:18px;')}>
-                <div style={css('display:flex; align-items:center; gap:8px; padding:6px 4px;')}><span style={{ ...css('font-size:11px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase;'), color: g.color }}>{g.label}</span><span style={css('font-size:11px; font-weight:600; color:#8E8E93;')}>{g.count}</span></div>
-                {g.tasks.map((t: any) => (
-                  <H key={t.id} onClick={t.onClick} style={css('display:flex; align-items:flex-start; gap:11px; width:100%; text-align:left; padding:11px 12px; margin-bottom:7px; background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:12px; cursor:pointer;')} hover={css('box-shadow:0 4px 14px rgba(0,0,0,0.07);')}>
-                    <button onClick={t.onComplete} title="Complete" style={{ ...css('width:18px; height:18px; margin-top:1px; flex:none; border-radius:999px; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0;'), border: `1.5px solid ${t.checkBorder}`, background: t.checkBg }}>{t.check}</button>
-                    <div style={css('flex:1; min-width:0;')}>
-                      <div style={css('display:flex; align-items:center; gap:7px;')}><span style={{ ...css('width:7px; height:7px; border-radius:999px; flex:none;'), background: t.prioDot }}></span><span style={{ ...css('font-size:13px; font-weight:600;'), ...t.titleStyle }}>{t.title}</span></div>
-                      <div style={css('font-size:11.5px; color:#8E8E93; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{t.related}</div>
-                      {t.isAuto && (<span style={css('display:inline-flex; align-items:center; gap:4px; margin-top:6px; font-size:10.5px; font-weight:600; color:#5856D6; background:rgba(88,86,214,0.10); border-radius:6px; padding:2px 7px;')}>{v.icBolt}Auto</span>)}
-                    </div>
-                    <div style={css('display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex:none;')}><span style={{ ...css('font-size:11px;'), color: t.dueColor }}>{t.due}</span><span style={{ ...css('width:22px; height:22px; border-radius:999px; display:flex; align-items:center; justify-content:center; font-size:9.5px; font-weight:650; color:#fff;'), background: t.assigneeColor }}>{t.assignee}</span></div>
-                  </H>
-                ))}
-              </div>
-            ))}
-          </div>
-        </aside>
-      </>
-    );
-  }
-
-  // ===================== TASK DETAIL SHEET =====================
-  renderTaskDetail(v: any) {
-    const td = v.td;
-    return (
-      <div onClick={v.closeTaskDetail} style={css('position:fixed; inset:0; z-index:75; background:rgba(0,0,0,0.24); backdrop-filter:blur(3px); display:flex; align-items:center; justify-content:center; animation:qhFade .16s ease;')}>
-        <div onClick={v.stop} style={css('width:480px; max-width:92vw; max-height:86vh; overflow-y:auto; background:#fff; border-radius:18px; box-shadow:0 30px 80px rgba(0,0,0,0.3);')}>
-          <div style={css('display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:22px 22px 0;')}>
-            <div style={css('display:flex; align-items:flex-start; gap:10px;')}><span style={{ ...css('width:9px; height:9px; border-radius:999px; margin-top:7px; flex:none;'), background: td.prioDot }}></span><h2 style={css('margin:0; font-size:18px; font-weight:650; letter-spacing:-0.01em;')}>{td.title}</h2></div>
-            <H as="button" onClick={v.closeTaskDetail} style={css('width:32px; height:32px; flex:none; display:flex; align-items:center; justify-content:center; background:transparent; border:none; border-radius:8px; color:#6E6E73; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.06);')}>{v.icXsm}</H>
-          </div>
-          <div style={css('padding:16px 22px;')}>
-            <div style={css('display:grid; grid-template-columns:1fr 1fr; gap:10px 16px; margin-bottom:16px;')}>
-              {td.meta.map((m: any, i: number) => (
-                <div key={i}><div style={css('font-size:11px; font-weight:600; letter-spacing:0.03em; text-transform:uppercase; color:#8E8E93; margin-bottom:4px;')}>{m.label}</div>{m.isChip && (<span style={m.chip}>{m.value}</span>)}{m.isText && (<div style={css('font-size:13.5px; font-weight:550;')}>{m.value}</div>)}</div>
-              ))}
-            </div>
-            <div style={css('font-size:11px; font-weight:600; letter-spacing:0.03em; text-transform:uppercase; color:#8E8E93; margin-bottom:6px;')}>Description</div>
-            <p style={css('margin:0 0 16px; font-size:13.5px; color:#3a3a3c; line-height:1.55;')}>{td.description}</p>
-            <div style={css('display:flex; gap:8px; flex-wrap:wrap;')}>
-              <button onClick={td.complete} style={css('display:flex; align-items:center; gap:6px; height:38px; padding:0 14px; background:#34C759; border:none; border-radius:10px; color:#fff; font-size:13px; font-weight:600; cursor:pointer;')}>{v.icCheckTiny}Complete</button>
-              <H as="button" onClick={td.snooze} style={css('height:38px; padding:0 14px; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Snooze</H>
-              <H as="button" onClick={td.reassign} style={css('height:38px; padding:0 14px; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Reassign</H>
-              <H as="button" onClick={td.openCand} style={css('height:38px; padding:0 14px; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:10px; font-size:13px; font-weight:600; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.04);')}>Open Candidate</H>
-              <H as="button" onClick={td.del} style={css('height:38px; padding:0 14px; background:transparent; border:none; border-radius:10px; color:#C62820; font-size:13px; font-weight:600; cursor:pointer; margin-left:auto;')} hover={css('background:rgba(255,59,48,0.06);')}>Delete</H>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ===================== FMCSA REVIEW SHEET =====================
   renderDotSheet(v: any) {
     return (
       <div onClick={v.closeDotSheet} style={css('position:fixed; inset:0; z-index:75; background:rgba(0,0,0,0.24); backdrop-filter:blur(3px); display:flex; align-items:center; justify-content:center; animation:qhFade .16s ease;')}>

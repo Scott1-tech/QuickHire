@@ -2,7 +2,7 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Avatar, SegTabs, useToasts, ToastHost } from '../tasks/lib';
 import { annaApi } from './api';
-import { DEMO_PORTFOLIOS, demoPortfolioDetail, demoMatch, DEMO_METRICS, SAMPLE_LEAD } from './demo';
+import { demoMatch, SAMPLE_LEAD } from './demo';
 
 /* ───────────────────────── shared bits ───────────────────────── */
 const TIER: Record<string, any> = {
@@ -187,7 +187,7 @@ function IntakeTab({ conn, toast }: any) {
       const res = await annaApi.match(lead);
       setResult(res);
     } catch {
-      setResult(demoMatch(lead.cdl ? lead : SAMPLE_LEAD));
+      setResult(demoMatch(lead));
       toast('Preview — sample matching (connect backend for live)', 'info');
     } finally { setBusy(false); }
   };
@@ -285,7 +285,7 @@ function PortfoliosTab({ toast }: any) {
   const [openId, setOpenId] = React.useState<string | null>(null);
 
   const load = React.useCallback(() => {
-    annaApi.portfolios().then((r) => setList(r && r.length ? r : DEMO_PORTFOLIOS)).catch(() => setList(DEMO_PORTFOLIOS));
+    annaApi.portfolios().then((r) => setList(r || [])).catch(() => setList([]));
   }, []);
   React.useEffect(() => { load(); }, [load]);
 
@@ -317,7 +317,7 @@ function PortfolioRow({ p, onOpen }: any) {
 function PortfolioDrawer({ id, onClose, onChange, toast }: any) {
   const [p, setP] = React.useState<any>(null);
   const [busy, setBusy] = React.useState(false);
-  const load = React.useCallback(() => { annaApi.portfolio(id).then(setP).catch(() => setP(demoPortfolioDetail(id))); }, [id]);
+  const load = React.useCallback(() => { annaApi.portfolio(id).then(setP).catch(() => { toast("Couldn't open this portfolio", 'danger'); onClose(); }); }, [id]);
   React.useEffect(() => { load(); }, [load]);
 
   const act = async (fn: () => Promise<any>, ok: string) => {
@@ -418,9 +418,9 @@ function ComplianceCard({ c }: any) {
 
 /* ───────────────────────── metrics ───────────────────────── */
 function MetricsTab() {
-  const [m, setM] = React.useState<any>(null);
-  React.useEffect(() => { annaApi.metrics().then((r) => setM(r && r.leads ? r : DEMO_METRICS)).catch(() => setM(DEMO_METRICS)); }, []);
-  if (!m) return <Card style={{ color: T.faint, textAlign: 'center', padding: 40 }}>Loading metrics…</Card>;
+  const [m, setM] = React.useState<any>(null); const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => { annaApi.metrics().then(setM).catch(() => setFailed(true)); }, []);
+  if (!m) return <Card style={{ color: T.faint, textAlign: 'center', padding: 40 }}>{failed ? "Metrics couldn't be loaded." : 'Loading metrics…'}</Card>;
 
   const kpis = [
     { v: m.leads, label: 'Leads processed', icon: 'users', color: '#007AFF' },
@@ -477,6 +477,6 @@ function MetricsTab() {
         <div style={{ textAlign: 'right', fontWeight: 700, color: (s.hireRate || 0) >= 50 ? '#248A3D' : (s.hireRate || 0) >= 30 ? '#A05A00' : '#C62820' }}>{s.hireRate != null ? s.hireRate + '%' : '—'}</div>
       </div>)}
     </Card>
-    <div style={{ fontSize: 11, color: T.faint, textAlign: 'center' }}>Generated {m.generatedAt ? fmtAgo(m.generatedAt) : 'just now'} · {DEMO_METRICS === m ? 'sample data (connect backend for live metrics)' : 'live'}</div>
+    <div style={{ fontSize: 11, color: T.faint, textAlign: 'center' }}>Generated {m.generatedAt ? fmtAgo(m.generatedAt) : 'just now'} · {'live'}</div>
   </div>;
 }

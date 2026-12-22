@@ -86,7 +86,7 @@ export default function MessagesWorkspace() {
         {filters.map(([k, l]) => <button key={k} onClick={() => setFilter(k)} style={chip(filter === k)}>{l}</button>)}
       </div>
       <div style={{ flex: 1, overflowY: 'auto' }}>
-        {list.length === 0 && <div style={{ color: T.faint, fontSize: 13, padding: 20, textAlign: 'center' }}>No conversations.</div>}
+        {list.length === 0 && <div style={{ color: T.faint, fontSize: 13, padding: 20, textAlign: 'center' }}>{store.contacts.length ? 'No conversations.' : 'No conversations yet. Texts with drivers are under Calls → Texts.'}</div>}
         {list.map((cv) => { const via = cv.last.channel === 'email' ? store.emailInboxes.find((i) => i.id === cv.last.via)?.label : store.rcNumbers.find((n) => n.id === cv.last.via)?.label; const ch = CHAN[cv.last.channel]; const active = cv.ct.id === sel; return (
           <button key={cv.ct.id} onClick={() => setSel(cv.ct.id)} style={{ display: 'flex', alignItems: 'flex-start', gap: 11, width: '100%', textAlign: 'left', padding: '11px 16px', border: 'none', borderLeft: active ? '3px solid #007AFF' : '3px solid transparent', background: active ? 'rgba(0,122,255,0.05)' : 'transparent', cursor: 'pointer' }}>
             <Avatar name={cv.ct.name} size={38} />

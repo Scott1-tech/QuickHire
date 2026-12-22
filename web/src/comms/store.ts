@@ -73,13 +73,7 @@ const store = {
     { id: 'et7', name: 'Carrier requirements reminder', subject: 'Outstanding carrier requirements', body: 'Hello,\n\nThe following requirements are still outstanding for your carrier setup. Please review and complete them.\n\n{signature}' },
   ],
 
-  contacts: [
-    { id: 'p1', name: 'Robert Johnson', kind: 'candidate', phone: '+1 555-010-0101', email: 'rj@example.com', carrier: 'Grand One LLC', stage: 'Screening', recruiter: 'Nina Patel', missing: ['Medical Card'], rcNumberId: 'rc1', inboxId: 'em1', docusign: 'Not sent', optOut: false },
-    { id: 'p4', name: 'Sarah Chen', kind: 'candidate', phone: '+1 555-010-0104', email: 'sc@example.com', carrier: 'Grand One LLC', stage: 'Offer', recruiter: 'Nina Patel', missing: [], rcNumberId: 'rc1', inboxId: 'em1', docusign: 'In Progress', optOut: false },
-    { id: 'p3', name: 'Derek Hill', kind: 'candidate', phone: '+1 555-010-0103', email: 'dh@example.com', carrier: 'Grand One LLC', stage: 'Background Check', recruiter: 'Dana Reed', missing: [], rcNumberId: 'rc2', inboxId: 'em3', docusign: 'Complete', optOut: false },
-    { id: 'p7', name: 'Kevin Brooks', kind: 'candidate', phone: '+1 555-010-0107', email: 'kb@example.com', carrier: 'Grand One LLC', stage: 'Screening', recruiter: 'Nina Patel', missing: ['Medical Card'], rcNumberId: 'rc1', inboxId: 'em1', docusign: 'Not sent', optOut: false },
-    { id: 'p5', name: 'Mike Okafor', kind: 'driver', phone: '+1 555-010-0105', email: 'mo@example.com', carrier: 'Grand One LLC', stage: 'Onboarding', recruiter: 'Dana Reed', missing: ['W-9'], rcNumberId: 'rc1', inboxId: 'em1', docusign: 'Pending', optOut: false },
-  ] as any[],
+  contacts: [] as any[],
 
   messages: [] as any[],
 
@@ -99,28 +93,6 @@ const store = {
   recentSearches: [] as any[],
   employment: [] as any[],
 };
-
-/* seed one previous-employer entry on Robert Johnson so the section isn't empty */
-store.employment = [] as any[];
-
-/* seed a few realistic messages across channels */
-function seed() {
-  const add = (m: any) => store.messages.push({ id: uid(), read: true, needsReply: false, attachments: [], ...m });
-  add({ contactId: 'p1', channel: 'sms', direction: 'inbound', from: '+1 555-010-0101', to: '+1 214-555-1000', via: 'rc1', recruiter: 'Nina Patel', body: 'Hi, where do I send my medical card?', status: 'received', time: nowMinus(140), needsReply: false });
-  add({ contactId: 'p1', channel: 'sms', direction: 'outbound', from: '+1 214-555-1000', to: '+1 555-010-0101', via: 'rc1', recruiter: 'Nina Patel', body: 'You can upload it with this secure link, or text a photo here.', status: 'delivered', time: nowMinus(131) });
-  add({ contactId: 'p1', channel: 'sms', direction: 'inbound', from: '+1 555-010-0101', to: '+1 214-555-1000', via: 'rc1', recruiter: 'Nina Patel', body: 'Yes I can come in Thursday for orientation', status: 'received', time: nowMinus(12), read: false, needsReply: true });
-  add({ contactId: 'p1', channel: 'call', direction: 'outbound', from: '+1 214-555-1000', to: '+1 555-010-0101', via: 'rc1', recruiter: 'Nina Patel', body: 'Call to confirm documents', callOutcome: 'connected', durationSec: 214, status: 'completed', time: nowMinus(200) });
-
-  add({ contactId: 'p4', channel: 'email', direction: 'outbound', from: 'recruiting@quickhire.com', to: 'sc@example.com', via: 'em1', recruiter: 'Nina Patel', subject: 'Your offer package is ready', body: 'Hi Sarah — your offer package is ready for signature. Let me know if you have any questions.', status: 'delivered', time: nowMinus(80) });
-  add({ contactId: 'p4', channel: 'email', direction: 'inbound', from: 'sc@example.com', to: 'recruiting@quickhire.com', via: 'em1', recruiter: 'Nina Patel', subject: 'Re: Your offer package is ready', body: 'Reviewing the offer now, thank you!', status: 'received', time: nowMinus(45), read: false, needsReply: true });
-
-  add({ contactId: 'p3', channel: 'call', direction: 'inbound', from: '+1 555-010-0103', to: '+1 214-555-1010', via: 'rc2', recruiter: 'Dana Reed', body: 'Missed call', callOutcome: 'missed', status: 'missed', time: nowMinus(180), read: false, needsReply: true });
-  add({ contactId: 'p3', channel: 'voicemail', direction: 'inbound', from: '+1 555-010-0103', to: '+1 214-555-1010', via: 'rc2', recruiter: 'Dana Reed', body: 'Voicemail: background check consent is signed, call me back.', durationSec: 31, status: 'received', time: nowMinus(178), read: false });
-
-  add({ contactId: 'p7', channel: 'sms', direction: 'outbound', from: '+1 214-555-1000', to: '+1 555-010-0107', via: 'rc1', recruiter: 'Nina Patel', body: 'Hi Kevin, we still need your medical card.', status: 'failed', time: nowMinus(300), needsReply: true });
-  add({ contactId: 'p5', channel: 'internal_note', direction: 'outbound', from: 'Dana Reed', to: '', via: '', recruiter: 'Dana Reed', body: 'Driver prefers calls after 5pm. W-9 still outstanding.', status: 'note', time: nowMinus(90) });
-}
-seed();
 
 /* ---------------- pub/sub ---------------- */
 const listeners = new Set<() => void>();

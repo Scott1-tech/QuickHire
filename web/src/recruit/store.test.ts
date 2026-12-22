@@ -107,6 +107,7 @@ describe('stages shared with the team', () => {
   const browser = async () => { vi.resetModules(); localStorage.clear(); return import('./store'); };
   const renamed = (stages: any[], from: string, to: string) => stages.map((s) => (s.name === from ? { ...s, name: to } : { ...s }));
   const id = (m: any, n: string) => m.store.stages.find((s: any) => s.name === n).id;
+  const addLocal = (m: any) => { m.svc.addLead({ name: 'Local Lee', phone: '+1 512-555-0199' }); const l = m.store.leads.find((x: any) => x.name === 'Local Lee'); l.stageName = 'Pre-Screening'; return l; };
 
   it('does not upload untouched default stages, but does upload a change', async () => {
     const m = await browser(); api.leadPipeline.mockResolvedValue([]);
@@ -121,7 +122,7 @@ describe('stages shared with the team', () => {
     const m = await browser();
     api.leadPipeline.mockResolvedValue([row({ board: { stageName: 'Pre-Screening', stageId: 'role:Pre-Screening' } })]);
     await m.hydrateRemote();
-    const local = m.store.leads.find((l: any) => !l.remote && l.stageName === 'Pre-Screening');
+    const local = addLocal(m);
     api.leadStages.mockResolvedValue({ rev: 1, stages: renamed(m.store.stages, 'Pre-Screening', 'Phone Screen') });
     await m.hydrateRemote(); await m.flushRemote();
     expect([m.svc.lead('r1').stageName, local.stageName]).toEqual(['Phone Screen', 'Phone Screen']);
@@ -130,7 +131,7 @@ describe('stages shared with the team', () => {
 
   it('moves leads out of a stage a teammate removed or hid, so none disappear', async () => {
     const m = await browser(); api.leadPipeline.mockResolvedValue([]); await m.hydrateRemote();
-    const local = m.store.leads.find((l: any) => l.stageName === 'Pre-Screening');
+    const local = addLocal(m);
     api.leadStages.mockResolvedValue({ rev: 1, stages: m.store.stages.map((s: any) => ({ ...s, disabled: s.name === 'Pre-Screening' })) });
     await m.hydrateRemote();
     expect(local.stageName).toBe('New Lead');

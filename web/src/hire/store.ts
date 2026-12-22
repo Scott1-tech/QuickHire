@@ -1,8 +1,9 @@
 /* Hiring data store — drivers/candidates, hiring steps, documents, activities,
    AI reviews, carriers + carrier-dependent trucks + insurance requirements.
-   Local-first (localStorage); seeded from the static CANDS / CARRIER_LIST. */
+   Local-first (localStorage); carriers and trucks are seeded from CARRIER_LIST. */
 import React from 'react';
-import { CANDS, CARRIER_LIST } from '../data';
+import { CARRIER_LIST } from '../data';
+import { isSamplePerson } from '../samplePeople';
 import { svc as shellSvc } from '../shell/store';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -67,24 +68,8 @@ function avatarColor(name: string) {
 }
 export const initials = (n: string) => (n || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase();
 
-function seedSteps(missing: string) {
-  return DEFAULT_STEPS.map(([group, name, icon, required], i) => {
-    let status = 'not_started';
-    if (i < 3) status = 'complete';
-    else if (i < 5) status = 'in_progress';
-    if (missing && (name === 'Medical Card' || name === 'CDL Verification') && missing.toLowerCase().includes('medical') && name === 'Medical Card') status = 'missing_document';
-    return { id: uid('st'), group, name, icon, required, status, due: daysFromNow(3 + i), owner: 'NP', notes: '' };
-  });
-}
-function seedDocs(missing: string) {
-  return DEFAULT_DOCS.map(([name, required]) => {
-    let status = 'collected';
-    if (missing && String(name).toLowerCase().includes(String(missing).toLowerCase().split(' ')[0])) status = 'missing';
-    else if (name === 'Insurance') status = 'pending';
-    else if (Math.random() < 0.12) status = 'pending';
-    return { key: uid('doc'), name, required, status, exp: name === 'Medical Card' || name === 'CDL Front' ? daysFromNow(120) : null, step: null };
-  });
-}
+const blankSteps = () => DEFAULT_STEPS.map(([group, name, icon, required], i) => ({ id: uid('st'), group, name, icon, required, status: 'not_started', due: daysFromNow(3 + i), owner: 'NP', notes: '' }));
+const blankDocs = () => DEFAULT_DOCS.map(([name, required]) => ({ key: uid('doc'), name, required, status: 'missing', exp: null, step: null }));
 
 function seedTrucks() {
   const trucks: any[] = [];
@@ -107,22 +92,16 @@ function seedCarriers() {
   }));
 }
 
-function seedDriver(c: any): any {
-  const exp = 2 + (c.score % 6);
+/** A driver as entered. Nothing is on file yet, so every check and document starts open. */
+function newDriver(c: any): any {
   return {
     id: c.id, name: c.name, phone: c.phone, email: c.email, carrier: c.carrier, position: c.position,
-    ownerName: c.ownerName, stage: c.stage, risk: c.risk, score: c.score, missing: c.missing || '',
-    cdlClass: (c.cdl || 'TX · Class A').split('Class ')[1] || 'A', cdlState: (c.cdl || 'TX').split(' ')[0],
-    endorsements: c.position === 'Owner Operator' ? ['H', 'N', 'T'] : ['H'], experienceYears: exp, location: c.cdl?.startsWith('FL') ? 'Miami, FL' : 'Dallas, TX',
-    medicalCard: (c.missing || '').toLowerCase().includes('medical') ? 'missing' : 'valid',
-    mvr: { violations: c.risk === 'High' ? 3 : c.risk === 'Medium' ? 1 : 0, accidents: 0, dui: 0 },
-    psp: { crashes: 0, oos: c.risk === 'High' ? 2 : 0 },
-    drugTest: c.stage === 'Lead' ? 'missing' : 'passed', backgroundCheck: c.stage === 'Lead' || c.stage === 'Screening' ? 'pending' : 'clear',
-    clearinghouse: (c.missing || '').toLowerCase().includes('clearinghouse') ? 'missing' : c.stage === 'Lead' ? 'pending' : 'clear',
-    stageSince: daysFromNow(-(1 + (c.score % 8))),
-    assignedTruckId: null, steps: seedSteps(c.missing || ''), documents: seedDocs(c.missing || ''),
-    activities: [{ id: uid('a'), type: 'stage', title: `Entered ${c.stage}`, detail: '', at: daysFromNow(-2), user: c.ownerName }],
-    aiReview: null, archived: false, application: { submitted: c.stage !== 'Lead', startDate: '', payRate: '', emergencyContact: '' },
+    ownerName: c.ownerName, stage: c.stage, risk: c.risk, score: c.score, missing: '',
+    cdlClass: c.cdlClass || '', cdlState: c.cdlState || '', endorsements: [], experienceYears: c.experienceYears ?? 0, location: c.location || '',
+    medicalCard: 'missing', mvr: { violations: 0, accidents: 0, dui: 0 }, psp: { crashes: 0, oos: 0 },
+    drugTest: 'missing', backgroundCheck: 'pending', clearinghouse: 'missing', stageSince: nowIso(),
+    assignedTruckId: null, steps: blankSteps(), documents: blankDocs(), activities: [],
+    aiReview: null, archived: false, application: { submitted: false, startDate: '', payRate: '', emergencyContact: '' },
     avatarBg: avatarColor(c.name),
   };
 }
@@ -135,8 +114,11 @@ function persist() { try { localStorage.setItem(LS, JSON.stringify({ drivers: st
 export const store: any = { drivers: [], carriers: [], trucks: [] };
 (function init() {
   const s = load();
-  if (s && s.drivers?.length) { store.drivers = s.drivers; store.carriers = s.carriers || seedCarriers(); store.trucks = s.trucks || seedTrucks(); }
-  else { store.drivers = CANDS.map(seedDriver); store.carriers = seedCarriers(); store.trucks = seedTrucks(); persist(); }
+  const all = s?.drivers || []; const samples = all.filter(isSamplePerson);
+  store.drivers = all.filter((d: any) => !isSamplePerson(d)); store.carriers = s?.carriers || seedCarriers(); store.trucks = s?.trucks || seedTrucks();
+  const freed = new Set(samples.map((d: any) => d.assignedTruckId).filter(Boolean));
+  store.trucks.forEach((t: any) => { if (freed.has(t.id)) t.status = 'Available'; });
+  if (!s || samples.length) persist();
 })();
 
 const listeners = new Set<() => void>();
@@ -276,8 +258,8 @@ export const svc = {
   unarchive(id: string) { const d = this.driver(id); if (!d) return; d.archived = false; this.log(id, 'archive', 'Candidate restored'); },
 
   addDriver(fields: any, stage = 'Lead') {
-    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', missing: '', cdl: `${(fields.cdlState || 'TX')} · Class ${fields.cdlClass || 'A'}`, ownerName: 'Nina Patel', stage, ...fields };
-    const d = seedDriver(base);
+    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', ownerName: 'Nina Patel', stage, ...fields };
+    const d = newDriver(base);
     d.aiReview = computeAIReview(d);
     store.drivers.unshift(d);
     this.log(d.id, 'stage', `Candidate created in ${stage}`);
