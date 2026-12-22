@@ -15,6 +15,7 @@ import { Icon, Btn, Modal, Dropdown, MenuItem, MenuSep, Checkbox, Input, Textare
 import { renderTypedSignature, normalizeSignatureImage, renderStamp, initialsOf } from './pdfgen';
 import { downloadSignedPdf, downloadCertificate } from './actions';
 import { saveFile } from '../shell/files';
+import { signerPage } from '../shell/session';
 
 /* ───────────────────────── fonts + strings ───────────────────────── */
 export const SIG_FONTS = ['Dancing Script', 'Great Vibes', 'Caveat', 'Sacramento'];
@@ -130,13 +131,15 @@ export function SigningSession({ envId, env: previewEnv, recipientId, mode, onCl
     if (!comp.complete) { if (target) focusField(target); toast?.(comp.missing.length ? `${comp.missing.length} required field${comp.missing.length > 1 ? 's' : ''} left` : comp.errors[0]?.message || 'Check the highlighted fields', 'warning'); return; }
     setFinishing(true);
     if (preview) { setResult({ complete: false }); setStage('done'); setFinishing(false); return; }
-    const res = svc.finish(env.id, r.id, values, signer);
+    const res = await svc.finish(env.id, r.id, values, signer);
     setFinishing(false);
     if (!res.ok) { toast?.(res.error || 'Could not finish', 'error'); return; }
     setResult({ complete: !!res.complete });
     setStage(mode === 'inperson' ? 'return' : 'done');
   };
-  const finishLater = () => { if (!preview) svc.saveProgress(env.id, r.id, values); setStage('later'); };
+  /** Server steps answer later; the screen only moves on when they worked. */
+  const run = async (job: any, then: () => void) => { const res = await job; if (res && res.ok === false) { toast?.(res.error || 'That did not work. Try again.', 'error'); return; } then(); };
+  const finishLater = () => run(preview ? null : svc.saveProgress(env.id, r.id, values), () => setStage('later'));
 
   const otherActions = <Dropdown align="right" width={240} trigger={<Btn kind={mobile ? 'plain' : 'ghost'} size={mobile ? 'sm' : undefined} icon={mobile ? 'more' : undefined} aria-label={t.other} data-testid="other-actions">{mobile ? null : <>{t.other}<Icon name="chevronDown" size={14} /></>}</Btn>}>
     {(close: any) => <>
@@ -159,9 +162,9 @@ export function SigningSession({ envId, env: previewEnv, recipientId, mode, onCl
   if (stage === 'handoff') return <Shell onClose={onClose} title={env.title}><CenterCard icon="users" title={`In-person signing for ${r.name}`} body={<>Hosted by <b>{r.hostName || svc.me().name}</b>. Hand this device to <b>{r.name}</b> now. They'll review the documents, adopt a signature and sign. When they finish, they'll be asked to return the device to you.</>} action={<HandoffConfirm name={r.name} onGo={() => setStage(r.consentAt && !preview ? 'sign' : 'consent')} />} /></Shell>;
   if (stage === 'consent') return <Shell onClose={onClose} title={env.title} right={otherActions}>
     <ConsentCard env={env} r={r} t={t} onErsd={() => setModal('ersd')} onContinue={() => { if (!preview) svc.consent(env.id, r.id); else r.consentAt = new Date().toISOString(); setStage('sign'); }} preview={preview} />
-    {modal === 'ersd' && <ErsdModal onClose={() => setModal(null)} />}
-    {modal === 'decline' && <DeclineModal onClose={() => setModal(null)} onDecline={(why) => { if (!preview) svc.decline(env.id, r.id, why); setModal(null); setStage('declined'); }} />}
-    {modal === 'assign' && <AssignModal onClose={() => setModal(null)} onAssign={(to) => { if (!preview) svc.delegate(env.id, r.id, to); setModal(null); setStage('assigned'); }} />}
+    {modal === 'ersd' && <ErsdModal text={(env as any).disclosure?.text} onClose={() => setModal(null)} />}
+    {modal === 'decline' && <DeclineModal onClose={() => setModal(null)} onDecline={(why) => run(preview ? null : svc.decline(env.id, r.id, why), () => { setModal(null); setStage('declined'); })} />}
+    {modal === 'assign' && <AssignModal onClose={() => setModal(null)} onAssign={(to) => run(preview ? null : svc.delegate(env.id, r.id, to), () => { setModal(null); setStage('assigned'); })} />}
     {modal === 'comments' && <CommentsModal env={env} r={r} preview={preview} onClose={() => setModal(null)} />}
   </Shell>;
   if (stage === 'done' || stage === 'return') {
@@ -172,7 +175,7 @@ export function SigningSession({ envId, env: previewEnv, recipientId, mode, onCl
         body={stage === 'return' ? <>Please hand the device back to <b>{r.hostName || svc.me().name}</b>.</> : preview ? 'This was a preview — nothing was signed or sent.' : complete ? 'Everyone has signed. The completed PDF and Certificate of Completion are ready.' : viewOnly ? 'Thanks for reviewing. The sender has been notified.' : `${t.doneBody} Remaining recipients have been notified.`}
         action={<div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
           {!preview && <Btn icon="download" onClick={() => downloadSignedPdf(live).catch(() => toast?.('Download failed', 'error'))} data-testid="done-download">{complete ? 'Download PDF' : 'Download copy'}</Btn>}
-          {!preview && complete && <Btn icon="shield" onClick={() => downloadCertificate(live).catch(() => toast?.('Download failed', 'error'))} data-testid="done-certificate">Certificate</Btn>}
+          {!preview && complete && !signerPage && <Btn icon="shield" onClick={() => downloadCertificate(live).catch(() => toast?.('Download failed', 'error'))} data-testid="done-certificate">Certificate</Btn>}
           <Btn kind="primary" onClick={onClose} data-testid="done-close">{stage === 'return' ? 'I have the device — close' : 'Close'}</Btn>
         </div>} />
     </Shell>;
@@ -222,9 +225,9 @@ export function SigningSession({ envId, env: previewEnv, recipientId, mode, onCl
     {adopt && <AdoptModal r={r} kind={adopt.kind} current={signer} onClose={() => setAdopt(null)} onAdopt={onAdopted} />}
     {sheet && (() => { const f = fields.find((x) => x.id === sheet)!; return <FieldSheet f={f} value={values[f.id]} onChange={(v) => set(f.id, v)} onClose={() => { setTouched((s0) => ({ ...s0, [f.id]: true })); setSheet(null); }} onNext={() => { setTouched((s0) => ({ ...s0, [f.id]: true })); setSheet(null); setTimeout(goNext, 60); }} />; })()}
     {drawing && <DrawModal title="Draw" onClose={() => setDrawing(null)} onSave={(url) => { set(drawing, url); setDrawing(null); }} />}
-    {modal === 'ersd' && <ErsdModal onClose={() => setModal(null)} />}
-    {modal === 'decline' && <DeclineModal onClose={() => setModal(null)} onDecline={(why) => { if (!preview) svc.decline(env.id, r.id, why); setModal(null); setStage('declined'); }} />}
-    {modal === 'assign' && <AssignModal onClose={() => setModal(null)} onAssign={(to) => { if (!preview) svc.delegate(env.id, r.id, to); setModal(null); setStage('assigned'); }} />}
+    {modal === 'ersd' && <ErsdModal text={(env as any).disclosure?.text} onClose={() => setModal(null)} />}
+    {modal === 'decline' && <DeclineModal onClose={() => setModal(null)} onDecline={(why) => run(preview ? null : svc.decline(env.id, r.id, why), () => { setModal(null); setStage('declined'); })} />}
+    {modal === 'assign' && <AssignModal onClose={() => setModal(null)} onAssign={(to) => run(preview ? null : svc.delegate(env.id, r.id, to), () => { setModal(null); setStage('assigned'); })} />}
     {modal === 'comments' && <CommentsModal env={env} r={r} preview={preview} onClose={() => setModal(null)} />}
   </Shell>;
 }
@@ -323,7 +326,7 @@ function SignField({ f, s, env, r, isMine, value, values, signer, compact, t, mi
       return <div data-sign-field={f.id} style={{ ...frame, display: 'flex', alignItems: 'center' }} title={tip}>
         <label data-testid="sign-attachment" className="qh-esign-field" style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%', height: '100%', cursor: 'pointer', padding: `0 ${3 * s}px`, fontSize: Math.max(8, 10.5 * s), color: att ? '#1D1D1F' : '#0066CC', fontWeight: 650, overflow: 'hidden', whiteSpace: 'nowrap' }}>
           <Icon name="paperclip" size={Math.max(9, Math.min(14, f.h * s * 0.55))} />{att ? att.name : t.attach}
-          <input type="file" accept="application/pdf,image/png,image/jpeg" style={{ display: 'none' }} onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) { toast?.('Attachments must be under 10 MB', 'error'); return; } try { const rec = await saveFile(file); onSet(JSON.stringify({ fileId: rec.id, name: rec.name, type: rec.type, size: rec.size })); onTouch(); } catch { toast?.('Could not read that file', 'error'); } e.target.value = ''; }} />
+          <input type="file" accept="application/pdf,image/png,image/jpeg" style={{ display: 'none' }} onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; if (file.size > 10 * 1024 * 1024) { toast?.('Attachments must be under 10 MB', 'error'); return; } try { if (svc.attach) { onSet(JSON.stringify(await svc.attach(file))); onTouch(); e.target.value = ''; return; } const rec = await saveFile(file); onSet(JSON.stringify({ fileId: rec.id, name: rec.name, type: rec.type, size: rec.size })); onTouch(); } catch { toast?.('Could not read that file', 'error'); } e.target.value = ''; }} />
         </label>
       </div>;
     }
@@ -374,6 +377,7 @@ function ConsentCard({ env, r, t, onErsd, onContinue, preview }: any) {
       {(r.privateMessage || env.message) && <div style={{ margin: '0 22px', padding: 12, borderRadius: 10, background: '#F7F8FA', fontSize: 13, color: '#3A3A3C', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{r.privateMessage || env.message}</div>}
       <div style={{ padding: '14px 22px 4px', display: 'flex', flexWrap: 'wrap', gap: 6 }}>{env.documents.map((d: any) => <span key={d.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 24, padding: '0 9px', borderRadius: 999, background: '#F2F2F7', fontSize: 11.5, color: T.muted }}><Icon name="fileText" size={12} />{d.name}</span>)}</div>
       <div style={{ padding: 22, borderTop: `1px solid ${T.hair}`, marginTop: 14 }}>
+        {env.disclosure && <div tabIndex={0} role="region" aria-label="Electronic Record and Signature Disclosure" data-testid="disclosure" style={{ maxHeight: 210, overflowY: 'auto', padding: '12px 14px', marginBottom: 14, borderRadius: 10, border: `1px solid ${T.border}`, background: '#FAFAFB', fontSize: 13, lineHeight: 1.55, color: '#3A3A3C', whiteSpace: 'pre-wrap' }}>{env.disclosure.text}</div>}
         <Checkbox checked={ok} onChange={setOk} label={<span data-testid="consent-checkbox">{t.agree} <button type="button" onClick={(e) => { e.preventDefault(); onErsd(); }} style={{ ...linkBtn, fontSize: 13 }}>{t.disclosure}</button></span>} />
         <Btn kind="primary" disabled={!ok} onClick={onContinue} style={{ width: '100%', marginTop: 16, height: 44, fontSize: 15 }} data-testid="consent-continue">{t.cont}</Btn>
         <div style={{ fontSize: 11.5, color: T.faint, marginTop: 10, textAlign: 'center' }}>{preview ? 'Preview mode' : `Signing as ${r.name} · ${r.email}`}</div>
@@ -411,9 +415,9 @@ function HandoffConfirm({ name, onGo }: any) {
 }
 
 /* ───────────────────────── modals ───────────────────────── */
-export function ErsdModal({ onClose }: any) {
+export function ErsdModal({ onClose, text }: any) {
   return <Modal title="Electronic Record and Signature Disclosure" onClose={onClose} width={600} footer={<Btn kind="primary" onClick={onClose}>Close</Btn>}>
-    <div style={{ fontSize: 13, color: '#3A3A3C', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{store.settings.ersd}</div>
+    <div style={{ fontSize: 13, color: '#3A3A3C', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{text || store.settings.ersd}</div>
   </Modal>;
 }
 function DeclineModal({ onClose, onDecline }: { onClose: () => void; onDecline: (why: string) => void }) {
@@ -443,8 +447,10 @@ function CommentsModal({ env, r, preview, onClose }: any) {
 }
 
 /** Bottom sheet for typing into a field on small screens. */
+/** 04121985 → 04/12/1985 while typing; deleting is left alone. */
+export function slashes(v: string, before: string) { if (v.length < before.length || /[^\d/]/.test(v) || (v.includes('/') && !/^\d{2}\//.test(v))) return v; const d = v.replace(/\D/g, '').slice(0, 8); return d.length >= 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length >= 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d; }
 function FieldSheet({ f, value, onChange, onClose, onNext }: { f: Field; value?: string; onChange: (v: string) => void; onClose: () => void; onNext: () => void }) {
-  const err = validateValue(f, value);
+  const err = validateValue(f, value); const isDate = f.type === 'date' || f.validation?.kind === 'date';
   const ref = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { setTimeout(() => ref.current?.focus(), 50); }, []);
   return <div style={{ position: 'fixed', inset: 0, zIndex: 130, display: 'flex', alignItems: 'flex-end' }} role="dialog" aria-label={f.label || 'Field'}>
@@ -453,7 +459,7 @@ function FieldSheet({ f, value, onChange, onClose, onNext }: { f: Field; value?:
       <div style={{ width: 36, height: 4, borderRadius: 9, background: '#D1D1D6', margin: '0 auto 12px' }} />
       <div style={{ fontSize: 14, fontWeight: 700 }}>{f.label || FIELD_DEFS[f.type].label}{f.required && <span style={{ color: '#E5372C' }}> *</span>}</div>
       {f.tooltip && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 3 }}>{f.tooltip}</div>}
-      <input ref={ref} value={value || ''} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !err) onNext(); }} inputMode={f.type === 'number' ? 'decimal' : undefined} placeholder={f.type === 'date' ? 'MM/DD/YYYY' : ''} maxLength={f.validation?.maxLength || undefined} data-testid="sheet-input"
+      <input ref={ref} value={value || ''} onChange={(e) => onChange(isDate ? slashes(e.target.value, value || '') : e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !err) onNext(); }} inputMode={isDate ? 'numeric' : f.type === 'number' ? 'decimal' : undefined} placeholder={isDate ? 'MM/DD/YYYY' : ''} maxLength={f.validation?.maxLength || undefined} data-testid="sheet-input"
         style={{ ...inputStyle, height: 46, fontSize: 16, marginTop: 10, borderColor: err ? '#FF3B30' : 'rgba(0,0,0,0.15)' }} />
       {err && <div role="alert" style={{ color: '#C62820', fontSize: 12.5, marginTop: 6 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}><Btn onClick={onClose} style={{ flex: 1, height: 44 }}>Done</Btn><Btn kind="primary" disabled={!!err} onClick={onNext} style={{ flex: 1, height: 44 }} data-testid="sheet-next">Next</Btn></div>

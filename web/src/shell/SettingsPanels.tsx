@@ -8,6 +8,8 @@ import { Modal, Field, Input, Select, Icon, primaryBtn, ghostBtn, Segmented, Set
 import { useShell, svc as shellSvc, store as shellStore } from './store';
 import { RECRUITERS } from '../pipes/stages';
 import { useIntent } from './intents';
+import { session } from './session';
+import { TeamPanel } from './TeamPanel';
 import { showUndo, showSnack } from './undo';
 import { usePrefs, setPrefs } from './prefs';
 import { useOnboardingState, setDismissed, resetOnboarding, restoreOnboarding, progressOf } from './onboarding';
@@ -46,7 +48,8 @@ function InviteModal({ onClose }: { onClose: () => void }) {
   </Modal>;
 }
 
-export function TeamSettings() {
+export function TeamSettings() { return session ? <TeamPanel /> : <ExampleTeam />; }
+function ExampleTeam() {
   useShell();
   const [open, setOpen] = React.useState(false);
   useIntent('invite', () => setOpen(true));

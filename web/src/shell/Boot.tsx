@@ -35,6 +35,7 @@ export function Boot() {
   }, []);
 
   const start = React.useCallback(async () => {
+    if (sessionStorage.getItem('qh_signing_out')) { sessionStorage.removeItem('qh_signing_out'); (await import('./slices')).DATA_KEYS.forEach((x) => localStorage.removeItem(x)); }
     setView({ at: 'loading' });
     const path = location.pathname.replace(/^\/app/, '');
     const sign = /^\/sign\/([\w-]+)/.exec(path);

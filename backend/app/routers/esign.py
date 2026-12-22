@@ -12,6 +12,7 @@ from .. import workspace as ws
 from ..deps import base_url, client_ip, require_user
 from ..errors import error
 from ..esign import engine, service
+from .auth import _company
 from .workspace import file_response, read_limited
 
 router = APIRouter()
@@ -35,14 +36,18 @@ async def _one(eid: str) -> dict:
     return env
 
 
+async def _shown(eid: str) -> dict:
+    return service.shared_view(await _one(eid))
+
+
 # ── staff ────────────────────────────────────────────────────────────────────
 @router.post("/api/esign/envelopes")
 async def send(request: Request, user=Depends(require_user)):
     b = await _json(request)
-    env, errs, missed = await service.create(b, {"name": user.name, "email": user.email}, base_url(request))
+    env, errs, missed = await service.create(b, {"name": user.name, "email": user.email, "company": await _company()}, base_url(request))
     if errs:
         raise error(422, errs[0], errors=errs)
-    return {"envelope": env, "undelivered": missed}
+    return {"envelope": service.shared_view(env), "undelivered": missed}
 
 
 @router.post("/api/esign/envelopes/{eid}/remind")
@@ -57,7 +62,7 @@ async def remind(eid: str, user=Depends(require_user)):
         env["reminders"]["lastAt"] = engine.now()
         engine.record(env, "reminder_sent", user.name, "Reminder to " + ", ".join(r["name"] for r in people))
     missed = await service.notify(env, people, "reminder", user.name)
-    return {"envelope": await _one(eid), "undelivered": missed}
+    return {"envelope": await _shown(eid), "undelivered": missed}
 
 
 @router.post("/api/esign/envelopes/{eid}/void")
@@ -70,7 +75,7 @@ async def void(eid: str, request: Request, user=Depends(require_user)):
             raise error(409, "This envelope can no longer be voided.")
         env.update(status="voided", voidedAt=engine.now(), voidReason=reason)
         engine.record(env, "voided", user.name, f"Voided: {reason}")
-    return {"envelope": env}
+    return {"envelope": service.shared_view(env)}
 
 
 @router.post("/api/esign/envelopes/{eid}/correct/{step}")
@@ -99,7 +104,7 @@ async def correct(eid: str, step: str, request: Request, user=Depends(require_us
     if done:
         await service.after_step(eid)
     missed = await service.notify(env, people, "invite", user.name) if people and not done else []
-    return {"envelope": await _one(eid), "undelivered": missed}
+    return {"envelope": await _shown(eid), "undelivered": missed}
 
 
 def _apply_correction(env: dict, b: dict) -> list[str]:
@@ -125,6 +130,7 @@ def _apply_correction(env: dict, b: dict) -> list[str]:
     new += [old[i] for i in finished if i not in ids]
     changed += [i for i in old if i not in ids and i not in finished]
     fields = [f for f in env["fields"] if f["recipientId"] in finished]
+    service.unmask(b["fields"], env["fields"])
     fields += [{k: v for k, v in f.items() if k not in ("locked", "filledAt")} for f in b["fields"] if f.get("recipientId") not in finished]
     trial = {**env, "recipients": new, "fields": fields, "subject": str(b.get("subject") or env["subject"])[:300]}
     errs = engine.send_errors(trial)
@@ -150,9 +156,9 @@ async def staff_link(eid: str, rid: str, user=Depends(require_user)):
 
 
 @router.get("/api/esign/envelopes/{eid}/pdf")
-async def staff_pdf(eid: str, _user=Depends(require_user)):
+async def staff_pdf(eid: str, doc: str = "", _user=Depends(require_user)):
     env = await _one(eid)
-    b = await ws.get_blob(env.get("signedBlobId") or "")
+    b = await ws.get_blob(((env.get("signedDocs") or {}).get(doc) if doc else env.get("signedBlobId")) or "")
     if not b:
         raise error(409, "The signed PDF is still being prepared. Try again in a moment.")
     return file_response(b.bytes, "application/pdf", "signed.pdf")
@@ -335,8 +341,12 @@ async def sign_action(token: str, action: str, request: Request):
                 live["status"] = engine.derive(live)
                 engine.record(live, "viewed", r["name"], "Opened the documents" + (f" in a session hosted by {link.created_by}" if link.kind == "host" else ""), **who)
         elif action == "consent":
+            d = live.get("disclosure") or {}
+            if b.get("disclosure") != d.get("sha256"):
+                raise error(409, "Read and accept the electronic signature disclosure first.")
             r["consentAt"] = engine.now()
-            engine.record(live, "consent", r["name"], "Agreed to use electronic records and signatures", **who)
+            r["consentTo"] = d.get("sha256")
+            engine.record(live, "consent", r["name"], f"Read and accepted the electronic record and signature disclosure (version {d.get('version')}, {str(d.get('sha256'))[:12]})", **who)
         elif action == "save":
             values = _take_values(live, r, b.get("values"))
             for f in live["fields"]:

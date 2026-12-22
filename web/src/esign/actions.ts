@@ -1,12 +1,19 @@
 /* Download/export helpers shared by Manage, the details drawer and signing. */
 import { Envelope, Values } from './model';
 import { svc } from './store';
+import { signerPage } from '../shell/session';
 import { downloadBytes, safeFilename } from './pdf';
 import { openFile, getFile } from '../shell/files';
 import { dataUrlToBytes } from './blobs';
 import { flattenEnvelope, buildCertificate, getDocBytes } from './pdfgen';
 
 export async function downloadSignedPdf(env: Envelope, opts: { values?: Values; withCertificate?: boolean } = {}) {
+  if (env.status === 'completed' && !opts.values && ((env as any).server || signerPage)) {
+    // the server's sealed file is the original; never rebuild it here
+    for (let i = 0; ; i++) {
+      try { downloadBytes(await svc.signedPdf(env.id), `${safeFilename(env.title)} (signed).pdf`); return; } catch (e: any) { if (e?.status !== 409 || i > 5) throw e; await new Promise((r) => setTimeout(r, 1500)); }
+    }
+  }
   // a completed envelope that was already filed downloads the exact filed bytes
   if (env.status === 'completed' && env.signedFileId && opts.withCertificate && !opts.values) {
     const rec = getFile(env.signedFileId);

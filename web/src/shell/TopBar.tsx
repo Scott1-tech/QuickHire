@@ -1,5 +1,6 @@
 import React from 'react';
-import { MY_ID, MY_NAME } from './session';
+import { MY_ID, MY_NAME, COMPANY, MY_ROLE, session } from './session';
+import { signOut, SyncBadge } from './SyncBadge';
 import { Hover } from '../lib/dc';
 import { T, Icon, useToasts, ToastHost } from '../tasks/lib';
 import { Modal, Field, Input, Textarea, Select, primaryBtn, ghostBtn } from '../esign/ui';
@@ -129,6 +130,7 @@ export function TopBar({ go, openTasks, drivers, carriers, toggleTheme, themeDar
         {menu === 'notif' && <NotificationsMenu store={store} unread={unread} onClose={() => setMenu('')} />}
       </div>
 
+      <SyncBadge />
       {/* Help */}
       <Hover as="button" onClick={onHelp} title="Help & keyboard shortcuts (?)" aria-label="Help and keyboard shortcuts" data-qh-help style={iconBtnBox} hover={{ background: 'rgba(0,0,0,0.03)' }}><EIcon name="help" size={18} /></Hover>
     </>}
@@ -155,7 +157,7 @@ export function TopBar({ go, openTasks, drivers, carriers, toggleTheme, themeDar
       {menu === 'account' && <Dropdown onClose={() => setMenu('')} width={250} align="right">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px 12px', borderBottom: `1px solid ${T.hair}`, marginBottom: 6 }}>
           <span style={{ width: 38, height: 38, borderRadius: 999, background: 'linear-gradient(135deg,#007AFF,#4DA2FF)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700 }}>{NID}</span>
-          <div><div style={{ fontSize: 13.5, fontWeight: 650 }}>{MY_NAME}</div><div style={{ fontSize: 11.5, color: T.faint }}>{prefs.role === 'manager' ? 'Manager' : 'Recruiter'} · GRAND ONE LLC</div></div>
+          <div><div style={{ fontSize: 13.5, fontWeight: 650 }}>{MY_NAME}</div><div style={{ fontSize: 11.5, color: T.faint }}>{session ? `${MY_ROLE[0].toUpperCase()}${MY_ROLE.slice(1)}` : prefs.role === 'manager' ? 'Manager' : 'Recruiter'} · {COMPANY}</div></div>
         </div>
         <div style={{ padding: '4px 10px 2px', fontSize: 10.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: T.faint }}>Role · home page</div>
         <MenuRow icon="user" label="Recruiter — My day" data-role="recruiter" trailing={prefs.role === 'recruiter' ? <Icon name="check" size={14} style={{ color: '#007AFF' }} /> : null} onClick={() => { setMenu(''); setPrefs({ role: 'recruiter' }); go('dashboard'); }} />
@@ -166,7 +168,7 @@ export function TopBar({ go, openTasks, drivers, carriers, toggleTheme, themeDar
         <MenuRow icon={themeDark ? 'eye' : 'layout'} label={themeDark ? 'Light sidebar' : 'Dark sidebar'} onClick={() => { setMenu(''); toggleTheme(); }} />
         <MenuRow icon="message" label="Help & keyboard shortcuts" trailing={<span style={{ fontSize: 11, color: T.faint, fontWeight: 600 }}>?</span>} onClick={() => { setMenu(''); onHelp(); }} />
         <div style={{ borderTop: `1px solid ${T.hair}`, margin: '6px 0' }} />
-        <MenuRow icon="ban" label="Log out" danger onClick={() => { setMenu(''); toast('Logged out (simulated)', 'info'); }} />
+        <MenuRow icon="ban" label="Log out" danger onClick={() => { setMenu(''); if (session) void signOut(); else toast('This is the example workspace. There is no account to sign out of.', 'info'); }} />
       </Dropdown>}
     </div>
 

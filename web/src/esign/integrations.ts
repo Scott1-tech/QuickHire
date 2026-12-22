@@ -8,7 +8,8 @@ import { Person, STATUS_META, Envelope } from './model';
 import { store as hireStore, svc as hireSvc } from '../hire/store';
 import { store as recruitStore, svc as recruitSvc } from '../recruit/store';
 import { svc as shellSvc } from '../shell/store';
-import { saveFile } from '../shell/files';
+import { addRemoteFile, saveFile } from '../shell/files';
+import { MY_EMAIL, session, signerPage } from '../shell/session';
 import { flattenEnvelope } from './pdfgen';
 import { sha256Hex } from './blobs';
 
@@ -86,6 +87,7 @@ export async function fileCompleted(envId: string) {
   if (!env || env.status !== 'completed' || env.signedFileId || filing.has(envId)) return;
   filing.add(envId);
   try {
+    if ((env as any).server) { fileFromServer(env); return; }
     const signed = await flattenEnvelope(env);
     const hash = await sha256Hex(signed);
     if (env.certificate) env.certificate.docHash = hash;
@@ -93,6 +95,10 @@ export async function fileCompleted(envId: string) {
     const name = `${env.title.replace(/[\\/:*?"<>|]+/g, '')} (signed).pdf`;
     const rec = await saveFile(new File([full as BlobPart], name, { type: 'application/pdf' }));
     svc.setSignedFile(env.id, rec.id, hash);
+    attachTo(env, rec);
+  } finally { filing.delete(envId); }
+}
+function attachTo(env: Envelope, rec: { id: string; name: string }) {
     if (env.driverId) {
       const d = hireSvc.driver(env.driverId);
       if (d) {
@@ -106,13 +112,36 @@ export async function fileCompleted(envId: string) {
       if (l) matchingDocNames(env, (l.documents || []).map((x: any) => x.name)).forEach((n) => recruitSvc.setDocFile(l.id, n, rec.id, rec.name));
     }
     window.dispatchEvent(new CustomEvent('qh:esign-completed', { detail: { driverName: env.driverName, driverId: env.driverId || env.leadId || null, envelopeId: env.id, title: env.title, fileId: rec.id } }));
-  } finally { filing.delete(envId); }
+}
+
+/** The server made the sealed PDF; list it on the driver. Ids are fixed, so
+    two teammates doing this at once end up with one entry. */
+function fileFromServer(env: any) {
+  if (!env.signedBlobId) return;
+  const rec = addRemoteFile({ id: `signed_${env.id}`, blobId: env.signedBlobId, name: `${env.title.replace(/[\\/:*?"<>|]+/g, '')} (signed).pdf`, type: 'application/pdf', size: 0 });
+  svc.setSignedFile(env.id, rec.id);
+  attachTo(env, rec);
+}
+/** Tell this person about changes to their envelopes, and file finished ones. */
+const lastSeen = new Map<string, string>();
+function watchServer() {
+  for (const e of esignStore.envelopes as any[]) {
+    if (!e.server) continue;
+    const before = lastSeen.get(e.id); lastSeen.set(e.id, e.status); const mine = String(e.sender?.email).toLowerCase() === MY_EMAIL.toLowerCase();
+    if (before && before !== e.status && mine) {
+      if (e.status === 'completed') shellSvc.notify('sign', `${e.title} is signed`, e.driverName ? `The signed PDF is in ${e.driverName}’s documents.` : 'Everyone has signed.');
+      if (e.status === 'declined') shellSvc.notify('action', `${e.title} was declined`, e.declineReason || '');
+      if (e.status === 'expired') shellSvc.notify('action', `${e.title} expired`, 'Clone it to send again.');
+    }
+    // the sender's browser files it; teammates step in if the sender is away
+    if (e.status === 'completed' && e.signedBlobId && !e.signedFileId && (mine || Date.now() - +new Date(e.completedAt) > 10 * 60_000)) fileCompleted(e.id).catch(() => {});
+  }
 }
 
 /* ── boot ── */
 let booted = false;
 export function bootEsignIntegrations() {
-  if (booted || typeof window === 'undefined') return;
+  if (booted || typeof window === 'undefined' || signerPage) return;
   booted = true;
   onEsignEvent(handle);
   setTimeout(() => {
@@ -121,6 +150,7 @@ export function bootEsignIntegrations() {
     // completed envelopes from before this build (or a closed tab) still get filed
     esignStore.envelopes.filter((x) => x.status === 'completed' && !x.signedFileId && x.driverId && x.recipients.some((r) => r.signature?.sigUrl)).slice(0, 5).forEach((x) => fileCompleted(x.id).catch(() => {}));
   }, 1200);
+  if (session) { watchServer(); setInterval(watchServer, 2000); }
   setInterval(() => { try { svc.tick(); } catch { /* ignore */ } }, 60_000);
 }
 bootEsignIntegrations();

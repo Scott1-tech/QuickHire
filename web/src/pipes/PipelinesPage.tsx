@@ -193,9 +193,11 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   const COUNTERS: { key: keyof Chips; label: string; color: string }[] = [{ key: 'overdue', label: 'overdue', color: '#FF5752' }, { key: 'today', label: 'due today', color: '#6FBF00' }, { key: 'noNext', label: 'nothing planned', color: '#E89A00' }, { key: 'pastSla', label: 'too long in stage', color: '#FF5752' }, { key: 'ready', label: 'ready to move', color: '#007AFF' }];
   const bulkBar = selIds.length > 0 && prefs.view === 'board' && <BulkBar n={selIds.length} def={def} onMove={bulkMove} onAssign={(o) => { commit(S.bulkAssign(pipe, selIds, o)); setSelected(new Set()); }} onTask={() => setModal({ kind: 'task', ids: selIds })} onAll={() => setSelected(new Set(visible.map((r) => r.id)))} onClear={() => setSelected(new Set())} />;
   return <div data-testid="pipelines" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#E9EEF2', padding: `${compact ? 12 : 16}px ${pad}px 0`, minWidth: 0 }}>
+    <PipeTabs pipe={pipe} funnel={funnel} counts={flow.counts} canEdit={canEdit} onPick={(p, fn) => switchPipe(p, undefined, fn)} onAdd={() => setCustomize('pipelines')}
+      onDropCard={(id, p, fn) => { if (p === pipe && p === 'leads') commit(S.moveToFunnel(id, fn), true); else { const to = def.stages.find((s) => s.final === 'handoff' && s.to === p); if (to) requestMove(id, to.name); else toast(`People can’t go straight from ${def.label} to ${S.pipes()[p].label}`, 'warning'); } }} />
     {/* header: pipeline · create · filter · tools */}
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none', flexWrap: 'wrap' }}>
-      <PipelinePicker def={def} pipe={pipe} funnel={funnel} counts={flow.counts} onPick={(p, fn) => switchPipe(p, undefined, fn)} onManage={canEdit ? () => setCustomize('pipelines') : undefined} />
+      <h1 style={{ margin: 0, fontSize: 21, fontWeight: 700, letterSpacing: '-0.02em' }}>{def.label}</h1>
       {!subView && <Hover as="button" type="button" onClick={primary.onClick} data-create style={{ ...primaryBtn, height: 38, padding: '0 16px', order: compact ? 1 : 0 }} hover={{ background: '#0066D6' }}><Icon name="plus" size={16} />{compact ? 'Add' : primary.label}</Hover>}
       {!subView && <FilterBar def={def} f={prefs.f} q={q} onQ={setQ} onChange={(f) => set({ f, stat: { ...prefs.stat, [pipe]: null } })} presets={prefs.presets} onPresets={(presets) => set({ presets })} compact={compact} />}
       {!compact && <span style={{ flex: 1 }} />}
@@ -312,17 +314,18 @@ function Modals({ modal, setModal, pipe, def, commit, doHandoff, runAction, crea
 const toolBtn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, height: 38, padding: '0 13px', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', color: T.text, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' };
 const counter: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 10px', border: 0, borderRadius: 99, fontSize: 12.5, color: '#525C69', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' };
 
-/** The page title is the pipeline menu. */
-function PipelinePicker({ def, pipe, funnel, counts, onPick, onManage }: { def: PipeDef; pipe: PipeKey; funnel: string | null; counts: Record<PipeKey, number>; onPick: (p: PipeKey, funnel: string | null) => void; onManage?: () => void }) {
-  const [open, setOpen] = React.useState(false); const P = S.pipes(); const pick = (p: PipeKey, f: string | null) => { setOpen(false); onPick(p, f); };
-  return <div style={{ position: 'relative', flex: 'none' }}>
-    <h1 style={{ margin: 0 }}><button type="button" data-pipe-menu aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, border: 0, background: 'transparent', padding: '4px 2px', fontSize: 23, fontWeight: 700, letterSpacing: '-0.02em', color: T.text, cursor: 'pointer', fontFamily: 'inherit' }}><span style={{ width: 11, height: 11, borderRadius: 4, background: def.color }} />{def.label}<Icon name="chevronDown" size={17} style={{ color: T.muted }} /></button></h1>
-    <Popover open={open} onClose={() => setOpen(false)} width={262} align="left">
-      <MenuLabel>Driver journey</MenuLabel>
-      {PIPE_ORDER.map((k) => <span key={k} data-pipe={k}><MenuRow dot={P[k].color} label={P[k].label} hint={k === 'leads' ? S.recordsIn('leads').filter((r) => !['Not qualified'].includes(r.stageName)).length : counts[k]} active={!funnel && pipe === k} onClick={() => pick(k, null)} /></span>)}
-      {funnels().length > 0 && <><MenuSep /><MenuLabel>Extra lead pipelines</MenuLabel>{funnels().map((f) => <MenuRow key={f.id} dot={f.color} label={f.label} hint={S.recordsIn('leads', f.id).length} active={funnel === f.id} onClick={() => pick('leads', f.id)} />)}</>}
-      {onManage && <><MenuSep /><MenuRow icon="plus" label="Add or edit pipelines" onClick={() => { setOpen(false); onManage(); }} /></>}
-    </Popover>
+/** Every pipeline side by side. Drop a card on a tab to send that person there. */
+function PipeTabs({ pipe, funnel, counts, canEdit, onPick, onAdd, onDropCard }: { pipe: PipeKey; funnel: string | null; counts: Record<PipeKey, number>; canEdit: boolean; onPick: (p: PipeKey, funnel: string | null) => void; onAdd: () => void; onDropCard: (id: string, p: PipeKey, funnel: string | null) => void }) {
+  const P = S.pipes(); const [over, setOver] = React.useState(''); const ref = React.useRef<HTMLDivElement>(null);
+  const open = (r: any) => r.stageName !== 'Not qualified';
+  const tabs = [...PIPE_ORDER.map((k) => ({ id: k as string, pipe: k, fn: null as string | null, label: P[k].label, color: P[k].color, n: k === 'leads' ? S.recordsIn('leads').filter(open).length : counts[k] })), ...funnels().map((f) => ({ id: f.id, pipe: 'leads' as PipeKey, fn: f.id as string | null, label: f.label || 'Pipeline', color: f.color || '#007AFF', n: S.recordsIn('leads', f.id).filter(open).length }))];
+  const now = funnel || pipe;
+  React.useEffect(() => { ref.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [now]);
+  return <div ref={ref} role="tablist" aria-label="Pipelines" data-testid="pipe-tabs" style={{ display: 'flex', gap: 4, flex: 'none', overflowX: 'auto', scrollbarWidth: 'none', marginBottom: 12, padding: 4, background: 'rgba(255,255,255,0.55)', borderRadius: 13 }}>
+    {tabs.map((t) => { const on = t.id === now; return <button key={t.id} type="button" role="tab" aria-selected={on} data-pipe={t.id} onClick={() => onPick(t.pipe, t.fn)}
+      onDragOver={(e) => { if (on || e.dataTransfer.types.includes('text/x-qh-stage')) return; e.preventDefault(); setOver(t.id); }} onDragLeave={() => setOver('')} onDrop={(e) => { e.preventDefault(); setOver(''); const id = e.dataTransfer.getData('text/plain'); if (id) onDropCard(id, t.pipe, t.fn); }}
+      style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 8, height: 36, padding: '0 14px', border: 0, borderRadius: 10, background: over === t.id ? '#CFE6FF' : on ? '#fff' : 'transparent', boxShadow: on ? '0 1px 3px rgba(0,0,0,0.12)' : 'none', color: T.text, fontSize: 13.5, fontWeight: on ? 700 : 550, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}><span style={{ width: 9, height: 9, borderRadius: 3, background: t.color }} />{t.label}<span style={{ fontSize: 12, color: T.muted, fontWeight: 600 }}>{t.n}</span></button>; })}
+    {canEdit && <button type="button" data-add-pipe onClick={onAdd} style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: 5, height: 36, padding: '0 12px', border: 0, borderRadius: 10, background: 'transparent', color: BLUE, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}><Icon name="plus" size={14} />Add pipeline</button>}
   </div>;
 }
 

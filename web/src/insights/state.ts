@@ -130,6 +130,7 @@ export let state: InsightsState = load();
 const listeners = new Set<() => void>();
 function persist() { try { localStorage.setItem(LS, JSON.stringify(state)); } catch { /* quota / private mode */ } }
 export function setState(next: InsightsState) { if (next === state) return; state = next; persist(); listeners.forEach((l) => l()); }
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === LS && e.newValue) { state = load(); listeners.forEach((l) => l()); } });
 export function subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 export function useInsightsState() {
   const [, force] = React.useReducer((x) => x + 1, 0);

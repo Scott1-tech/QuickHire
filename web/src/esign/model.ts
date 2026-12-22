@@ -557,9 +557,15 @@ export function cloneFields(fields: Field[], patch: (f: Field) => Partial<Field>
 }
 
 /* ───────────────────────── envelope validation (sender) ───────────────────────── */
+/** Agencies require their own form here, so ours can never be sent. */
+export const OFFICIAL_ONLY: Record<string, string> = {
+  psp_consent: 'FMCSA requires its own PSP disclosure and authorization form, word for word and separate from other documents. Download it from psp.fmcsa.dot.gov and upload it here.',
+  w9: 'Use the current IRS Form W-9. Download it from irs.gov/FormW9 and upload it here.',
+};
 export function validateForSend(env: Pick<Envelope, 'documents' | 'recipients' | 'fields' | 'subject' | 'expiresAt'>): string[] {
   const errs: string[] = [];
   if (!env.documents.length) errs.push('Add at least one document.');
+  for (const d of env.documents) { const why = d.source === 'catalog' && OFFICIAL_ONLY[d.catalogKey || '']; if (why) errs.push(`${d.name}: ${why}`); }
   if (!env.recipients.length) errs.push('Add at least one recipient.');
   for (const r of env.recipients) {
     const who = r.name?.trim() || r.roleName || 'A recipient';
@@ -610,7 +616,7 @@ export function needsSenderAction(env: Envelope): boolean {
   return act.some((r) => r.action === 'in_person' || (me && r.email.toLowerCase() === me));
 }
 
-export type ViewKey = 'inbox' | 'sent' | 'drafts' | 'deleted' | 'action' | 'waiting' | 'expiring' | 'completed' | 'closed' | 'all';
+export type ViewKey = 'pending' | 'inbox' | 'sent' | 'drafts' | 'deleted' | 'action' | 'waiting' | 'expiring' | 'completed' | 'closed' | 'all';
 export function inView(env: Envelope, view: ViewKey, now = Date.now()): boolean {
   const deleted = !!env.deletedAt;
   if (view === 'deleted') return deleted;
@@ -622,6 +628,7 @@ export function inView(env: Envelope, view: ViewKey, now = Date.now()): boolean 
     case 'sent': return env.status !== 'draft' && !env.selfSign;
     case 'inbox': return env.status !== 'draft' && (env.selfSign || env.recipients.some((r) => !!me && r.email.toLowerCase() === me));
     case 'action': return IN_FLIGHT.includes(env.status) && needsSenderAction(env);
+    case 'pending': return IN_FLIGHT.includes(env.status);
     case 'waiting': return IN_FLIGHT.includes(env.status) && !needsSenderAction(env);
     case 'expiring': return isExpiringSoon(env, now);
     case 'completed': return env.status === 'completed';

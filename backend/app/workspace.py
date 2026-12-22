@@ -21,7 +21,7 @@ MAX_BLOB = 20 * 1024 * 1024
 ID_RE = re.compile(r"^[A-Za-z0-9_.:@-]{1,120}$")
 
 COLLECTIONS = {
-    "pipes.config",
+    "pipes.config", "comms.messages",
     "recruit.leads", "recruit.config", "hire.drivers", "hire.carriers", "hire.trucks",
     "tasks.items", "esign.envelopes", "esign.templates", "esign.powerforms", "esign.batches", "esign.config",
     "files.items", "shell.records", "shell.activities", "phone.calls", "insights.config",

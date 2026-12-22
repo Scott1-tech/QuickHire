@@ -4,13 +4,14 @@
    autosaves to the draft. */
 import React from 'react';
 import { T } from '../tasks/lib';
-import { Envelope, Template, EDoc, Field, Recipient, TemplateRole, ACTIONS, RecipientAction, colorForIndex, uid, validateForSend, personMergeData, routingSteps, isDone, actionLabel, Person, canHaveFields } from './model';
+import { Envelope, Template, EDoc, Field, Recipient, TemplateRole, ACTIONS, RecipientAction, colorForIndex, uid, validateForSend, personMergeData, routingSteps, isDone, actionLabel, Person, canHaveFields , OFFICIAL_ONLY } from './model';
 import { svc, store, useEsign } from './store';
 import { CATALOG, CATALOG_KEYS, catalogFields } from './catalog';
 import { PdfError } from './pdf';
 import { PageImage } from './pages';
 import { DocumentEditor } from './editor';
 import { SigningSession } from './signing';
+import * as remote from './remote';
 import { listPeople, personForEnvelope } from './integrations';
 import { Icon, Btn, IconButton, Input, Textarea, Select, Toggle, SectionCard, Dropdown, MenuItem, MenuSep, Label, Chip, RecipientAvatar, hexA, useWidth, inputStyle, Field as FormField } from './ui';
 
@@ -28,6 +29,8 @@ export function SendFlow({ kind, id, onClose, toast, onOpenEnvelope, startAt = '
   const [selfSession, setSelfSession] = React.useState<string | null>(null);
   const [savedAt, setSavedAt] = React.useState<number>(Date.now());
   const width = useWidth();
+  const [busy, setBusy] = React.useState(false); const [missed, setMissed] = React.useState<remote.Undelivered[]>([]);
+  const go = async (job: () => Promise<remote.SendResult>, then: (r: remote.SendResult) => void) => { if (busy) return; setBusy(true); setIssues([]); try { const r = await job(); if (!r.ok) setIssues(r.errors); else then(r); } finally { setBusy(false); } };
   if (!env && !tpl) return null;
 
   const title = isTpl ? tpl!.name : env!.title;
@@ -39,7 +42,7 @@ export function SendFlow({ kind, id, onClose, toast, onOpenEnvelope, startAt = '
   const person = env ? personForEnvelope(env) : null;
   const mergeData = person ? personMergeData(person) : undefined;
 
-  const closeAll = () => { if (kind === 'correct' && env?.status === 'correcting') { svc.cancelCorrect(id); toast('Correction cancelled', 'info'); } else if (!isTpl && env?.status === 'draft') toast('Draft saved', 'info'); onClose(); };
+  const closeAll = () => { if (kind === 'correct' && env?.status === 'correcting') { void remote.cancelCorrect(id); toast('Correction cancelled', 'info'); } else if (!isTpl && env?.status === 'draft') toast('Draft saved', 'info'); onClose(); };
 
   /* ── minimal checks before Prepare ── */
   const setupIssues = () => {
@@ -55,9 +58,9 @@ export function SendFlow({ kind, id, onClose, toast, onOpenEnvelope, startAt = '
   if (step === 'prepare') {
     const editorRecipients = parties.map((p) => ({ id: p.id, name: p.name, roleName: p.roleName, email: p.email, action: p.action, color: p.color }));
     const primary = kind === 'template' ? { label: 'Save template', icon: 'check', onClick: () => { toast('Template saved', 'success'); onClose(); } }
-      : kind === 'self' ? { label: 'Sign now', icon: 'sign', onClick: () => { const res = svc.send(id); if (!res.ok) { setIssues(res.errors); return; } setSelfSession(env!.recipients[0].id); } }
-        : kind === 'correct' ? { label: 'Finish correcting', icon: 'send', onClick: () => { const res = svc.finishCorrect(id); if (!res.ok) { setIssues(res.errors); return; } toast('Envelope corrected and re-sent', 'success'); onClose(); } }
-          : { label: 'Send', icon: 'send', onClick: () => { const res = svc.send(id); if (!res.ok) { setIssues(res.errors); return; } setStep('sent'); } };
+      : kind === 'self' ? { label: 'Sign now', icon: 'sign', onClick: () => go(() => remote.send(id), () => { if (remote.usesServer(id)) { remote.openSigning(id, env!.recipients[0].id).catch((e) => toast(e.message, 'error')); onClose(); } else setSelfSession(env!.recipients[0].id); }) }
+        : kind === 'correct' ? { label: 'Finish correcting', icon: 'send', onClick: () => go(() => remote.finishCorrect(id), (r) => { toast(remote.missedNote(r) || 'Envelope corrected and sent again', r.undelivered?.length ? 'warning' : 'success'); onClose(); }) }
+          : { label: busy ? 'Sending…' : 'Send', icon: 'send', onClick: () => go(() => remote.send(id), (r) => { setMissed(r.undelivered || []); setStep('sent'); }) };
     const firstSigner = parties.find((p) => canHaveFields(p as any) && !isDone(p as any));
     return <>
       <DocumentEditor mode={kind === 'correct' ? 'correct' : kind === 'template' ? 'template' : kind === 'self' ? 'self' : 'envelope'} title={title}
@@ -72,7 +75,7 @@ export function SendFlow({ kind, id, onClose, toast, onOpenEnvelope, startAt = '
     </>;
   }
 
-  if (step === 'sent' && env) return <SentScreen env={env} onClose={onClose} onOpen={() => { onClose(); onOpenEnvelope?.(env.id); }} />;
+  if (step === 'sent' && env) return <SentScreen env={env} missed={missed} onClose={onClose} onOpen={() => { onClose(); onOpenEnvelope?.(env.id); }} />;
 
   /* ── Setup ── */
   const next = () => { const errs = setupIssues(); if (errs.length) { setIssues(errs); toast(errs[0], 'warning'); return; } setIssues([]); setStep('prepare'); };
@@ -162,7 +165,7 @@ function DocumentsCard({ kind, documents, onChange, toast, locked, carrier, fiel
   return <SectionCard icon="fileText" title="Documents" desc={kind === 'self' ? 'Upload the document you want to sign.' : 'Upload PDFs or add QuickHire documents. They are sent as one envelope, in this order.'}
     right={<div style={{ display: 'flex', gap: 6 }}>
       <Dropdown align="right" width={260} trigger={<Btn size="sm" icon="filePlus" disabled={locked}>Library</Btn>}>
-        {(close: any) => <>{CATALOG_KEYS.map((k) => <MenuItem key={k} icon="fileText" label={CATALOG[k].name} hint={CATALOG[k].category} onClick={() => { addCatalog(k); close(); }} />)}</>}
+        {(close: any) => <>{CATALOG_KEYS.map((k) => <MenuItem key={k} icon="fileText" label={CATALOG[k].name} hint={OFFICIAL_ONLY[k] ? 'Upload the official form' : CATALOG[k].category} onClick={() => { close(); if (OFFICIAL_ONLY[k]) toast(OFFICIAL_ONLY[k], 'warning'); else addCatalog(k); }} />)}</>}
       </Dropdown>
     </div>}>
     <input ref={input} type="file" accept="application/pdf,.pdf" multiple style={{ display: 'none' }} data-testid="pdf-input" onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }} />
@@ -316,7 +319,8 @@ function TemplateMetaCard({ tpl, onChange }: { tpl: Template; onChange: (p: any)
 }
 
 /* ───────────────────────── sent confirmation ───────────────────────── */
-function SentScreen({ env, onClose, onOpen }: { env: Envelope; onClose: () => void; onOpen: () => void }) {
+function CopyLink({ link }: { link: string }) { const [ok, setOk] = React.useState(false); return <Btn size="sm" icon={ok ? 'check' : 'link'} data-link={link} onClick={() => { navigator.clipboard?.writeText(link).then(() => setOk(true), () => window.prompt('Copy this link', link)); }}>{ok ? 'Copied' : 'Copy link'}</Btn>; }
+function SentScreen({ env, missed = [], onClose, onOpen }: { env: Envelope; missed?: remote.Undelivered[]; onClose: () => void; onOpen: () => void }) {
   const steps = routingSteps(env);
   return <div style={{ position: 'fixed', inset: 0, zIndex: 85, background: '#F5F6F8', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} data-testid="sent-screen">
     <div style={{ width: 520, maxWidth: '100%', background: '#fff', borderRadius: 18, border: `1px solid ${T.border}`, boxShadow: '0 20px 60px rgba(0,0,0,0.08)', padding: 28, textAlign: 'center' }}>
@@ -330,6 +334,8 @@ function SentScreen({ env, onClose, onOpen }: { env: Envelope; onClose: () => vo
           <span style={{ fontSize: 11.5, fontWeight: 650, color: rs.some((r) => r.status === 'sent' || r.status === 'completed') ? '#0066CC' : T.faint }}>{rs.some((r) => r.status === 'sent') ? 'Sent now' : rs.some((r) => r.status === 'completed') ? 'Copy sent' : 'Waiting'}</span>
         </div>)}
       </div>
+      {missed.length > 0 && <div role="alert" data-testid="undelivered" style={{ textAlign: 'left', marginTop: 14, padding: '12px 14px', borderRadius: 12, background: '#FFF7E8', fontSize: 13, lineHeight: 1.45 }}><b>Email could not be delivered.</b> Give {missed.length === 1 ? 'this person their' : 'these people their'} own link another way.
+        {missed.map((m) => <div key={m.recipientId} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}><span style={{ flex: 1 }}>{m.name}</span><CopyLink link={m.link} /></div>)}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 22, flexWrap: 'wrap' }}>
         <Btn onClick={onClose}>Done</Btn>
         <Btn kind="primary" icon="eye" onClick={onOpen} data-testid="view-envelope">View envelope</Btn>

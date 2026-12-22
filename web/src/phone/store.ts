@@ -736,6 +736,7 @@ export function onQhCall(e: Event) {
     try { hydrate(JSON.parse(e.newValue)); applyConfig(); listeners.forEach((l) => l()); } catch { /* ignore */ }
   });
   window.addEventListener('pagehide', persistNow);
+  window.addEventListener('qh:flush', () => { if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; persistNow(); } });
   // boot: load the widget if configured, then pick up the org config
   setTimeout(() => { applyConfig(); syncFromBackend(); }, 0);
 })();

@@ -7,6 +7,7 @@
    onEsignEvent() so this module has no import cycles with other stores. */
 import React from 'react';
 import { esignApi, bg } from './api';
+import { api, session, signerPage, MY_NAME, MY_EMAIL, COMPANY } from '../shell/session';
 import {
   Envelope, Template, TemplateRole, Recipient, Field, EDoc, Person, Values, Signature, EnvStatus, ViewKey,
   uid, nowIso, daysFromNow, colorForIndex, advanceRouting, deriveStatus, activeRecipients, completion, autoValue, isDone,
@@ -38,13 +39,15 @@ export const ERSD_TEXT = `Before you sign, please read this Electronic Record an
 5. Updating your contact information. Tell the sender if your email address or mobile number changes.`;
 
 export const DEFAULT_SETTINGS = {
-  sender: { name: 'Nina Patel', email: 'nina.patel@quickhire.app', company: 'QuickHire Recruiting' },
-  branding: { senderName: 'QuickHire Recruiting', logoText: 'QH', primaryColor: '#007AFF', emailFooter: 'Sent securely with QuickHire e-Sign.' },
+  sender: { name: MY_NAME, email: MY_EMAIL, company: session ? COMPANY : 'QuickHire Recruiting' },
+  branding: { senderName: session ? COMPANY : 'QuickHire Recruiting', logoText: 'QH', primaryColor: '#007AFF', emailFooter: 'Sent securely with QuickHire e-Sign.' },
   reminders: { enabled: true, everyDays: 3, maxCount: 3 },
   expiration: { days: 30, warnDays: 3 },
   staleHours: 48,
-  simulationMode: true,
+  simulationMode: !session,
   ersd: ERSD_TEXT,
+  /** Extra terms added under the disclosure the server writes. */
+  disclosureExtra: '',
   defaultMessage: 'Hi {first}, please review and sign the attached documents. Reach out with any questions.',
   permissions: { recruiterCanVoid: true, recruiterCanDelete: true },
 };
@@ -66,6 +69,7 @@ const readLS = (k: string) => { try { const r = localStorage.getItem(k); return 
 let persistTimer: any = null;
 function persistNow() {
   if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
+  if (signerPage) return;
   try {
     localStorage.setItem(LS_V2, JSON.stringify({ v: 2, envelopes: store.envelopes, templates: store.templates, folders: store.folders, powerforms: store.powerforms, batches: store.batches, settings: store.settings, notifications: store.notifications }));
     store.storageWarning = undefined;
@@ -76,6 +80,7 @@ function persistNow() {
 function schedulePersist() { if (!persistTimer) persistTimer = setTimeout(persistNow, 200); }
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', persistNow);
+  window.addEventListener('qh:flush', () => { if (persistTimer) persistNow(); });
   document.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') persistNow(); });
   // keep tabs in sync (e.g. a signing session open in another tab)
   window.addEventListener('storage', (e) => { if (e.key === LS_V2 && e.newValue) { try { hydrate(JSON.parse(e.newValue)); listeners.forEach((l) => l()); } catch { /* ignore */ } } });
@@ -109,7 +114,7 @@ function setStatus(env: Envelope, next: EnvStatus) {
   env.status = next; fire({ type: 'status', env, from, to: next });
 }
 /** Backend mirror: off in simulation mode (local-only preview), on for real deployments. */
-function sync(call: () => Promise<any> | undefined) { if (store.settings.simulationMode && !(globalThis as any).__QH_ESIGN_SYNC__) return; try { bg(call()); } catch { /* offline */ } }
+function sync(call: () => Promise<any> | undefined) { if (session || signerPage) return; if (store.settings.simulationMode && !(globalThis as any).__QH_ESIGN_SYNC__) return; try { bg(call()); } catch { /* offline */ } }
 const sanitizeForApi = (env: Envelope) => ({ ...env, documents: env.documents.map((d) => ({ ...d, legacyImages: undefined })) });
 
 export function catalogDoc(key: string, carrier = 'GRAND ONE LLC'): EDoc {
@@ -150,16 +155,16 @@ function packetTemplate(name: string, description: string, category: string, car
 function seedTemplates(): Template[] {
   const g1 = 'GRAND ONE LLC', dt = 'DT NATIONAL TRANSPORTATION LLC';
   return [
-    packetTemplate('GRAND ONE LLC — Company Driver Packet', 'Offer, driver agreement, W-9 and screening consents for new company drivers.', 'Carrier packet', g1,
-      ['offer_letter', 'company_driver_agreement', 'w9', 'drug_testing_consent', 'mvr_consent'],
+    packetTemplate('GRAND ONE LLC — Company Driver Packet', 'Offer, driver agreement and screening consents for new company drivers.', 'Carrier packet', g1,
+      ['offer_letter', 'company_driver_agreement', 'drug_testing_consent', 'mvr_consent'],
       [role('role_driver', 'Driver', 0), role('role_carrier', 'Carrier Representative', 1, { name: 'Dana Reed', email: 'dana.reed@grandone.example' }), role('role_cc', 'Recruiting file', 2, { action: 'cc', name: 'Nina Patel', email: 'nina.patel@quickhire.app' })],
       'GRAND ONE LLC onboarding packet for {driver}'),
-    packetTemplate('DT NATIONAL — Owner Operator Packet', 'Lease agreement, equipment lease, W-9, PSP and Clearinghouse consents.', 'Carrier packet', dt,
-      ['owner_operator_agreement', 'equipment_lease', 'w9', 'psp_consent', 'clearinghouse_consent'],
+    packetTemplate('DT NATIONAL — Owner Operator Packet', 'Lease agreement, equipment lease and Clearinghouse consent.', 'Carrier packet', dt,
+      ['owner_operator_agreement', 'equipment_lease', 'clearinghouse_consent'],
       [role('role_oo', 'Owner-Operator', 0), role('role_dt', 'DT National Representative', 1, { name: 'Sam Pike', email: 'sam.pike@dtnational.example' })],
       'DT NATIONAL owner-operator documents for {driver}'),
-    packetTemplate('FMCSA Screening Consents', 'MVR, PSP, Clearinghouse and drug & alcohol testing consents.', 'Compliance', g1,
-      ['mvr_consent', 'psp_consent', 'clearinghouse_consent', 'drug_testing_consent'], [role('role_driver', 'Driver', 0)], 'Screening consent forms for {driver}'),
+    packetTemplate('FMCSA Screening Consents', 'Driving record, Clearinghouse and drug & alcohol testing consents. Add the official PSP form yourself.', 'Compliance', g1,
+      ['mvr_consent', 'clearinghouse_consent', 'drug_testing_consent'], [role('role_driver', 'Driver', 0)], 'Screening consent forms for {driver}'),
     packetTemplate('Offer Letter', 'Single offer letter with carrier countersignature.', 'Onboarding', g1, ['offer_letter'],
       [role('role_driver', 'Driver', 0), role('role_carrier', 'Carrier Representative', 1, { name: 'Dana Reed', email: 'dana.reed@grandone.example' })], 'Your offer from {carrier}'),
     packetTemplate('Rehire Packet', 'Streamlined set for returning drivers.', 'Rehire', g1, ['offer_letter', 'drug_testing_consent', 'mvr_consent'],
@@ -218,6 +223,7 @@ function seedEnvelopes(templates: Template[]): Envelope[] {
 /* ───────────────────────── init / migration ───────────────────────── */
 function hydrate(saved: any) {
   store.settings = { ...structuredClone(DEFAULT_SETTINGS), ...(saved.settings || {}), sender: { ...DEFAULT_SETTINGS.sender, ...(saved.settings?.sender || {}) } } as Settings;
+  if (session) { Object.assign(store.settings.sender, { name: MY_NAME, email: MY_EMAIL }); store.settings.simulationMode = false; }
   store.envelopes = (saved.envelopes || []).map(normalize);
   store.templates = saved.templates || [];
   store.folders = saved.folders || [];
@@ -227,7 +233,7 @@ function hydrate(saved: any) {
 }
 
 (function init() {
-  if (typeof localStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined' || signerPage) return;
   const v2 = readLS(LS_V2);
   if (v2) { hydrate(v2); return; }
   const v1 = readLS(LS_V1);
@@ -276,12 +282,16 @@ export async function gcBlobs() {
 
 /* ───────────────────────── service ───────────────────────── */
 export const svc = {
+  touch() { emit(); },
+  /** Replaced on the signing page, where files go to the server. */
+  attach: null as null | ((f: File) => Promise<{ blobId: string; name: string }>),
+  signedPdf: (id: string): Promise<Uint8Array> => api('GET', `/esign/envelopes/${id}/pdf`),
   envelope(id?: string | null) { return id ? store.envelopes.find((e) => e.id === id) : undefined; },
   template(id?: string | null) { return id ? store.templates.find((t) => t.id === id) : undefined; },
   me,
   counts() {
     const out: Record<string, number> = {};
-    for (const v of ['inbox', 'sent', 'drafts', 'deleted', 'action', 'waiting', 'expiring', 'completed', 'closed'] as ViewKey[]) out[v] = store.envelopes.filter((e) => inView(e, v)).length;
+    for (const v of ['pending', 'inbox', 'sent', 'drafts', 'deleted', 'action', 'waiting', 'expiring', 'completed', 'closed'] as ViewKey[]) out[v] = store.envelopes.filter((e) => inView(e, v)).length;
     return out;
   },
 
@@ -588,7 +598,7 @@ export const svc = {
   tick(now = Date.now()) {
     let changed = false;
     for (const e of store.envelopes) {
-      if (!IN_FLIGHT.includes(e.status) || e.status === 'correcting' || e.deletedAt) continue;
+      if (!IN_FLIGHT.includes(e.status) || e.status === 'correcting' || e.deletedAt || (e as any).server) continue;
       if (e.expiresAt && +new Date(e.expiresAt) <= now) { setStatus(e, 'expired'); audit(e, 'expired', 'Envelope expired before all recipients finished', 'System'); changed = true; continue; }
       const act = activeRecipients(e);
       if (!act.length) continue;

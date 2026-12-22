@@ -1,6 +1,7 @@
 /* e-Signature page: Home · Manage · Templates · Settings, with a single
    "Start" primary action (send an envelope, use a template, sign yourself,
    bulk send). Every flow opens as a full-screen layer over the page. */
+import { session } from '../shell/session';
 import React from 'react';
 import { T } from '../tasks/lib';
 import { svc, store, useEsign, flushPersist } from './store';
@@ -8,6 +9,7 @@ import { inView, statusLine, fmtAgo, IN_FLIGHT, STATUS_META } from './model';
 import './integrations';
 import { SendFlow, BuilderKind } from './builder';
 import { SigningSession } from './signing';
+import * as remote from './remote';
 import { ManageView, EnvelopeDrawer, ManageApi, SessionReq, primaryAction } from './manage';
 import { TemplatesView, UseTemplateModal, BulkSendModal, TemplatesApi } from './templates';
 import { EsignStyles } from './pages';
@@ -21,7 +23,7 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
   const { toasts, toast, dismiss } = useEToasts();
   const width = useWidth();
   const [tab, setTab] = React.useState<'home' | 'manage' | 'templates' | 'settings'>('home');
-  const [view, setView] = React.useState('sent');
+  const [view, setView] = React.useState('pending');
   const [flow, setFlow] = React.useState<Flow>(null);
   const [drawer, setDrawer] = React.useState<string | null>(null);
   const [session, setSession] = React.useState<SessionReq | null>(null);
@@ -39,11 +41,12 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
   useIntent('create', () => sendEnvelope());
   useIntent('openEnvelope', (id: string) => { if (svc.envelope(id)) { setTab('manage'); setDrawer(id); } });
 
+  const openAny = (s: SessionReq) => { if (remote.usesServer(s.envId)) remote.openSigning(s.envId, s.rid).catch((e) => toast(e.message, 'error')); else setSession(s); };
   const manageApi: ManageApi = {
     openDetails: (id) => setDrawer(id),
     editDraft: (id) => { setDrawer(null); setFlow({ kind: svc.envelope(id)?.selfSign ? 'self' : 'envelope', id }); },
-    correct: (id) => { const e = svc.envelope(id); if (!e) return; if (e.status !== 'correcting' && !svc.beginCorrect(id)) { toast('This envelope can no longer be corrected', 'warning'); return; } setDrawer(null); setFlow({ kind: 'correct', id }); },
-    openSession: (s) => setSession(s),
+    correct: async (id) => { const e = svc.envelope(id); if (!e) return; if (e.status !== 'correcting') { const r = await remote.beginCorrect(id); if (!r.ok) { toast(r.errors[0], 'warning'); return; } } setDrawer(null); setFlow({ kind: 'correct', id }); },
+    openSession: openAny,
     toast, start: sendEnvelope,
   };
   const tplApi: TemplatesApi = {
@@ -52,7 +55,7 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
     create: () => { const t = svc.createTemplate({ name: 'Untitled template' }); setFlow({ kind: 'template', id: t.id }); },
     use: (id) => setUseTpl({ id }),
     bulk: (id) => setBulk({ id }),
-    openSession: (s) => setSession(s),
+    openSession: openAny,
     openManage,
   };
 
@@ -82,7 +85,7 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
           </div>
           {startMenu}
         </div>
-        <div style={{ marginTop: 16 }}><Segmented value={tab} onChange={setTab} options={[{ value: 'home', label: 'Home', icon: 'layout' }, { value: 'manage', label: 'Manage', icon: 'inbox', count: svc.counts().action || undefined }, { value: 'templates', label: 'Templates', icon: 'copy' }, { value: 'settings', label: 'Settings', icon: 'settings' }]} /></div>
+        <div style={{ marginTop: 16 }}><Segmented value={tab} onChange={setTab} options={[{ value: 'home', label: 'Home', icon: 'layout' }, { value: 'manage', label: 'Documents', icon: 'inbox', count: svc.counts().action || undefined }, { value: 'templates', label: 'Templates', icon: 'copy' }, { value: 'settings', label: 'Settings', icon: 'settings' }]} /></div>
         {st.storageWarning && <div role="alert" style={{ marginTop: 12, padding: '10px 14px', borderRadius: 12, background: '#FFF4F3', color: '#B3261E', fontSize: 13 }}>{st.storageWarning}</div>}
       </div>
     </div>
@@ -177,12 +180,13 @@ function SettingsView({ toast }: { toast: any }) {
       <SettingRow label="Expire after (days)"><Input type="number" value={s.expiration.days} onChange={(e: any) => set('expiration.days', Math.max(1, +e.target.value || 1))} style={{ width: 90 }} /></SettingRow>
       <SettingRow label="Warn before expiring (days)"><Input type="number" value={s.expiration.warnDays} onChange={(e: any) => set('expiration.warnDays', Math.max(0, +e.target.value || 0))} style={{ width: 90 }} /></SettingRow>
       <SettingRow label="Unsigned alert (hours)" desc="Raise a QuickHire notification when nobody has signed"><Input type="number" value={s.staleHours} onChange={(e: any) => set('staleHours', Math.max(1, +e.target.value || 48))} style={{ width: 90 }} /></SettingRow>
-      <SettingRow label="Simulation mode" desc="Email/SMS delivery is simulated; you can open recipient sessions on this device"><Toggle on={s.simulationMode} onChange={(v: boolean) => set('simulationMode', v)} /></SettingRow>
+      {!session && <SettingRow label="Simulation mode" desc="Email/SMS delivery is simulated; you can open recipient sessions on this device"><Toggle on={s.simulationMode} onChange={(v: boolean) => set('simulationMode', v)} /></SettingRow>}
     </Card>
     <Card style={{ padding: 20 }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>Electronic Record and Signature Disclosure</div>
       <div style={{ fontSize: 12.5, color: T.muted, marginBottom: 10 }}>Every signer must accept this before viewing documents (ESIGN Act / UETA).</div>
-      <Textarea rows={8} value={s.ersd} onChange={(e: any) => set('ersd', e.target.value)} />
+      {session ? <><p style={{ fontSize: 13, color: T.muted, lineHeight: 1.5, margin: '4px 0 12px' }}>Every signer must read and accept a disclosure that covers what the federal E-SIGN Act asks for. Its wording is fixed, and the exact text each person accepted is kept with the document. You can add terms of your own below it.</p><Textarea rows={5} aria-label="Additional terms" placeholder="Additional terms (optional)" value={(s as any).disclosureExtra || ''} onChange={(e: any) => set('disclosureExtra', e.target.value)} /></>
+        : <Textarea rows={8} value={s.ersd} onChange={(e: any) => set('ersd', e.target.value)} />}
     </Card>
     <Card style={{ padding: 20 }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}><Icon name="shield" size={16} />Legal validity checklist</div>

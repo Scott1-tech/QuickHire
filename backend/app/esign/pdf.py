@@ -15,6 +15,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from .. import config
 from . import engine
 
 PAGE_W = 680.0  # display units used by the editor for every page width
@@ -244,6 +245,13 @@ def certificate(env: dict, signed_hash: str) -> bytes:
     for ev in env["audit"]:
         extra = f" · IP {ev['ip']}" if ev.get("ip") else ""
         line(f"{_when(ev['at'])}   {ev['actor']}: {ev['detail']}{extra}", 8)
+    d = env.get("disclosure")
+    if d:
+        section("Electronic record and signature disclosure accepted by each signer")
+        line(f"Version {d['version']} · SHA-256 {d['sha256']}", 7.5, GREY)
+        for para in d["text"].split("\n\n")[1:]:
+            line(para.replace("\n", " "), 8, gap=3)
+            y -= 4
     section("How to check this document")
     line("Times, IP addresses and hashes above were recorded by the QuickHire server. This PDF carries a digital signature: open it in a PDF reader "
          "with a signature panel, and any change made after signing will be reported there. Each history entry is chained to the one before it "
@@ -271,7 +279,8 @@ def new_seal_key(company: str) -> bytes:
     return pkcs12.serialize_key_and_certificates(b"quickhire", key, cert, None, serialization.NoEncryption())
 
 
-async def seal(pdf: bytes, p12: bytes, passphrase: bytes | None = None) -> bytes:
+async def seal(pdf: bytes, p12: bytes, passphrase: bytes | None = None) -> tuple[bytes, bool]:
+    """Returns the sealed file and whether an outside clock vouched for the time."""
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
     from pyhanko.sign import fields, signers
 
@@ -280,8 +289,15 @@ async def seal(pdf: bytes, p12: bytes, passphrase: bytes | None = None) -> bytes
         raise RuntimeError("The e-sign certificate could not be read")
     meta = signers.PdfSignatureMetadata(field_name="QuickHireSeal", reason="Completed with QuickHire e-Sign", certify=True,
                                         docmdp_permissions=fields.MDPPerm.NO_CHANGES)
+    if config.ESIGN_TSA_URL:
+        from pyhanko.sign.timestamps import HTTPTimeStamper
+        try:
+            out = await signers.async_sign_pdf(IncrementalPdfFileWriter(io.BytesIO(pdf)), meta, signer=signer, timestamper=HTTPTimeStamper(config.ESIGN_TSA_URL, timeout=15))
+            return out.getvalue(), True
+        except Exception as e:  # noqa: BLE001 - a signed contract must not wait for a timestamp service
+            print(f"WARNING: timestamp service failed, sealing without it: {e}")
     out = await signers.async_sign_pdf(IncrementalPdfFileWriter(io.BytesIO(pdf)), meta, signer=signer)
-    return out.getvalue()
+    return out.getvalue(), False
 
 
 def join(*parts: bytes) -> bytes:

@@ -3,7 +3,8 @@
    bulk actions and the e-sign completion listener. Every change is logged on
    the record timeline (and mirrored to the global activity log by the stores). */
 import { store as rStore, svc as rSvc, norm } from '../recruit/store';
-import { api, MY_ID, session } from '../shell/session';
+import { MY_ID, session } from '../shell/session';
+import { getStore as commsStore, svc as commsSvc } from '../comms/store';
 import { store as hStore, svc as hSvc } from '../hire/store';
 import { svc as shellSvc } from '../shell/store';
 import { addExternalTask, makeTask, removeExternalTasks } from '../tasks/bus';
@@ -271,7 +272,7 @@ export function text(pipe: PipeKey, id: string, body: string): ActionResult {
     if (pipe === 'leads' && r.consent?.doNotContact) return { ok: false, message: `${r.name} is Do-Not-Contact`, kind: 'danger' };
     if (!session.sms) return { ok: false, message: 'Texting isn’t connected yet. Add your Twilio number on the server first.', kind: 'warning' };
     if (!r.phone) return { ok: false, message: `${r.name} has no phone number`, kind: 'warning' };
-    api('POST', '/messages/sms', { to: r.phone, body }).catch((e) => { logOn(pipe, id, 'text', 'Text was not delivered', e.message); shellSvc.notify('action', `Text to ${r.name} was not delivered`, e.message); });
+    commsSvc.sendSms(id, commsStore().rcNumbers[0]?.id || 'company', body);
   }
   if (pipe === 'leads') { const res = rSvc.logComm(id, { channel: 'sms', direction: 'outbound', outcome: 'sent', note: body }); if ((res as any)?.blocked) return { ok: false, message: `${r.name} is Do-Not-Contact`, kind: 'danger' }; }
   else { r.lastContactAt = nowIso(); hSvc.log(id, 'text', `Text to ${r.name}`, body); }

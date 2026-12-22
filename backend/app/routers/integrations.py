@@ -155,9 +155,9 @@ async def driver_sms(did: str, request: Request):
         status = "sent" if res.get("ok") else "failed"
     elif to and config.sms_enabled():
         res = await messaging.deliver_sms(to, text); simulated = False
-        status = "sent" if res.get("ok") else "failed"
+        status = "sent" if res.get("sent") else "failed"
     m = await _append_message(_msg(did, "sms", "outbound", body.get("fromNumber", ""), to, text, status, via=via, providerMessageId=res.get("messageId"), createdBy=body.get("createdBy", "recruiter")))
-    return {"ok": status != "failed", "simulated": simulated, "message": m}
+    return {"ok": status != "failed", "sent": status != "failed", "reason": res.get("reason") or res.get("error"), "simulated": simulated, "message": m}
 
 
 @router.post("/api/drivers/{did}/call-log", dependencies=[Depends(require_admin)])
@@ -352,9 +352,9 @@ async def driver_email(did: str, request: Request):
     status, simulated, res = "sent", True, {}
     if to and _email_connected():
         res = await messaging.deliver_email(to, subject, html, body.get("body")); simulated = False
-        status = "sent" if res.get("ok") else "failed"
+        status = "sent" if res.get("sent") else "failed"
     m = await _append_message(_msg(did, "email", "outbound", body.get("from", ""), to, body.get("body", ""), status, subject=subject, via=body.get("via", "em1"), providerMessageId=res.get("id"), createdBy=body.get("createdBy", "recruiter")))
-    return {"ok": status != "failed", "simulated": simulated, "message": m}
+    return {"ok": status != "failed", "sent": status != "failed", "reason": res.get("reason") or res.get("error"), "simulated": simulated, "message": m}
 
 
 @router.get("/api/drivers/{did}/emails", dependencies=[Depends(require_admin)])

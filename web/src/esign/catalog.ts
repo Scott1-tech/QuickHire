@@ -44,10 +44,11 @@ export const CATALOG: Record<string, CatalogDoc> = {
     checks: ['I have received the Company Driver Handbook.', 'I understand the hours-of-service and ELD policy.'],
   },
   mvr_consent: {
-    name: 'MVR Consent', category: 'Compliance', signers: ['Driver'], rows: [...ID_ROWS, { label: 'Date of birth', input: { label: 'Date of birth', type: 'date' } }],
+    name: 'Driving Record Disclosure and Authorization', category: 'Compliance', signers: ['Driver'], rows: [...ID_ROWS, { label: 'Date of birth', input: { label: 'Date of birth', type: 'date' } }],
+    // FCRA 15 U.S.C. 1681b(b)(2)(A): only the disclosure and the authorization. No releases, waivers or other terms.
     body: (c) => [
-      `I authorize ${c} and its agents to obtain my Motor Vehicle Record (MVR) from any state in which I have held a driver's license, for employment screening and annual review purposes under the Fair Credit Reporting Act and 49 CFR §391.23 and §391.25.`,
-      'I understand that this information will be used to determine my qualification to operate a commercial motor vehicle and that this authorization remains valid during my application and employment.',
+      `DISCLOSURE. ${c} may obtain a consumer report about you, including your motor vehicle record, for employment purposes.`,
+      `AUTHORIZATION. I have read this disclosure and authorize ${c} to obtain my motor vehicle record for employment purposes.`,
     ],
   },
   psp_consent: {
@@ -55,7 +56,6 @@ export const CATALOG: Record<string, CatalogDoc> = {
     body: (c) => [
       `In connection with my application for employment, I authorize ${c} to access the FMCSA Pre-Employment Screening Program (PSP) system to obtain my crash data for the previous five years and inspection history for the previous three years.`,
       'I understand that I am not required to sign this release as a condition of the application, and that I may review my PSP record and challenge its accuracy through the FMCSA DataQs system.',
-      'I release the Company and FMCSA from any liability related to the authorized use of this information for employment screening.',
     ],
   },
   w9: {

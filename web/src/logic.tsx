@@ -1,3 +1,8 @@
+import * as live from './live';
+import { session } from './shell/session';
+import { remind as remindSigner, missedNote } from './esign/remote';
+import { stageTitle } from './pipes/config';
+import { fmtDay } from './pipes/lifecycle';
 import React from 'react';
 import {
   CARRIERS, CARRIER_LIST, TASKS, DRIVERS_TBL, TRUCKS_TBL, CANDS, STAGES, STAGE_TITLES,
@@ -276,7 +281,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       ['integrations', 'Integrations', 'wand'], ['settings', 'Settings', 'settings'],
     ];
     const pageGroup = ['profile', 'pipeline', 'recruiting'].includes(S.page) ? 'pipelines' : S.page;
-    const badges: Record<string, string> = { compliance: '4', messages: '2', docusign: '5' };
+    const badges: Record<string, string> = session ? live.badges() : { compliance: '4', messages: '2', docusign: '5' };
     const nav = navDefs.map(([key, label, icon]) => {
       const active = pageGroup === key;
       const base: any = { position: 'relative', display: 'flex', alignItems: 'center', gap: '11px', height: '40px', padding: expanded ? '0 12px' : '0', justifyContent: expanded ? 'flex-start' : 'center', borderRadius: '10px', border: 'none', cursor: 'pointer', width: '100%', textAlign: 'left', transition: 'background .14s' };
@@ -374,6 +379,21 @@ export class QuickHireLogic extends React.Component<any, any> {
       ].map((d: any) => ({ ...d, onClick: () => this.toast('Reminder sent', d.who + ' · ' + d.doc, 'success'), onOpen: () => this.go('docusign') }));
       out.recentApps = this.CANDS.slice(0, 4).map((c: any) => { const ch = this.stageChip(c.stage); return { name: c.name, carrier: c.carrier, stage: c.stage, initials: this.initials(c.name), avatarBg: this.avatarColor(c.name), chipStyle: { ...ch.style }, onClick: () => this.openCand(c.id) }; });
       out.messagesReply = this.THREADS.slice(0, 3).map((t: any) => ({ name: t.name, channel: t.channel, preview: t.preview, age: t.age, initials: this.initials(t.name), avatarBg: this.avatarColor(t.name), chanStyle: this.channelChip(t.channel), onClick: () => this.setState({ page: 'messages', threadId: t.id }) }));
+    }
+
+    if (isDashboard && session) {
+      const d = live.dashboard(); const n = (x: number, one: string, many = one + 's') => `${x} ${x === 1 ? one : many}`;
+      out.metrics = [
+        { value: String(d.todo.length), label: 'Due now', trend: d.todo.length ? 'Calls and follow-ups' : 'You’re caught up', icon: this.ic('eye', 18), iconBg: 'rgba(0,122,255,0.12)', iconFg: '#007AFF', page: 'pipelines' },
+        { value: String(d.c.missing), label: 'Missing Documents', trend: d.c.expiring ? n(d.c.expiring, 'expires', 'expire') + ' soon' : 'None expiring soon', icon: this.ic('clock', 18), iconBg: 'rgba(255,159,10,0.14)', iconFg: '#FF9F0A', page: 'compliance' },
+        { value: String(d.waiting.length), label: 'Signatures Waiting', trend: 'e-Signature', icon: this.ic('docusign', 18), iconBg: 'rgba(88,86,214,0.12)', iconFg: '#5856D6', page: 'docusign' },
+        { value: String(d.newLeads), label: 'New Leads', trend: 'Last 7 days', icon: this.ic('funnel', 18), iconBg: 'rgba(0,122,255,0.08)', iconFg: '#007AFF', page: 'pipelines' },
+      ].map((m: any) => ({ ...m, trendStyle: { fontSize: '11.5px', fontWeight: 600, color: '#6E6E73' }, onClick: () => this.go(m.page) }));
+      out.priorities = d.todo.slice(0, 6).map((t) => ({ title: `${t.name} — ${t.title}`, sub: t.sub, age: fmtDay(t.due), action: 'Open', dot: +new Date(t.due) < new Date().setHours(0, 0, 0, 0) ? '#FF3B30' : '#34C759', id: t.id, onClick: () => (t.kind === 'lead' ? this.openLeadProfile(t.id) : this.openCand(t.id)) }));
+      out.complianceAlerts = d.alerts.map((a) => { const c = this.chip(a.status); return { name: a.driver, doc: a.left != null && a.left < 0 ? `${a.doc} expired` : a.status === 'Missing' ? `${a.doc} missing` : `${a.doc} expires in ${a.days}`, chip: a.status, chipStyle: c.style, chipDot: c.dot, onClick: () => this.go('compliance') }; });
+      out.docusignWaiting = d.signers.map((x) => ({ ...x, onOpen: () => this.go('docusign'), onClick: async () => { const r = await remindSigner(x.id); this.toast(r.ok ? missedNote(r) || 'Reminder sent' : r.errors[0], x.who, r.ok && !r.undelivered?.length ? 'success' : 'warning'); } }));
+      out.recentApps = d.recent.map((c: any) => { const ch = this.stageChip(c.stage); return { name: c.name, carrier: c.carrier || '—', stage: stageTitle(c.stage), initials: this.initials(c.name), avatarBg: this.avatarColor(c.name), chipStyle: { ...ch.style }, onClick: () => this.openCand(c.id) }; });
+      out.messagesReply = [];
     }
 
     if (isPipeline) {
@@ -490,13 +510,21 @@ export class QuickHireLogic extends React.Component<any, any> {
         check: sel ? this.ic('check', 13) : null, checkBg: sel ? '#007AFF' : '#fff', checkBorder: sel ? '#007AFF' : 'rgba(0,0,0,0.22)',
         onToggle: () => this.setState((s: any) => ({ compSelected: { ...s.compSelected, [r.id]: !s.compSelected[r.id] } })),
         onAction: () => { if (r.action === 'Approve') this.toast('Approved · ' + r.driver, r.doc, 'success'); else if (r.action === 'Request') { this.toast('Requested ' + r.doc, 'Upload link sent to ' + r.driver, 'success'); this.openDriverByName(r.driver, r.carrier, 'Screening'); } else this.openDriverByName(r.driver, r.carrier, 'Screening'); } }; });
+      if (session) {
+        const c = live.complianceStats(); const all = live.docRows(); const picked = () => all.filter((x) => this.state.compSelected[x.id]);
+        out.compStats = [{ label: 'Documents on file', value: `${c.score}%`, color: c.score >= 80 ? '#248A3D' : '#A05A00' }, { label: 'Missing Documents', value: String(c.missing), color: c.missing ? '#C62820' : '#248A3D' }, { label: 'Expiring Soon', value: String(c.expiring), color: c.expiring ? '#A05A00' : '#248A3D' }, { label: 'Needs Approval', value: String(c.approval), color: c.approval ? '#A05A00' : '#248A3D' }, { label: 'Ready', value: String(c.ready), color: '#248A3D' }];
+        out.compRows = live.filterDocs(all, cf).slice(0, 300).map((x) => { const k = this.chip(x.status); const sel = !!S.compSelected[x.id]; return { ...x, chipStyle: k.style, chipDot: k.dot, actionLabel: x.action, check: sel ? this.ic('check', 13) : null, checkBg: sel ? '#007AFF' : '#fff', checkBorder: sel ? '#007AFF' : 'rgba(0,0,0,0.22)', onToggle: () => this.setState((s: any) => ({ compSelected: { ...s.compSelected, [x.id]: !s.compSelected[x.id] } })), onAction: () => { if (x.action === 'Approve') { live.approveDocs([x]); this.toast(`${x.doc} approved`, x.driver, 'success'); this.forceUpdate(); } else this.openCand(x.driverId); } }; });
+        out.bulkRequest = () => { const n = live.requestDocs(picked().filter((x) => x.status === 'Missing')); this.toast(n ? 'Noted on each driver’s timeline' : 'Nothing missing in your selection', n ? 'Open a driver to send the request' : '', n ? 'success' : 'info'); this.setState({ compSelected: {} }); };
+        out.bulkApprove = () => { const n = live.approveDocs(picked()); this.toast(n ? `${n} approved` : 'Nothing to approve in your selection', '', n ? 'success' : 'info'); this.setState({ compSelected: {} }); };
+        out.requestAllMissing = () => { this.setState({ compFilter: 'all', compSelected: Object.fromEntries(all.filter((x) => x.status === 'Missing').map((x) => [x.id, true])) }); };
+      }
       const selCount = Object.values(S.compSelected).filter(Boolean).length;
       out.compHasSelection = selCount > 0; out.compSelCount = selCount;
-      out.bulkRequest = () => { this.toast('Upload requested', selCount + ' drivers notified', 'success'); this.setState({ compSelected: {} }); };
-      out.bulkApprove = () => { this.toast('Approved', selCount + ' documents approved', 'success'); this.setState({ compSelected: {} }); };
+      if (!session) out.bulkRequest = () => { this.toast('Upload requested', selCount + ' drivers notified', 'success'); this.setState({ compSelected: {} }); };
+      if (!session) out.bulkApprove = () => { this.toast('Approved', selCount + ' documents approved', 'success'); this.setState({ compSelected: {} }); };
       out.clearSelection = () => this.setState({ compSelected: {} });
       out.clearCompFilter = () => this.setState({ compFilter: 'all' });
-      out.requestAllMissing = () => {
+      if (!session) out.requestAllMissing = () => {
         const missing = this.COMP_ROWS.filter((r: any) => r.status === 'Missing' || r.action === 'Request');
         const people = new Set(missing.map((r: any) => r.driver));
         this.toast('Upload links sent', `${missing.length} missing document${missing.length === 1 ? '' : 's'} · ${people.size} driver${people.size === 1 ? '' : 's'} notified`, 'success');
@@ -554,8 +582,9 @@ export class QuickHireLogic extends React.Component<any, any> {
         else { const t = hireSvc.addTruck('GRAND ONE LLC'); this.toast('Truck added', `Unit ${t.unit} · GRAND ONE LLC — visible in the carrier folder and truck pickers`, 'success'); }
       };
       out.driverSeg = [['drivers', 'Drivers'], ['trucks', 'Trucks']].map(([k, l]: any) => ({ label: l, onClick: () => this.setState({ driverView: k }), style: { height: '30px', padding: '0 16px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', border: 'none', cursor: 'pointer', background: v === k ? '#fff' : 'transparent', color: v === k ? '#1D1D1F' : '#6E6E73', boxShadow: v === k ? '0 1px 2px rgba(0,0,0,0.10)' : 'none' } }));
-      out.driverRows = this.DRIVERS_TBL.map((d: any) => { const sc = this.statusChipFor(d.status); const cc = this.statusChipFor(d.comp); return { ...d, initials: this.initials(d.name), avatarBg: this.avatarColor(d.name), medColor: d.medOk ? '#6E6E73' : '#C62820', statusChip: sc.style, statusDot: sc.dot, compChip: cc.style, compDot: cc.dot, onView: () => this.openDriverByName(d.name, d.carrier, 'Hired') }; });
-      out.truckRows = this.TRUCKS_TBL.map((t: any) => { const sc = this.statusChipFor(t.status); return { ...t, statusChip: sc.style, statusDot: sc.dot, regColor: t.regOk ? '#6E6E73' : '#C62820', inspColor: t.inspOk ? '#6E6E73' : '#C62820', insColor: t.insOk ? '#6E6E73' : '#C62820', onView: () => { this.setState({ page: 'carriers' }); this.toast('Unit #' + t.unit, 'Truck records live in the carrier folder', 'info'); } }; });
+      out.driverRows = (session ? live.driverRows() : this.DRIVERS_TBL).map((d: any) => { const sc = this.statusChipFor(d.status); const cc = this.statusChipFor(d.comp); return { ...d, initials: this.initials(d.name), avatarBg: this.avatarColor(d.name), medColor: d.medOk ? '#6E6E73' : '#C62820', statusChip: sc.style, statusDot: sc.dot, compChip: cc.style, compDot: cc.dot, onView: () => (d.id ? this.openCand(d.id) : this.openDriverByName(d.name, d.carrier, 'Hired')) }; });
+      const fleet: any[] = session ? live.truckRows() : this.TRUCKS_TBL;
+      out.truckRows = fleet.map((t: any) => { const sc = this.statusChipFor(t.status); return { ...t, statusChip: sc.style, statusDot: sc.dot, regColor: t.regOk ? '#6E6E73' : '#C62820', inspColor: t.inspOk ? '#6E6E73' : '#C62820', insColor: t.insOk ? '#6E6E73' : '#C62820', onView: () => { this.setState({ page: 'carriers' }); this.toast('Unit #' + t.unit, 'Truck records live in the carrier folder', 'info'); } }; });
     }
 
     if (isCarriers) {
@@ -598,6 +627,12 @@ export class QuickHireLogic extends React.Component<any, any> {
       out.sources = [ { label: 'Referral', pct: 40, color: '#007AFF' }, { label: 'Job Board', pct: 30, color: '#5856D6' }, { label: 'Direct', pct: 20, color: '#34C759' }, { label: 'Tenstreet', pct: 10, color: '#FF9F0A' } ];
       out.sourcesDonut = this.makeDonut(out.sources, 130, 20);
       out.complianceDonut = this.makeDonut([{ pct: 86, color: '#34C759' }], 130, 20);
+    }
+
+    if (isReports) {
+      const R = session ? live.report() : null;
+      Object.assign(out, R ? { funnel: R.funnel, tthBars: R.tthBars, recruiters: R.recruiters, sources: R.sources, sourcesDonut: this.makeDonut(R.sources.length ? R.sources : [{ pct: 100, color: '#E5E5EA' }], 130, 20), complianceDonut: this.makeDonut([{ pct: R.c.score, color: '#34C759' }], 130, 20) } : {});
+      out.rep = R ? { tth: R.tth == null ? '—' : String(R.tth), fast: R.fast, leads: R.leads, score: R.c.score, ready: `${R.c.ready} of ${R.c.people} people`, tthNote: '' } : { tth: '14', fast: 78, leads: 142, score: 86, ready: '11 of 18 active candidates', tthNote: null };
     }
 
     if (isIntegrations) { out.integrations = this.integrationsVM(); }

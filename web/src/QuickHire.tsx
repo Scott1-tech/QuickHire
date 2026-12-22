@@ -1,5 +1,5 @@
 import React from 'react';
-import { MY_NAME } from './shell/session';
+import { MY_ID, MY_NAME, MY_ROLE, session } from './shell/session';
 import { css, Hover as H } from './lib/dc';
 import { QuickHireLogic } from './logic';
 import TasksWorkspace from './tasks/TasksWorkspace';
@@ -83,11 +83,11 @@ export default class QuickHire extends QuickHireLogic {
 
           <div style={{ ...css('flex:none; padding:8px;'), borderTop: `1px solid ${v.sidebarBorder}` }}>
             <div style={css('display:flex; align-items:center; gap:10px; padding:8px; border-radius:10px;')}>
-              <div style={css('width:30px; height:30px; border-radius:999px; background:linear-gradient(135deg,#007AFF,#4DA2FF); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; flex:none;')}>NP</div>
+              <div style={css('width:30px; height:30px; border-radius:999px; background:linear-gradient(135deg,#007AFF,#4DA2FF); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; flex:none;')}>{MY_ID}</div>
               {v.expanded && (
                 <div style={css('flex:1; min-width:0;')}>
                   <div style={{ ...css('font-size:13px; font-weight:600; white-space:nowrap;'), color: v.sidebarStrong }}>{MY_NAME}</div>
-                  <div style={{ ...css('font-size:11px;'), color: v.sidebarFaint }}>{getPrefs().role === 'manager' ? 'Manager' : 'Recruiter'}</div>
+                  <div style={{ ...css('font-size:11px;'), color: v.sidebarFaint }}>{session ? MY_ROLE[0].toUpperCase() + MY_ROLE.slice(1) : getPrefs().role === 'manager' ? 'Manager' : 'Recruiter'}</div>
                 </div>
               )}
               {v.expanded && (
@@ -239,7 +239,7 @@ export default class QuickHire extends QuickHireLogic {
             <section style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden;')}>
               <div style={css('display:flex; align-items:center; gap:9px; padding:16px 18px 12px;')}>
                 <span style={css('color:#007AFF; display:flex;')}>{v.icDoc}</span>
-                <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>DocuSign Waiting</h2>
+                <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Waiting for signature</h2>
               </div>
               {v.docusignWaiting.map((d: any, i: number) => (
                 <H key={i} onClick={d.onOpen} style={css('display:flex; align-items:center; gap:11px; padding:11px 18px; border-top:1px solid rgba(0,0,0,0.06); cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
@@ -766,15 +766,15 @@ export default class QuickHire extends QuickHireLogic {
           <div style={css('display:flex; flex-direction:column; gap:16px;')}>
             <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
               <div style={css('font-size:13px; font-weight:650; color:#6E6E73; margin-bottom:6px;')}>Avg. Time to Hire</div>
-              <div style={css('display:flex; align-items:flex-end; gap:8px;')}><span style={css('font-size:38px; font-weight:700; letter-spacing:-0.02em; line-height:1;')}>14</span><span style={css('font-size:14px; color:#6E6E73; padding-bottom:5px;')}>days</span><span style={css('font-size:12px; font-weight:600; color:#248A3D; padding-bottom:6px;')}>↓ 3 days</span></div>
+              <div style={css('display:flex; align-items:flex-end; gap:8px;')}><span style={css('font-size:38px; font-weight:700; letter-spacing:-0.02em; line-height:1;')}>{v.rep.tth}</span><span style={css('font-size:14px; color:#6E6E73; padding-bottom:5px;')}>days</span>{!session && <span style={css('font-size:12px; font-weight:600; color:#248A3D; padding-bottom:6px;')}>↓ 3 days</span>}</div>
               <div style={css('display:flex; align-items:flex-end; gap:5px; height:48px; margin-top:14px;')}>
                 {v.tthBars.map((b: any, i: number) => (<div key={i} style={{ ...css('flex:1; border-radius:4px 4px 0 0;'), background: b.color, height: b.h + '%' }}></div>))}
               </div>
             </div>
             <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
-              <div style={css('font-size:13px; font-weight:650; margin-bottom:14px;')}>DocuSign Completion</div>
-              <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:6px;')}><span style={css('color:#6E6E73;')}>Signed within 48h</span><span style={css('font-weight:600;')}>78%</span></div>
-              <div style={css('height:10px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={css('height:100%; width:78%; background:#007AFF; border-radius:999px;')}></div></div>
+              <div style={css('font-size:13px; font-weight:650; margin-bottom:14px;')}>Signing speed</div>
+              <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:6px;')}><span style={css('color:#6E6E73;')}>Signed within 48h</span><span style={css('font-weight:600;')}>{v.rep.fast == null ? 'No data yet' : v.rep.fast + '%'}</span></div>
+              <div style={css('height:10px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={{ ...css('height:100%; background:#007AFF; border-radius:999px;'), width: (v.rep.fast || 0) + '%' }}></div></div>
             </div>
           </div>
         </div>
@@ -790,7 +790,7 @@ export default class QuickHire extends QuickHireLogic {
           </div>
           <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px; display:flex; flex-direction:column; align-items:center;')}>
             <div style={css('font-size:14px; font-weight:650; align-self:flex-start; margin-bottom:8px;')}>Candidate Sources</div>
-            <div style={css('position:relative;')}>{v.sourcesDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:22px; font-weight:700;')}>142</div><div style={css('font-size:11px; color:#8E8E93;')}>candidates</div></div></div>
+            <div style={css('position:relative;')}>{v.sourcesDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:22px; font-weight:700;')}>{v.rep.leads}</div><div style={css('font-size:11px; color:#8E8E93;')}>candidates</div></div></div>
             <div style={css('display:flex; flex-direction:column; gap:6px; width:100%; margin-top:14px;')}>
               {v.sources.map((s: any, i: number) => (
                 <div key={i} style={css('display:flex; align-items:center; gap:8px; font-size:12px;')}><span style={{ ...css('width:9px; height:9px; border-radius:3px;'), background: s.color }}></span><span style={css('flex:1; color:#3a3a3c;')}>{s.label}</span><span style={css('font-weight:600; color:#6E6E73;')}>{s.pct}%</span></div>
@@ -799,8 +799,8 @@ export default class QuickHire extends QuickHireLogic {
           </div>
           <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px; display:flex; flex-direction:column; align-items:center;')}>
             <div style={css('font-size:14px; font-weight:650; align-self:flex-start; margin-bottom:8px;')}>Compliance Readiness</div>
-            <div style={css('position:relative; margin-top:6px;')}>{v.complianceDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:26px; font-weight:700; color:#248A3D;')}>86%</div><div style={css('font-size:11px; color:#8E8E93;')}>ready</div></div></div>
-            <div style={css('font-size:12.5px; color:#6E6E73; text-align:center; margin-top:14px; line-height:1.5;')}>11 of 18 active candidates are<br />fully compliant and ready.</div>
+            <div style={css('position:relative; margin-top:6px;')}>{v.complianceDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:26px; font-weight:700; color:#248A3D;')}>{v.rep.score}%</div><div style={css('font-size:11px; color:#8E8E93;')}>ready</div></div></div>
+            <div style={css('font-size:12.5px; color:#6E6E73; text-align:center; margin-top:14px; line-height:1.5;')}>{v.rep.ready} are<br />fully compliant and ready.</div>
           </div>
         </div>
       </div>

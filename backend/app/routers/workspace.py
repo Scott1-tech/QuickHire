@@ -1,5 +1,6 @@
 """Sync API: teammates push their changes and pull everyone else's."""
 import json
+from html import escape
 
 from fastapi import APIRouter, Depends, Request, Response
 
@@ -8,7 +9,8 @@ from .. import workspace as ws
 from ..db import async_session
 from ..deps import require_user
 from ..errors import error
-from ..esign.service import staff_edit
+from ..esign.engine import EMAIL
+from ..esign.service import shared_view, staff_edit
 from ..models import WsItem
 
 router = APIRouter()
@@ -43,7 +45,7 @@ async def push(request: Request, user=Depends(require_user)):
             if it["c"] == "esign.envelopes":
                 kept = await staff_edit(s, it["id"], data)
                 if kept is not None:  # sent envelopes belong to the server
-                    results.append({**ws.out(await ws.write(s, it["c"], it["id"], kept, user.name)), "conflict": True})
+                    results.append({**ws.out(await ws.write(s, it["c"], it["id"], shared_view(kept), user.name)), "conflict": True})
                     continue
             if not row and data is None:
                 results.append({"c": it["c"], "id": it["id"], "rev": 0})
@@ -85,6 +87,21 @@ async def send_sms(request: Request, user=Depends(require_user)):
     res = await messaging.deliver_sms(to, body)
     if not res.get("sent"):
         raise error(502, res.get("reason") or "The message could not be sent")
+    return {"sent": True}
+
+
+@router.post("/api/messages/email")
+async def send_email(request: Request, user=Depends(require_user)):
+    try:
+        b = await request.json()
+        to, subject, body = (str(b[k]).strip() for k in ("to", "subject", "body"))
+    except (ValueError, KeyError, TypeError):
+        raise error(400, "Send an address, a subject and a message")
+    if not EMAIL.match(to) or not body:
+        raise error(400, "This person has no email address" if not to else "Write a message to a valid address")
+    res = await messaging.deliver_email(to, subject[:300] or "(no subject)", f'<div style="font-family:Arial,sans-serif;white-space:pre-wrap">{escape(body[:20000])}</div>', body[:20000])
+    if not res.get("sent"):
+        raise error(502, res.get("reason") or "The email could not be sent")
     return {"sent": True}
 
 

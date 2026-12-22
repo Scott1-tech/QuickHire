@@ -363,7 +363,7 @@ def for_signer(env: dict, r: dict) -> dict:
         if x["id"] == r["id"]:
             y.update({k: x.get(k) for k in ("email", "privateMessage", "language", "consentAt", "deliveredAt", "signature", "declineReason")})
         recips.append(y)
-    keep = ("id", "title", "status", "documents", "subject", "message", "signingOrder", "expiresAt", "sentAt", "completedAt", "voidReason", "carrier", "selfSign", "createdAt")
+    keep = ("id", "title", "status", "documents", "subject", "message", "signingOrder", "expiresAt", "sentAt", "completedAt", "voidReason", "carrier", "selfSign", "createdAt", "disclosure")
     out = {k: env.get(k) for k in keep}
     out["documents"] = [{k: d.get(k) for k in ("id", "name", "pages")} | {"source": "pdf", "blobId": d["id"]} for d in env["documents"]]
     out.update(recipients=recips, fields=shown, audit=[], comments=env.get("comments") or [], sender=env.get("sender") or {}, driverName="",

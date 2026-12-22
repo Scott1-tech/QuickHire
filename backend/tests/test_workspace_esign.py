@@ -95,6 +95,11 @@ def envelope(eid, blob, **kw):
                        f("dt", "dateSigned", "r1", 280), f("s2", "signature", "r2", 400)], **kw}
 
 
+def agree(c, tok):
+    sha = c.get(f"/api/sign/{tok}").json()["envelope"]["disclosure"]["sha256"]
+    assert c.post(f"/api/sign/{tok}/consent", json={"disclosure": sha}).status_code == 200
+
+
 def upload(c, bid):
     r = c.put(f"/api/workspace/blobs/{bid}", content=pdf_bytes(bid), headers={"content-type": "application/pdf"})
     assert r.status_code == 200, r.text
@@ -193,7 +198,9 @@ def test_full_signing(owner, outbox):
         post = lambda a, b=None: ali.post(f"/api/sign/{tok}/{a}", json=b or {}, headers=h)  # noqa: E731
         post("open")
         assert post("finish", {"values": {"s1": "x", "t1": "Tashkent"}, "signature": SIG}).status_code == 409  # no consent yet
-        post("consent")
+        assert post("consent").status_code == 409  # must name the text that was read
+        assert seen["envelope"]["disclosure"]["sha256"] and "olga@x.io" in seen["envelope"]["disclosure"]["text"]
+        post("consent", {"disclosure": seen["envelope"]["disclosure"]["sha256"]})
         assert post("finish", {"values": {"s1": "x"}, "signature": SIG}).status_code == 422
         assert "Why" in post("finish", {"values": {"s1": "x", "t1": "T", "c1": "true"}, "signature": SIG}).json()["error"]
         done = post("finish", {"values": {"s1": "x", "t1": "Tashkent", "t2": "hidden", "s2": "forged"}, "signature": SIG})
@@ -210,7 +217,7 @@ def test_full_signing(owner, outbox):
         assert kept["data"]["status"] == "partially_signed" and kept["data"]["folder"] == "fld_1"
 
         t2 = link_in(outbox[1])
-        ali.post(f"/api/sign/{t2}/consent", json={})
+        agree(ali, t2)
         assert ali.post(f"/api/sign/{t2}/finish", json={"values": {"s2": "x"}, "signature": SIG}).status_code == 200
         env = wait_for(owner, "env_full", lambda e: e.get("signedBlobId"))
         assert env["status"] == "completed" and engine.chain_ok(env)
@@ -274,7 +281,7 @@ def test_correction_keeps_finished_signatures(owner, outbox):
     e["recipients"][0].pop("accessCode")
     owner.post("/api/esign/envelopes", json=e)
     tok = link_in(outbox[0])
-    owner.post(f"/api/sign/{tok}/consent", json={})
+    agree(owner, tok)
     owner.post(f"/api/sign/{tok}/finish", json={"values": {"s1": "x", "t1": "Samarkand"}, "signature": SIG})
     wait_for(owner, "env_cor", lambda _e: len(outbox) == 2)
     old_boss = link_in(outbox[1])
@@ -321,3 +328,53 @@ def test_unreachable_recipients_are_reported(owner, monkeypatch):
 @pytest.mark.parametrize("expr,want", [("[A]*2+1", 7), ("(1+[a])/2", 2), ("1/0", None), ("2+", None), ("-3--1", -2), ("__import__", None)])
 def test_formula(expr, want):
     assert engine.formula(expr, {"a": 3}) == want
+
+
+def test_inbound_texts_need_twilios_signature(owner, monkeypatch):
+    import hashlib
+    import hmac
+    monkeypatch.setattr(config, "TWILIO_AUTH_TOKEN", "tok")
+    form = {"From": "+19725550142", "To": "+12145550100", "Body": "I can start Monday", "MessageSid": "SM1"}
+    texts = lambda: [i["data"]["body"] for i in owner.get("/api/workspace/changes?since=0").json()["items"] if i["c"] == "comms.messages"]  # noqa: E731
+    assert owner.post("/api/twilio/inbound", data=form, headers={"X-Twilio-Signature": "forged"}).status_code == 200 and texts() == []
+    raw = "http://testserver/api/twilio/inbound" + "".join(k + form[k] for k in sorted(form))
+    good = base64.b64encode(hmac.new(b"tok", raw.encode(), hashlib.sha1).digest()).decode()
+    for _ in range(2):  # Twilio retries
+        owner.post("/api/twilio/inbound", data=form, headers={"X-Twilio-Signature": good})
+    assert texts() == ["I can start Monday"]
+
+
+def test_sending_reports_the_truth(owner, monkeypatch):
+    assert owner.post("/api/messages/sms", json={"to": "9725550142", "body": "Hi"}).json() == {"sent": True}
+    assert owner.post("/api/messages/email", json={"to": "", "subject": "x", "body": "y"}).status_code == 400
+
+    async def off(*_a, **_k):
+        return {"sent": False, "reason": "Twilio not configured"}
+    monkeypatch.setattr(messaging, "deliver_sms", off)
+    r = owner.post("/api/messages/sms", json={"to": "9725550142", "body": "Hi"})
+    assert r.status_code == 502 and "Twilio" in r.json()["error"]
+
+
+def test_tax_numbers_stay_on_the_server(owner, outbox):
+    upload(owner, "blob_ssn")
+    upload(owner, "blob_ssn2")
+    e = envelope("env_ssn", "blob_ssn")
+    e["documents"].append({"id": "d2", "name": "Consent", "blobId": "blob_ssn2"})
+    e["recipients"] = [{"id": "r1", "name": "Ali Valiyev", "email": "ali@x.io", "action": "sign", "order": 1}]
+    e["fields"] = [e["fields"][0], {**e["fields"][1], "label": "SSN or EIN"}]
+    owner.post("/api/esign/envelopes", json=e)
+    tok = link_in(outbox[0])
+    agree(owner, tok)
+    assert owner.post(f"/api/sign/{tok}/finish", json={"values": {"s1": "x", "t1": "123-45-6789"}, "signature": SIG}).status_code == 200
+    env = wait_for(owner, "env_ssn", lambda x: x.get("signedBlobId"))
+    assert "6789" in str(env["fields"]) and "123-45" not in str(owner.get("/api/workspace/changes?since=0").json())
+    whole = owner.get("/api/esign/envelopes/env_ssn/pdf").content
+    text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(whole)).pages)
+    assert "123-45-6789" in text and "You can choose paper" in text  # the PDF and the accepted disclosure are complete
+    alone = owner.get("/api/esign/envelopes/env_ssn/pdf?doc=d2").content  # every document also exists by itself
+    assert len(PdfReader(io.BytesIO(alone)).pages) == 2
+    check_seal(alone)
+    # a signed envelope cannot be deleted from the workspace
+    item = [i for i in owner.get("/api/workspace/changes?since=0").json()["items"] if i["id"] == "env_ssn"][-1]
+    owner.post("/api/workspace/push", json={"items": [{"c": "esign.envelopes", "id": "env_ssn", "base": item["rev"], "data": None}]})
+    assert owner.get("/api/esign/envelopes/env_ssn/pdf").status_code == 200

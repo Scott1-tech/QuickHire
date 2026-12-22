@@ -10,7 +10,7 @@ import { SEED_TASKS, SEED_AUTOMATIONS, TEMPLATES, PEOPLE, CARRIERS, TAGS, ME, na
 import { ListView, BoardView, CalendarView, TimelineView, MyWorkView, AutomationsView } from './views';
 import { TaskDetail, NewTaskModal, TemplatesDrawer } from './components';
 import { subscribeTasks, subscribeWithdrawn } from './bus';
-import { loadTasks, saveTasks } from './persist';
+import { loadTasks, saveTasks, subscribeRemoteTasks } from './persist';
 import { syncTaskCompletion } from './sync';
 import { usePersistentState } from '../shell/prefs';
 import { useIntent } from '../shell/intents';
@@ -158,6 +158,8 @@ export default function TasksWorkspace() {
   React.useEffect(() => subscribeTasks((t: any) => { setTasks((ts) => (ts.some((x) => x.id === t.id) ? ts : [t, ...ts])); }), []);
   // …and withdrawn again when the action that pushed them is undone
   React.useEffect(() => subscribeWithdrawn((ids) => setTasks((ts) => ts.filter((t) => !ids.includes(t.id)))), []);
+  // a teammate (or another tab) changed the list
+  React.useEffect(() => subscribeRemoteTasks((list) => setTasks(list)), []);
   // persist every change so completions and edits survive navigation and reloads
   React.useEffect(() => { saveTasks(tasks); }, [tasks]);
   // deep links (palette / onboarding / My day "New task") and the global C shortcut

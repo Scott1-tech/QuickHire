@@ -54,6 +54,8 @@ export function Board(p: BoardProps) {
   // the drop bar is added a tick later: changing the page inside dragstart cancels the drag in Chrome
   const begin = (kind: 'card' | 'stage', id: string) => (e: React.DragEvent) => { e.stopPropagation(); e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData(kind === 'card' ? CARD : STAGE, id); e.dataTransfer.effectAllowed = 'move'; ref.current = { kind, id }; setTimeout(() => setDrag(ref.current), 0); };
   React.useEffect(() => { if (drag) document.body.dataset.qhDragging = '1'; else delete document.body.dataset.qhDragging; return () => { delete document.body.dataset.qhDragging; }; }, [drag]);
+  // a card dropped outside the board may be gone before it can report the end of the drag
+  React.useEffect(() => { if (!drag) return; const h = () => setTimeout(end, 0); window.addEventListener('drop', h, true); window.addEventListener('dragend', h, true); return () => { window.removeEventListener('drop', h, true); window.removeEventListener('dragend', h, true); }; }, [drag]);
   const end = () => { ref.current = null; setDrag(null); setOver(null); };
   const zone = (key: string, onDrop: (d: { kind: 'card' | 'stage'; id: string }) => void, accepts: 'card' | 'both' = 'card') => ({
     onDragOver: (e: React.DragEvent) => { if (accepts === 'card' && ref.current?.kind === 'stage') return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== key) setOver(key); },

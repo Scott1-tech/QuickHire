@@ -4,6 +4,7 @@ import base64
 import copy
 import json
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -15,10 +16,12 @@ from .. import accounts, config, messaging, store
 from .. import workspace as ws
 from ..db import async_session
 from ..models import EsignEnvelope, EsignLink
-from . import engine, pdf
+from . import disclosure, engine, pdf
 
 COLLECTION = "esign.envelopes"
 STAFF_FIELDS = ("folder", "deletedAt", "signedFileId", "staleNotifiedAt", "driverId", "leadId")
+MASK = "•••••"
+SECRET_LABEL = re.compile(r"\b(ssn|social security|ein|tax id|tin|routing|account (number|no))\b", re.I)
 _tasks: set[asyncio.Task] = set()
 
 
@@ -36,7 +39,35 @@ async def _save(s, env: dict, by: str) -> None:
         row.data, row.open = env, is_open
     else:
         s.add(EsignEnvelope(id=env["id"], data=env, open=is_open))
-    await ws.write(s, COLLECTION, env["id"], env, by)
+    await ws.write(s, COLLECTION, env["id"], shared_view(env), by)
+
+
+def _secret(f: dict) -> bool:
+    kind = (f.get("validation") or {}).get("kind")
+    return kind == "ssn" or bool(SECRET_LABEL.search(f"{f.get('label') or ''} {f.get('tooltip') or ''}"))
+
+
+def shared_view(env: dict) -> dict:
+    """What every teammate's browser gets. Social security, tax and bank numbers
+    stay on the server and in the signed PDF; the team sees the last digits."""
+    out = copy.deepcopy(env)
+    for f in out["fields"]:
+        if not _secret(f):
+            continue
+        for k in ("value", "senderValue"):
+            v = str(f.get(k) or "")
+            if len(v) > 3:
+                f[k] = MASK + "".join(c for c in v if c.isalnum())[-4:]
+    return out
+
+
+def unmask(new: list[dict], old: list[dict]) -> None:
+    """A teammate sends back what they saw; put the real numbers back."""
+    was = {f["id"]: f for f in old}
+    for f in new:
+        for k in ("value", "senderValue"):
+            if str(f.get(k) or "").startswith(MASK):
+                f[k] = was.get(f["id"], {}).get(k) or ""
 
 
 @asynccontextmanager
@@ -168,6 +199,9 @@ async def create(raw: dict, sender: dict, base: str) -> tuple[dict | None, list[
     if any(r.get("smsAuth") for r in env["recipients"]) and not config.sms_enabled():
         errs.append("SMS codes need a Twilio number. Turn off the SMS code or connect Twilio.")
     for d in env["documents"]:
+        if d.get("catalogKey") in ("w9", "psp_consent"):
+            errs.append(f"“{d.get('name')}” must be sent on the agency's own form. Upload the official PDF instead.")
+            continue
         blob = await ws.get_blob(d.get("blobId") or "")
         if not blob:
             errs.append(f"“{d.get('name')}” was not uploaded. Try sending again.")
@@ -182,6 +216,7 @@ async def create(raw: dict, sender: dict, base: str) -> tuple[dict | None, list[
         return None, list(dict.fromkeys(errs)), []
     days = min(365, max(1, int(raw.get("expireDays") or 30)))
     rem = raw.get("reminders") or {}
+    env["disclosure"] = disclosure.build(str(sender.get("company") or config.COMPANY_NAME), sender["email"], str(raw.get("disclosureExtra") or ""))
     env.update(version=2, server=True, status="sent", sender=sender, baseUrl=base, sentAt=engine.now(), expireDays=days, expiresAt=engine.in_days(days),
                reminders={"enabled": bool(rem.get("enabled")), "everyDays": max(1, int(rem.get("everyDays") or 3))}, remindersSent=0,
                maxReminders=int(raw.get("maxReminders") or 5), audit=[], comments=[], certificate=None, createdAt=env.get("createdAt") or engine.now())
@@ -262,15 +297,24 @@ async def finalize(eid: str) -> None:
         signed = await asyncio.to_thread(pdf.flatten, env, docs, files)
         digest = pdf.sha256(signed)
         cert = await asyncio.to_thread(pdf.certificate, env, digest)
-        final = await pdf.seal(await asyncio.to_thread(pdf.join, signed, cert), *await _seal_key())
+        key = await _seal_key()
+        final, stamped = await pdf.seal(await asyncio.to_thread(pdf.join, signed, cert), *key)
+        # each document also stands on its own: some consents may not be combined with anything else
+        parts = {}
+        for d in env["documents"] if len(env["documents"]) > 1 else []:
+            mine = {k: v for k, v in files.items() if any(f["id"] == k and f["docId"] == d["id"] for f in env["fields"])}
+            alone, _ = await pdf.seal(await asyncio.to_thread(pdf.flatten, {**env, "documents": [d]}, docs, mine), *key)
+            parts[d["id"]] = f"signed_{eid}_{secrets.token_hex(5)}"
+            await ws.put_blob(parts[d["id"]], "application/pdf", alone, "System")
         bid = f"signed_{eid}_{secrets.token_hex(3)}"
         await ws.put_blob(bid, "application/pdf", final, "System")
         async with edit(eid, "System") as live:
             if live.get("signedBlobId"):
                 return
             live["signedBlobId"] = bid
+            live["signedDocs"] = parts
             live["certificate"].update(docHash=digest, fileHash=pdf.sha256(final))
-            engine.record(live, "sealed", "System", "Signed PDF and certificate sealed")
+            engine.record(live, "sealed", "System", "Signed PDF and certificate sealed" + (" with an independent timestamp" if stamped else ""))
         if not env.get("selfSign"):
             await notify(live, live["recipients"], "copy")
     except Exception as e:  # noqa: BLE001 - the housekeeping loop tries again

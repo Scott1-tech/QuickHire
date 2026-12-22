@@ -1,3 +1,9 @@
+import { api as call, COMPANY, memberName, session } from '../shell/session';
+import { svc as shellSvc } from '../shell/store';
+import { store as hireStore } from '../hire/store';
+import { store as recruitStore } from '../recruit/store';
+import { lifecycleLabel } from '../pipes/lifecycle';
+import { stageTitle } from '../pipes/config';
 import React from 'react';
 import { MY_ID, MY_NAME } from '../shell/session';
 import { addExternalTask } from '../tasks/bus';
@@ -121,11 +127,45 @@ function seed() {
   add({ contactId: 'p7', channel: 'sms', direction: 'outbound', from: '+1 214-555-1000', to: '+1 555-010-0107', via: 'rc1', recruiter: MY_NAME, body: 'Hi Kevin, we still need your medical card.', status: 'failed', time: nowMinus(300), needsReply: true });
   add({ contactId: 'p5', channel: 'internal_note', direction: 'outbound', from: 'Dana Reed', to: '', via: '', recruiter: 'Dana Reed', body: 'Driver prefers calls after 5pm. W-9 still outstanding.', status: 'note', time: nowMinus(90) });
 }
-seed();
+if (!session) seed();
+
+/* ---------------- real workspace: the people are your leads and drivers ---------------- */
+const LS = 'qh_comms_v1';
+const last10 = (p: any) => String(p || '').replace(/\D/g, '').slice(-10);
+let people: { at: number; list: any[] } = { at: 0, list: [] };
+function livePeople(): any[] {
+  if (Date.now() - people.at < 400) return people.list;
+  const line = store.rcNumbers[0]?.id, box = store.emailInboxes[0]?.id;
+  const list = [
+    ...hireStore.drivers.filter((d: any) => !d.archived).map((d: any) => ({ id: d.id, name: d.name, kind: 'driver', phone: d.phone, email: d.email, carrier: d.carrier, stage: lifecycleLabel(d), recruiter: d.ownerName, missing: (d.documents || []).filter((x: any) => x.required && x.status === 'missing').map((x: any) => x.name), rcNumberId: line, inboxId: box, docusign: '', optOut: false })),
+    ...recruitStore.leads.filter((l: any) => !l.archived && !l.convertedTo).map((l: any) => ({ id: l.id, name: l.name, kind: 'candidate', phone: l.phone, email: l.email, carrier: l.carrier, stage: stageTitle(l.stageName), recruiter: memberName(l.ownerId) || '', missing: [], rcNumberId: line, inboxId: box, docusign: '', optOut: !!l.consent?.doNotContact })),
+  ];
+  const known = new Set(list.map((c) => last10(c.phone)).filter(Boolean)); const ids = new Set(list.map((c) => c.id));
+  for (const m of store.messages) { const p = last10(m.from); if (m.direction === 'inbound' && p && !ids.has(m.contactId) && !known.has(p)) { known.add(p); list.push({ id: 'phone:' + p, name: m.from, kind: 'candidate', phone: m.from, email: '', carrier: '', stage: 'Unknown number', recruiter: '', missing: [], rcNumberId: line, inboxId: box, docusign: '', optOut: false }); } }
+  people = { at: Date.now(), list }; return list;
+}
+function belongs(m: any, contactId: string) { if (m.contactId) return m.contactId === contactId; const c = contact(contactId); return !!c && !!last10(m.from) && last10(m.from) === last10(c.phone); }
+if (session) {
+  store.rcNumbers = [{ ...store.rcNumbers[0], id: 'company', phoneNumber: '', label: `${COMPANY} number`, extensionId: '' }];
+  store.emailInboxes = [{ ...store.emailInboxes[0], id: 'company', emailAddress: '', label: COMPANY, provider: 'Server', signature: `${MY_NAME} · ${COMPANY}` }];
+  store.accounts.forEach((a) => { a.status = a.type === 'email' && session!.email ? 'connected' : 'not_connected'; delete a.connectedAt; delete a.lastSyncAt; delete a.accountId; });
+  store.emailTemplates.forEach((t) => { t.subject = t.subject.replace('QuickHire', COMPANY); }); store.smsTemplates.forEach((t) => { t.body = t.body.replace('QuickHire', COMPANY); });
+  try { store.messages = JSON.parse(localStorage.getItem(LS) || '{}').messages || []; } catch { store.messages = []; }
+  Object.defineProperty(store, 'contacts', { get: livePeople });
+  window.addEventListener('storage', (e) => { if (e.key === LS && e.newValue) { try { store.messages = JSON.parse(e.newValue).messages || []; people.at = 0; listeners.forEach((l) => l()); } catch { /* ignore */ } } });
+}
+/** Send for real and say so only when it worked. */
+function deliver(m: any, c: any, job: Promise<any>, opts: any) {
+  job.then((r) => { if (r?.simulated || r?.sent === false) throw new Error(r.reason || 'This channel isn’t connected yet'); m.status = 'sent'; }).catch((e) => {
+    m.status = 'failed'; m.error = e.message; shellSvc.notify('action', `${m.channel === 'email' ? 'Email' : 'Text'} to ${c?.name || m.to} was not sent`, e.message);
+  }).finally(emit);
+  if (opts.followUp) svc._task({ title: `Follow up — ${c?.name}`, contactId: m.contactId, related: c?.name, tags: ['Follow-up'] });
+  emit(); return m;
+}
 
 /* ---------------- pub/sub ---------------- */
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+const emit = () => { if (session) { try { localStorage.setItem(LS, JSON.stringify({ messages: store.messages.slice(-2000) })); } catch { /* full */ } } listeners.forEach((l) => l()); };
 export function useComms() {
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { listeners.add(force); return () => { listeners.delete(force); }; }, []);
@@ -197,9 +237,9 @@ export const svc = {
   testEmail(inboxId: string) { bg(api.testEmail(inbox(inboxId)?.emailAddress || '')); emit(); return { ok: true, inbox: inbox(inboxId)?.emailAddress }; },
 
   // GET /api/drivers/:id/messages
-  messagesFor(contactId: string) { return store.messages.filter((m) => m.contactId === contactId).sort((a, b) => +new Date(a.time) - +new Date(b.time)); },
+  messagesFor(contactId: string) { return store.messages.filter((m) => belongs(m, contactId)).sort((a, b) => +new Date(a.time) - +new Date(b.time)); },
 
-  markRead(contactId: string) { store.messages.forEach((m) => { if (m.contactId === contactId) { m.read = true; if (m.direction === 'inbound') m.needsReply = false; } }); emit(); },
+  markRead(contactId: string) { if (session && !store.messages.some((m) => !m.read && belongs(m, contactId))) return; store.messages.forEach((m) => { if (belongs(m, contactId)) { m.read = true; if (m.direction === 'inbound') m.needsReply = false; } }); emit(); },
 
   // POST /api/drivers/:id/sms
   sendSms(contactId: string, fromNumberId: string, body: string, opts: any = {}) {
@@ -207,6 +247,7 @@ export const svc = {
     const fail = opts.simulateFail || /\bFAILTEST\b/.test(body);
     const m = { id: uid('sms'), contactId, channel: 'sms', direction: 'outbound', from: n?.phoneNumber || '', to: c?.phone || '', via: fromNumberId, recruiter: opts.recruiter || MY_NAME, body, status: fail ? 'failed' : 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: [] };
     store.messages.push(m);
+    if (session) { m.status = 'sending'; return deliver(m, c, fromNumberId === 'company' ? call('POST', '/messages/sms', { to: c?.phone || '', body }) : api.driverSms(contactId, { to: c?.phone, body, from: fromNumberId }), opts); }
     bg(api.driverSms(contactId, { to: c?.phone, body, from: fromNumberId }));
     if (!fail) setTimeout(() => { m.status = 'delivered'; emit(); }, 900);
     if (fail) this._task({ title: `Failed SMS — ${c?.name}`, contactId, priority: 'high', tags: ['Message', 'Follow-up'], related: c?.name, alert: true });
@@ -231,6 +272,7 @@ export const svc = {
     const fail = opts.simulateFail;
     const m = { id: uid('em'), contactId, channel: 'email', direction: 'outbound', from: i?.emailAddress || '', to: c?.email || '', via: fromInboxId, recruiter: opts.recruiter || MY_NAME, subject, body, status: fail ? 'failed' : 'sent', time: new Date().toISOString(), read: true, needsReply: false, attachments: opts.attachments || [] };
     store.messages.push(m);
+    if (session) { m.status = 'sending'; return deliver(m, c, fromInboxId === 'company' ? call('POST', '/messages/email', { to: c?.email || '', subject, body }) : api.driverEmail(contactId, { to: c?.email, subject, body, from: fromInboxId }), opts); }
     bg(api.driverEmail(contactId, { to: c?.email, subject, body, from: fromInboxId }));
     if (!fail) setTimeout(() => { m.status = 'delivered'; emit(); }, 900);
     if (fail) this._task({ title: `Failed email — ${c?.name}`, contactId, priority: 'high', tags: ['Follow-up'], related: c?.name, alert: true });

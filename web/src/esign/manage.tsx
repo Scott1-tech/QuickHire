@@ -2,12 +2,15 @@
    (Action required, Waiting, Expiring, Completed, Declined/Voided), search and
    filters, and the envelope details drawer with per-recipient timelines, the
    full audit trail and every envelope action. */
+import { BoardView, BulkActions, DocMode, DriverView, exportReport, MODES, TimelineView } from './DocViews';
+import { usePersistentState } from '../shell/prefs';
+import * as remote from './remote';
 import React from 'react';
 import { T } from '../tasks/lib';
 import { Envelope, Recipient, ViewKey, inView, statusLine, activeRecipients, isExpiringSoon, needsSenderAction, fmtAgo, fmtDate, fmtDateTime, daysUntil, shortId, actionLabel, isDone, IN_FLIGHT, STATUS_META } from './model';
 import { svc, store, useEsign } from './store';
 import { downloadSignedPdf, downloadCertificate, downloadOriginals, downloadFormData } from './actions';
-import { Icon, Btn, IconButton, StatusPill, Drawer, Dropdown, MenuItem, MenuSep, Modal, Input, Textarea, Select, Chip, RecipientAvatar, EmptyState, Card, Label, hexA, useWidth, inputStyle, Field as FormField } from './ui';
+import { Icon, Btn, IconButton, StatusPill, Drawer, Dropdown, MenuItem, MenuSep, Modal, Input, Textarea, Select, Chip, RecipientAvatar, EmptyState, Card, Label, hexA, useWidth, inputStyle, Field as FormField, Segmented } from './ui';
 
 export type SessionReq = { envId: string; rid: string; mode: 'remote' | 'inperson' | 'self' };
 export interface ManageApi {
@@ -40,11 +43,13 @@ export function primaryAction(e: Envelope): { label: string; icon: string; run: 
     if (mine) return { label: 'Sign', icon: 'sign', run: (api) => api.openSession({ envId: e.id, rid: mine.id, mode: e.selfSign ? 'self' : 'remote' }) };
     const host = act.find((r) => r.action === 'in_person');
     if (host) return { label: 'Host signing', icon: 'users', run: (api) => api.openSession({ envId: e.id, rid: host.id, mode: 'inperson' }) };
-    return { label: 'Remind', icon: 'bell', run: (api) => { const r = svc.remind(e.id); api.toast(r.ok ? 'Reminder sent' : r.message || 'Could not remind', r.ok ? 'success' : 'warning'); } };
+    return { label: 'Remind', icon: 'bell', run: (api) => nudge(e.id, api) };
   }
   if (e.status === 'completed') return { label: 'Download', icon: 'download', run: (api) => { downloadSignedPdf(e, { withCertificate: true }).catch(() => api.toast('Download failed', 'error')); } };
   return { label: 'Clone', icon: 'copy', run: (api) => { const c = svc.clone(e.id); if (c) { api.toast('Cloned as a new draft', 'success'); api.editDraft(c.id); } } };
 }
+
+async function nudge(id: string, api: ManageApi) { const r = await remote.remind(id); api.toast(r.ok ? remote.missedNote(r) || 'Reminder sent' : r.errors[0], r.ok && !r.undelivered?.length ? 'success' : 'warning'); }
 
 /* ───────────────────────── Manage view ───────────────────────── */
 export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; initialView?: string }) {
@@ -61,6 +66,7 @@ export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; init
   const [carrier, setCarrier] = React.useState('');
   const [limit, setLimit] = React.useState(50);
   const [folderModal, setFolderModal] = React.useState(false);
+  const [mode, setMode] = usePersistentState<DocMode>('qh_esign_mode_v1', 'list', (v) => MODES.some((m) => m.value === v)); const [picked, setPicked] = React.useState<Set<string>>(new Set());
 
   const drivers = React.useMemo(() => [...new Set(st.envelopes.map((e) => e.driverName).filter(Boolean))].sort(), [st.rev]);
   const carriers = React.useMemo(() => [...new Set(st.envelopes.map((e) => e.carrier).filter(Boolean))].sort(), [st.rev]);
@@ -70,7 +76,7 @@ export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; init
     const maxDate = range === 'custom' && to ? +new Date(to + 'T23:59:59') : Infinity;
     const needle = q.trim().toLowerCase();
     return st.envelopes.filter((e) => {
-      if (view.startsWith('fld_')) { if (e.folder !== view || e.deletedAt) return false; } else if (!inView(e, view as ViewKey, now)) return false;
+      if (view.startsWith('fld_')) { if (e.folder !== view || e.deletedAt) return false; } else if (!inView(e, (mode === 'board' && view !== 'deleted' ? 'all' : view) as ViewKey, now)) return false;
       if (status !== 'all' && e.status !== status) return false;
       const t = +new Date(e.lastActivity || e.createdAt);
       if (t < minDate || t > maxDate) return false;
@@ -79,8 +85,8 @@ export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; init
       if (needle) { const hay = `${e.title} ${e.subject} ${e.driverName} ${e.carrier} ${shortId(e.id)} ${e.recipients.map((r) => `${r.name} ${r.email}`).join(' ')} ${e.documents.map((d) => d.name).join(' ')}`.toLowerCase(); if (!hay.includes(needle)) return false; }
       return true;
     }).sort((a, b) => +new Date(b.lastActivity) - +new Date(a.lastActivity));
-  }, [st.rev, view, q, status, range, from, to, driver, carrier]);
-  const counts = svc.counts();
+  }, [st.rev, view, mode, q, status, range, from, to, driver, carrier]);
+  const counts = svc.counts(); const chosen = rows.filter((e) => picked.has(e.id));
   const filtersOn = status !== 'all' || range !== 'any' || driver || carrier || q;
 
   const nav = <nav aria-label="Envelope folders" style={{ width: 216, flex: 'none' }}>
@@ -96,6 +102,11 @@ export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; init
   return <div style={{ maxWidth: 1240, margin: '0 auto', display: 'flex', gap: 22, alignItems: 'flex-start' }} data-testid="manage-view">
     {!narrow && nav}
     <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div role="tablist" aria-label="Documents by status" style={{ display: 'flex', gap: 4, flex: '1 1 auto', overflowX: 'auto', scrollbarWidth: 'none' }}>{([['pending', 'Pending'], ['action', 'Needs me'], ['completed', 'Completed'], ['closed', 'Not completed'], ['drafts', 'Drafts']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={view === k} data-status-tab={k} onClick={() => { setView(k); setStatus('all'); setPicked(new Set()); if (mode === 'board') setMode('list'); }} style={{ flex: 'none', height: 36, padding: '0 13px', border: 0, borderRadius: 10, background: view === k && mode !== 'board' ? '#1D1D1F' : 'transparent', color: view === k && mode !== 'board' ? '#fff' : T.text, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>{l} <span style={{ opacity: 0.65, fontWeight: 500 }}>{counts[k]}</span></button>)}</div>
+        <Segmented value={mode} onChange={(m: DocMode) => { setMode(m); setPicked(new Set()); }} options={MODES} />
+        <Btn size="sm" icon="table" onClick={() => exportReport(rows)} disabled={!rows.length}>Export</Btn>
+      </div>
       {narrow && <div style={{ marginBottom: 10 }}><Select value={view} onChange={setView} options={[...VIEWS.map((v) => ({ value: v.key, label: `${v.label} (${counts[v.key]})` })), ...st.folders.map((f) => ({ value: f.id, label: `Folder: ${f.name}` }))]} aria-label="View" /></div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
         <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180 }}>
@@ -109,16 +120,21 @@ export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; init
         <Select value={carrier} onChange={setCarrier} aria-label="Carrier" options={[{ value: '', label: 'Any carrier' }, ...carriers.map((c) => ({ value: c, label: c }))]} style={{ width: 140 }} />
         {filtersOn && <Btn size="sm" kind="plain" onClick={() => { setQ(''); setStatus('all'); setRange('any'); setDriver(''); setCarrier(''); }}>Clear</Btn>}
       </div>
+      {chosen.length > 0 && <BulkActions n={chosen.length} folders={st.folders} onClear={() => setPicked(new Set())} onExport={() => exportReport(chosen)}
+        onRemind={async () => { const live = chosen.filter((e) => IN_FLIGHT.includes(e.status) && e.status !== 'correcting'); if (!live.length) { api.toast('None of these are waiting for a signature', 'info'); return; } let ok = 0; for (const e of live) { const r = await remote.remind(e.id); if (r.ok && !r.undelivered?.length) ok++; } api.toast(`${ok} of ${live.length} reminders sent`, ok === live.length ? 'success' : 'warning'); }}
+        onDownload={async () => { const done = chosen.filter((e) => e.status === 'completed'); if (!done.length) { api.toast('None of these are completed yet', 'info'); return; } try { for (const e of done) await downloadSignedPdf(e, { withCertificate: true }); } catch { api.toast('Download failed', 'error'); } }}
+        onMove={(f) => { chosen.forEach((e) => svc.moveToFolder(e.id, f)); setPicked(new Set()); api.toast(`${chosen.length} moved`, 'success'); }} />}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '4px 2px 10px' }}>
-        <div style={{ fontSize: 16, fontWeight: 700 }}>{view.startsWith('fld_') ? st.folders.find((f) => f.id === view)?.name : viewLabel(view)}</div>
+        <div style={{ fontSize: 16, fontWeight: 700 }}>{mode === 'board' ? 'All documents' : view === 'pending' ? 'Pending' : view.startsWith('fld_') ? st.folders.find((f) => f.id === view)?.name : viewLabel(view)}</div>
         <span style={{ fontSize: 12.5, color: T.faint }}>{rows.length} envelope{rows.length === 1 ? '' : 's'}</span>
         {view === 'deleted' && rows.length > 0 && <span style={{ fontSize: 12, color: T.faint, marginLeft: 'auto' }}>Deleted envelopes can be restored any time.</span>}
       </div>
-      <Card style={{ overflow: 'hidden' }}>
+      {mode === 'board' && <BoardView rows={rows} api={api} />}{mode === 'driver' && <DriverView rows={rows} api={api} />}{mode === 'timeline' && <TimelineView rows={rows} api={api} />}
+      {mode === 'list' && <Card style={{ overflow: 'hidden' }}>
         {rows.length === 0 ? <EmptyState icon={view === 'deleted' ? 'trash' : 'inbox'} title={filtersOn ? 'No envelopes match' : `Nothing in ${viewLabel(view)}`} body={filtersOn ? 'Try clearing filters.' : 'Envelopes you send appear here with live status.'} action={!filtersOn && view !== 'deleted' ? <Btn kind="primary" icon="plus" onClick={api.start}>Start</Btn> : undefined} />
-          : rows.slice(0, limit).map((e, i) => <EnvelopeRow key={e.id} e={e} first={i === 0} api={api} narrow={width < 760} />)}
+          : rows.slice(0, limit).map((e, i) => <EnvelopeRow key={e.id} e={e} first={i === 0} picked={picked.has(e.id)} onPick={() => setPicked((s) => { const n = new Set(s); if (!n.delete(e.id)) n.add(e.id); return n; })} api={api} narrow={width < 760} />)}
         {rows.length > limit && <div style={{ padding: 12, textAlign: 'center', borderTop: `1px solid ${T.hair}` }}><Btn size="sm" onClick={() => setLimit(limit + 50)}>Show {Math.min(50, rows.length - limit)} more</Btn></div>}
-      </Card>
+      </Card>}
     </div>
     {folderModal && <FolderModal onClose={() => setFolderModal(false)} onCreate={(name) => { const f = svc.createFolder(name); setView(f.id); setFolderModal(false); api.toast(`Folder "${f.name}" created`, 'success'); }} />}
   </div>;
@@ -134,12 +150,13 @@ function NavItem({ on, icon, label, count, onClick, onDelete, testId }: any) {
   </div>;
 }
 
-function EnvelopeRow({ e, first, api, narrow }: { e: Envelope; first: boolean; api: ManageApi; narrow: boolean }) {
+function EnvelopeRow({ e, first, api, narrow, picked, onPick }: { e: Envelope; first: boolean; picked: boolean; onPick: () => void; api: ManageApi; narrow: boolean }) {
   const pa = primaryAction(e);
   const exp = daysUntil(e.expiresAt);
   const urgent = needsSenderAction(e) && IN_FLIGHT.includes(e.status);
   const to = e.recipients.filter((r) => r.action !== 'cc').map((r) => r.name || r.roleName).filter(Boolean);
   return <div data-testid="envelope-row" data-envelope-id={e.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderTop: first ? 'none' : `1px solid ${T.hair}`, cursor: 'pointer' }} onClick={() => api.openDetails(e.id)}>
+    <input type="checkbox" aria-label={`Select ${e.title}`} checked={picked} onClick={(ev) => ev.stopPropagation()} onChange={onPick} style={{ width: 16, height: 16, flex: 'none' }} />
     <span style={{ width: 8, height: 8, borderRadius: 99, background: urgent ? '#FF9500' : 'transparent', flex: 'none' }} title={urgent ? 'Needs your action' : undefined} />
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -172,8 +189,8 @@ export function EnvelopeMenu({ e, api, trigger, align = 'right' }: { e: Envelope
       {(close: any) => { const run = (fn: () => void) => () => { close(); fn(); }; return <>
         <MenuItem icon="eye" label="View details" onClick={run(() => api.openDetails(e.id))} />
         {e.status === 'draft' && <MenuItem icon="pencil" label="Edit draft" onClick={run(() => api.editDraft(e.id))} />}
-        {live && <MenuItem icon="send" label="Resend" hint="Re-send the invitation to current signers" onClick={run(() => { const n = svc.resend(e.id); api.toast(`Resent to ${n} recipient${n === 1 ? '' : 's'}`, 'success'); })} />}
-        {live && <MenuItem icon="bell" label="Remind" onClick={run(() => { const r = svc.remind(e.id); api.toast(r.ok ? 'Reminder sent' : r.message || 'Could not remind', r.ok ? 'success' : 'warning'); })} />}
+        {live && <MenuItem icon="send" label="Resend" hint="Re-send the invitation to current signers" onClick={run(async () => { const r = await remote.resend(e.id); api.toast(r.ok ? remote.missedNote(r) || 'Invitation sent again' : r.errors[0], r.ok && !r.undelivered?.length ? 'success' : 'warning'); })} />}
+        {live && <MenuItem icon="bell" label="Remind" onClick={run(() => nudge(e.id, api))} />}
         {live && <MenuItem icon="pencil" label="Correct" hint="Edit recipients and fields; signed fields stay locked" onClick={run(() => api.correct(e.id))} />}
         {live && <MenuItem icon="ban" label="Void" danger onClick={run(() => setModal('void'))} />}
         <MenuSep />
@@ -182,17 +199,18 @@ export function EnvelopeMenu({ e, api, trigger, align = 'right' }: { e: Envelope
         <MenuItem icon="folder" label="Move to folder" onClick={run(() => setModal('folder'))} />
         <MenuSep />
         {e.status === 'completed' && <MenuItem icon="download" label="Download signed PDF" onClick={run(() => { downloadSignedPdf(e).catch(fail); })} />}
-        {e.status === 'completed' && <MenuItem icon="shield" label="Certificate of completion" onClick={run(() => { downloadCertificate(e).catch(fail); })} />}
-        {e.status === 'completed' && <MenuItem icon="fileCheck" label="Signed PDF + certificate" onClick={run(() => { downloadSignedPdf(e, { withCertificate: true }).catch(fail); })} />}
+        {remote.usesServer(e.id) && Object.keys((e as any).signedDocs || {}).length > 0 && e.documents.map((d) => <MenuItem key={d.id} icon="fileText" label={`Only “${d.name}”`} onClick={run(() => { remote.downloadOne(e, d).catch(fail); })} />)}
+        {e.status === 'completed' && !remote.usesServer(e.id) && <MenuItem icon="shield" label="Certificate of completion" onClick={run(() => { downloadCertificate(e).catch(fail); })} />}
+        {e.status === 'completed' && !remote.usesServer(e.id) && <MenuItem icon="fileCheck" label="Signed PDF + certificate" onClick={run(() => { downloadSignedPdf(e, { withCertificate: true }).catch(fail); })} />}
         {e.status !== 'completed' && e.status !== 'draft' && <MenuItem icon="download" label="Download copy (in progress)" onClick={run(() => { downloadSignedPdf(e).catch(fail); })} />}
         <MenuItem icon="fileText" label="Download original documents" onClick={run(() => { downloadOriginals(e).catch(fail); })} />
         <MenuItem icon="table" label="Export form data (CSV)" onClick={run(() => downloadFormData(e))} />
         <MenuSep />
         {!e.deletedAt ? <MenuItem icon="trash" label="Delete" danger onClick={run(() => { svc.softDelete(e.id); api.toast('Moved to Deleted', 'info', { label: 'Undo', run: () => svc.restore(e.id) }); })} />
-          : <><MenuItem icon="rotateCcw" label="Restore" onClick={run(() => { svc.restore(e.id); api.toast('Restored', 'success'); })} /><MenuItem icon="trash" label="Delete forever" danger onClick={run(() => setModal('purge'))} /></>}
+          : <><MenuItem icon="rotateCcw" label="Restore" onClick={run(() => { svc.restore(e.id); api.toast('Restored', 'success'); })} />{!remote.usesServer(e.id) && <MenuItem icon="trash" label="Delete forever" danger onClick={run(() => setModal('purge'))} />}</>}
       </>; }}
     </Dropdown>
-    {modal === 'void' && <VoidModal e={e} onClose={() => setModal(null)} onVoid={(why) => { svc.void(e.id, why); setModal(null); api.toast('Envelope voided', 'info'); }} />}
+    {modal === 'void' && <VoidModal e={e} onClose={() => setModal(null)} onVoid={async (why) => { const r = await remote.voidIt(e.id, why); setModal(null); api.toast(r.ok ? 'Envelope voided' : r.errors[0], r.ok ? 'info' : 'error'); }} />}
     {modal === 'template' && <NameModal title="Save as template" label="Template name" initial={e.title.replace(/ — .*$/, '')} cta="Save template" onClose={() => setModal(null)} onSave={(name: string) => { const t = svc.saveAsTemplate(e.id, name); setModal(null); if (t) api.toast(`Template "${t.name}" saved`, 'success'); }} />}
     {modal === 'folder' && <MoveModal e={e} onClose={() => setModal(null)} onMove={(fid) => { svc.moveToFolder(e.id, fid); setModal(null); api.toast(fid ? 'Moved to folder' : 'Removed from folder', 'success'); }} />}
     {modal === 'purge' && <Modal title="Delete forever?" onClose={() => setModal(null)} width={420} footer={<><Btn onClick={() => setModal(null)}>Cancel</Btn><Btn kind="danger" onClick={() => { svc.purge(e.id); setModal(null); api.toast('Envelope deleted permanently', 'info'); }}>Delete forever</Btn></>}><div style={{ fontSize: 13.5, color: T.muted, lineHeight: 1.5 }}>“{e.title}” and its audit trail will be removed from this device. Completed PDFs already filed to driver documents are kept.</div></Modal>}
@@ -332,7 +350,8 @@ function RecipientTimeline({ e, r, active, isMe, api }: { e: Envelope; r: Recipi
       {r.action === 'in_person' ? <Btn size="sm" kind="primary" icon="users" onClick={() => api.openSession({ envId: e.id, rid: r.id, mode: 'inperson' })} data-testid="host-session">Host in-person signing</Btn>
         : isMe ? <Btn size="sm" kind="primary" icon="sign" onClick={() => api.openSession({ envId: e.id, rid: r.id, mode: e.selfSign ? 'self' : 'remote' })}>Sign now</Btn>
           : store.settings.simulationMode && <Btn size="sm" icon="externalLink" onClick={() => api.openSession({ envId: e.id, rid: r.id, mode: 'remote' })} data-testid="open-as-recipient">Open as {r.name.split(' ')[0] || 'recipient'}</Btn>}
-      {!isMe && r.action !== 'in_person' && <span style={{ fontSize: 11, color: T.faint }}>{store.settings.simulationMode ? 'Simulation: opens the signer’s session on this device' : 'Signer uses the emailed link'}</span>}
+      {!isMe && r.action !== 'in_person' && remote.usesServer(e.id) && <Btn size="sm" icon="link" data-testid="copy-link" onClick={async () => { try { const link = await remote.signingLink(e.id, r.id); await navigator.clipboard.writeText(link).catch(() => { window.prompt('Copy this link', link); }); api.toast(`Signing link for ${r.name} copied`, 'success'); } catch (x: any) { api.toast(x.message, 'error'); } }}>Copy signing link</Btn>}
+      {!isMe && r.action !== 'in_person' && <span style={{ fontSize: 11, color: T.faint }}>{store.settings.simulationMode ? 'Simulation: opens the signer’s session on this device' : `${r.name.split(' ')[0]} signs from the emailed link`}</span>}
     </div>}
   </div>;
 }

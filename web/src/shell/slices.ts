@@ -51,6 +51,7 @@ export const SLICES: Slice[] = [
   // file bytes travel separately (shell/files.ts); the record is only name, type and size
   flat('qh_files_v1', 'files.items', ({ dataUrl, persisted, uploaded, ...x }) => x, (n, p) => ({ ...n, dataUrl: p?.dataUrl || '', persisted: true, uploaded: p ? p.uploaded : true })),
   object('qh_shell_v1', { records: 'shell.records', activities: 'shell.activities' }, undefined, { notifications: [] }),
+  object('qh_comms_v1', { messages: 'comms.messages' }),
   object('qh_phone_v1', { history: 'phone.calls' }),
   {
     key: 'qh_insights_v1', cols: ['insights.config'],

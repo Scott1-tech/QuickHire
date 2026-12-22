@@ -33,6 +33,12 @@ export function useSyncState() {
   return { status, problem };
 }
 
+/** Sent envelopes belong to the server; from here only their filing can change. */
+const FILING = ['folder', 'deletedAt', 'signedFileId', 'staleNotifiedAt', 'driverId', 'leadId'];
+const owned = (c: string, d: any) => c === 'esign.envelopes' && !!d?.server;
+const equal = (c: string, mine: any, base: any) => (owned(c, base) && mine ? FILING.every((f) => (mine[f] ?? null) === (base[f] ?? null)) : same(mine, base));
+const combine = (c: string, base: any, mine: any, theirs: any) => (owned(c, theirs) ? { ...theirs, ...Object.fromEntries(FILING.filter((f) => base && (mine[f] ?? null) !== (base[f] ?? null)).map((f) => [f, mine[f]])) } : merge3(base, mine, theirs));
+
 const parse = (raw: string | null) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
 function readMeta(): { uid?: string; dirty: Record<string, number> } { const m = parse(localStorage.getItem(META)); return { uid: m?.uid, dirty: m?.dirty || {} }; }
 function writeMeta(dirty: Record<string, number>) { try { localStorage.setItem(META, JSON.stringify({ uid: session?.user.id, dirty })); } catch { /* full */ } }
@@ -47,7 +53,7 @@ function changes(slices: Slice[] = SLICES): (Rec & { base: number })[] {
     for (const r of s.read(v)) {
       const key = k(r.c, r.id); mine.add(key);
       const sh = shadow.get(key);
-      if (!sh || !same(sh.data, r.data)) out.push({ ...r, base: sh?.rev || 0 });
+      if (!sh || !equal(r.c, r.data, sh.data)) out.push({ ...r, base: sh?.rev || 0 });
     }
     for (const [key, e] of shadow) { const [c, id] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)]; if (s.cols.includes(c) && e.data != null && !mine.has(key)) out.push({ c, id, data: null, base: e.rev }); }
   }
@@ -68,10 +74,10 @@ export function absorb(items: Change[]) {
       const key = k(i.c, i.id); const sh = shadow.get(key); const m = now.get(i.c)!; const mine = m.get(i.id);
       if (sh && sh.rev > i.rev) continue;
       shadow.set(key, { rev: i.rev, data: i.data });
-      const edited = !same(mine, sh?.data);
+      const edited = !equal(i.c, mine, sh?.data);
       if (i.data == null) { if (!edited) m.delete(i.id); else if (mine != null) shadow.delete(key); } // deleted there, edited here: keep the edit
       else if (!edited) m.set(i.id, i.data);
-      else if (mine != null) m.set(i.id, merge3(sh?.data, mine, i.data));
+      else if (mine != null) m.set(i.id, combine(i.c, sh?.data, mine, i.data));
       else m.delete(i.id); // deleted here; the delete goes out next
     }
     const next = JSON.stringify(s.write(v, (c) => now.get(c)!));
@@ -151,7 +157,7 @@ export async function loadWorkspace() {
       if (!s.cols.includes(c) || v == null) continue;
       const mine = local.get(key); const srv = shadow.get(key);
       if (mine == null) { if (srv && srv.rev === base) now.get(c)!.delete(id); }
-      else now.get(c)!.set(id, srv?.data && srv.rev !== base ? merge3(null, mine, srv.data) : mine);
+      else now.get(c)!.set(id, srv?.data && (srv.rev !== base || owned(c, srv.data)) ? combine(c, null, mine, srv.data) : mine);
     }
     const next = JSON.stringify(s.write(v, (c) => now.get(c)!));
     try { localStorage.setItem(s.key, next); } catch { setStatus('error', 'This browser is out of storage space.'); }
@@ -168,6 +174,7 @@ export function startSync() {
   setInterval(() => { if (document.visibilityState === 'visible') void pullNow(); }, 4000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void pullNow(); });
   window.addEventListener('pagehide', () => {
+    if (sessionStorage.getItem('qh_signing_out')) { clearLocalData(); return; }
     window.dispatchEvent(new Event('qh:flush'));
     const todo = changes(); writeMeta(Object.fromEntries(todo.map((t) => [k(t.c, t.id), t.base])));
     if (todo.length && status !== 'signed_out') void send(todo, true).catch(() => {});

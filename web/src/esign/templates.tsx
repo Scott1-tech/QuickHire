@@ -1,6 +1,7 @@
 /* Templates: library with search, use a template for a driver, bulk send
    (one envelope per driver, merge fields filled; CSV import), and
    self-service links (PowerForm-style) that let a driver start a template. */
+import * as remote from './remote';
 import React from 'react';
 import { T } from '../tasks/lib';
 import { Template, Person, parseRecipientsCsv, CsvRecipient, fmtAgo, actionLabel } from './model';
@@ -144,8 +145,9 @@ export function BulkSendModal({ tplId, onClose, api }: { tplId?: string; onClose
     return { person: match ? { ...match, email: r.email, phone: r.phone || match.phone } : ({ name: r.name, email: r.email, phone: r.phone, carrier: r.carrier, carrierInfo: r.carrier ? { name: r.carrier } : null } as Person), name: r.name, email: r.email, phone: r.phone };
   });
   const noEmail = tab === 'drivers' ? picked.filter((p) => !p.email).length : 0;
-  const send = () => {
-    const out = svc.bulkSend(id, rows); if (!out) return;
+  const [busy, setBusy] = React.useState(false);
+  const send = async () => {
+    if (busy) return; setBusy(true); const out = await remote.bulkSend(id, rows); setBusy(false); if (!out) return;
     setResult({ ok: out.batch.count, failed: out.results.filter((r) => !r.ok) });
     api.toast(`Sent ${out.batch.count} envelope${out.batch.count === 1 ? '' : 's'}`, out.batch.failed ? 'warning' : 'success');
   };
@@ -204,7 +206,7 @@ function PowerFormsSection({ api, onOpen }: { api: TemplatesApi; onOpen: (p: Pow
 function PowerFormModal({ pf, api, onClose }: { pf: PowerForm; api: TemplatesApi; onClose: () => void }) {
   const [name, setName] = React.useState(''); const [email, setEmail] = React.useState(''); const [phone, setPhone] = React.useState('');
   const ok = name.trim().length > 1 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
-  return <Modal title={pf.name} subtitle={pf.instructions} onClose={onClose} width={460} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={!ok} data-testid="powerform-start" onClick={() => { const res = svc.submitPowerForm(pf.id, { name: name.trim(), email: email.trim(), phone: phone.trim() }); if (!res || res.errors?.length || !res.recipientId) { api.toast(res?.errors?.[0] || 'This link is not available', 'error'); return; } onClose(); api.openSession({ envId: res.env.id, rid: res.recipientId, mode: 'remote' }); }}>Begin signing</Btn></>}>
+  return <Modal title={pf.name} subtitle={pf.instructions} onClose={onClose} width={460} footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={!ok} data-testid="powerform-start" onClick={async () => { const res = await remote.startSelfService(pf.id, { name: name.trim(), email: email.trim(), phone: phone.trim() }); if (!res.envId || !res.rid) { api.toast(res.error || 'This link is not available', 'error'); return; } onClose(); api.openSession({ envId: res.envId, rid: res.rid, mode: 'remote' }); }}>Begin signing</Btn></>}>
     <div style={{ fontSize: 12, color: '#8E5A00', background: 'rgba(255,159,10,0.1)', borderRadius: 8, padding: '6px 10px', marginBottom: 12 }}>This is the page a driver sees when opening the self-service link.</div>
     <FormField label="Full name"><Input value={name} onChange={(e: any) => setName(e.target.value)} autoFocus data-testid="pf-name" /></FormField>
     <FormField label="Email"><Input value={email} onChange={(e: any) => setEmail(e.target.value)} type="email" data-testid="pf-email" /></FormField>
