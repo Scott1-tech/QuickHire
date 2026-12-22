@@ -6,7 +6,7 @@ import { RecruitDashboard, RecruitReports, RecruitArchive, RecruitAutomations } 
 import { LeadProfile } from './LeadProfile';
 import {
   useRecruit, svc, USERS, SOURCES, SCORE_META, INTEREST, CLOSE_REASONS, DECISIONS,
-  daysInStage, agingLevel, isOverdue, fmtAgo, fmtDate, dueLabel, findDuplicate, stageByName,
+  hydrateRemote, daysInStage, agingLevel, isOverdue, fmtAgo, fmtDate, dueLabel, findDuplicate, stageByName,
 } from './store';
 import { svc as hireSvc } from '../hire/store';
 
@@ -27,7 +27,8 @@ export default function RecruitPipeline({ go }: { go?: (p: string) => void }) {
   const [modal, setModal] = React.useState<any>(null);
   const [tab, setTab] = React.useState('board');
   const drag = React.useRef<string | null>(null);
-  void store;
+  // Real intake leads (Meta / Indeed / Zapier / CSV) come from the backend.
+  React.useEffect(() => { hydrateRemote(); const t = setInterval(hydrateRemote, 60000); return () => clearInterval(t); }, []);
 
   // Full-page lead profile (replaces the board while a lead is open).
   if (openId && svc.lead(openId)) {
@@ -83,6 +84,8 @@ export default function RecruitPipeline({ go }: { go?: (p: string) => void }) {
       {tab === 'automations' && <RecruitAutomations toast={toast} />}
     </div>}
 
+    {store.syncError && <div role="alert" style={{ marginTop: 12, padding: '9px 12px', borderRadius: 10, background: 'rgba(255,69,58,0.1)', color: '#C62820', fontSize: 12.5, fontWeight: 600, flex: 'none' }}>Some lead changes aren't saved to the server yet. Retrying — keep this page open.</div>}
+
     {/* toolbar */}
     {tab === 'board' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '16px 0', flex: 'none', flexWrap: 'wrap' }}>
       <div style={{ position: 'relative', width: 260 }}>
@@ -135,6 +138,7 @@ function LeadCard({ l, onOpen, onDrag }: any) {
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 9, flexWrap: 'wrap' }}>
       {aging === 'over' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600, color: '#C62820' }}><span style={{ width: 6, height: 6, borderRadius: 999, background: '#FF453A' }} />{daysInStage(l)}d in stage</span>}
       {aging === 'warn' && <span style={{ fontSize: 11, fontWeight: 600, color: '#A05A00' }}>{daysInStage(l)}d in stage</span>}
+      {l.review && <span style={{ fontSize: 10.5, fontWeight: 600, color: '#0066CC', background: 'rgba(0,122,255,0.1)', borderRadius: 999, padding: '2px 7px' }}>Needs review · {src.label}</span>}
       {(l.flags || []).includes('escalated') && <span style={{ fontSize: 10.5, fontWeight: 600, color: '#C62820', background: 'rgba(255,69,58,0.1)', borderRadius: 999, padding: '2px 7px' }}>Needs attention</span>}
       {(l.flags || []).includes('possible_duplicate') && <span style={{ fontSize: 10.5, fontWeight: 600, color: '#A05A00', background: 'rgba(255,159,10,0.14)', borderRadius: 999, padding: '2px 7px' }}>Possible duplicate</span>}
       {l.consent?.doNotContact && <span style={{ fontSize: 10.5, fontWeight: 600, color: '#C62820', background: 'rgba(255,69,58,0.1)', borderRadius: 999, padding: '2px 7px' }}>Do-Not-Contact</span>}
@@ -328,16 +332,17 @@ function RecruitModals({ modal, onClose, toast, onOpen }: any) {
   if (k === 'editLead') {
     const l = svc.lead(modal.id);
     // eslint-disable-next-line
-    const [v, setV] = React.useState<any>({ phone: l?.phone || '', email: l?.email || '', location: l?.location || '', licenseType: l?.licenseType || 'Class A', experienceYears: l?.experienceYears ?? 0, availability: l?.availability || 'immediate' });
+    const [v, setV] = React.useState<any>({ phone: l?.phone || '', email: l?.email || '', location: l?.location || '', licenseType: l?.licenseType ?? 'Class A', experienceYears: l?.experienceYears ?? '', availability: l?.availability ?? 'immediate' });
     const set = (key: string, val: any) => setV((s: any) => ({ ...s, [key]: val }));
-    return <Modal title="Edit lead" subtitle={l?.name} width={500} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { svc.update(modal.id, { ...v, experienceYears: +v.experienceYears }); toast('Lead updated', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save</Hover></>}>
+    return <Modal title="Edit lead" subtitle={l?.name} width={500} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { svc.update(modal.id, { ...v, experienceYears: v.experienceYears === '' ? null : +v.experienceYears }); toast('Lead updated', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save</Hover></>}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <Field label="Phone"><Input value={v.phone} onChange={(e: any) => set('phone', e.target.value)} /></Field>
-        <Field label="Email"><Input value={v.email} onChange={(e: any) => set('email', e.target.value)} /></Field>
+        {/* An intake lead's contact details belong to its candidate record. */}
+        {!l?.remote && <><Field label="Phone"><Input value={v.phone} onChange={(e: any) => set('phone', e.target.value)} /></Field>
+        <Field label="Email"><Input value={v.email} onChange={(e: any) => set('email', e.target.value)} /></Field></>}
         <Field label="Location"><Input value={v.location} onChange={(e: any) => set('location', e.target.value)} /></Field>
-        <Field label="License"><Select value={v.licenseType} onChange={(x: string) => set('licenseType', x)} options={['Class A', 'Class B', 'Class C']} /></Field>
+        <Field label="License"><Select value={v.licenseType} onChange={(x: string) => set('licenseType', x)} options={[{ value: '', label: 'Unknown' }, 'Class A', 'Class B', 'Class C']} /></Field>
         <Field label="Experience (yrs)"><Input type="number" value={v.experienceYears} onChange={(e: any) => set('experienceYears', e.target.value)} /></Field>
-        <Field label="Availability"><Select value={v.availability} onChange={(x: string) => set('availability', x)} options={[{ value: 'immediate', label: 'Immediate' }, { value: '2weeks', label: '2 weeks' }, { value: 'flexible', label: 'Flexible' }]} /></Field>
+        <Field label="Availability"><Select value={v.availability} onChange={(x: string) => set('availability', x)} options={[{ value: '', label: 'Unknown' }, { value: 'immediate', label: 'Immediate' }, { value: '2weeks', label: '2 weeks' }, { value: 'flexible', label: 'Flexible' }]} /></Field>
       </div>
     </Modal>;
   }

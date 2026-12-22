@@ -38,6 +38,8 @@ export const api = {
   // Lead intake (Meta / Indeed / Zapier-generic / CSV)
   leadsStatus: () => req('GET', '/leads/status'),
   leadInbox: () => req('GET', '/leads/inbox'),
+  leadPipeline: () => req('GET', '/leads/pipeline'),
+  saveLeadBoard: (id: string, board: any) => req('PUT', `/leads/${id}/board`, board),
   convertLead: (id: string, b: any = {}) => req('POST', `/leads/${id}/convert`, b),
   dismissLead: (id: string, b: any = {}) => req('POST', `/leads/${id}/dismiss`, b),
   testLead: (source: string) => req('POST', '/leads/test', { source }),

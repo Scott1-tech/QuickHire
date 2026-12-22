@@ -5,6 +5,8 @@
    re-entry. Every action is logged. */
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
+import { api } from '../comms/api';
+import { boardState, fromRemote } from './remote';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nowIso = () => new Date().toISOString();
@@ -20,6 +22,7 @@ export const SOURCES = [
   { key: 'anna', label: 'Anna AI', icon: 'sparkles' }, { key: 'manual', label: 'Manual entry', icon: 'pencil' },
   { key: 'website', label: 'Website form', icon: 'externalLink' }, { key: 'referral', label: 'Referral', icon: 'users' },
   { key: 'ad', label: 'Ad campaign', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
+  { key: 'meta', label: 'Meta Lead Ads', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'briefcase' }, { key: 'generic', label: 'Webhook / Zapier', icon: 'externalLink' }, { key: 'csv', label: 'CSV import', icon: 'download' },
 ];
 export const DECISIONS = ['acceptable', 'not_acceptable', 'refused', 'hired', 'needs_review', 'archived'];
 export const CLOSE_REASONS = ['Not interested', 'Pay not acceptable', 'Location not acceptable', 'Schedule not acceptable', 'No required license', 'Failed screening', 'Missing documents', 'No response', 'Chose another company', 'Refused offer', 'Not a good fit', 'Other'];
@@ -59,7 +62,7 @@ const DEFAULT_STAGES = [
 /* ── persistence ── */
 const LS = 'qh_recruit_v1';
 function load(): any | null { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
-function persist() { try { localStorage.setItem(LS, JSON.stringify({ stages: store.stages, leads: store.leads, automations: store.automations })); } catch { /* quota */ } }
+function persist() { try { localStorage.setItem(LS, JSON.stringify({ stages: store.stages, leads: store.leads.filter((l: any) => !l.remote), automations: store.automations })); } catch { /* quota */ } }
 
 const DEFAULT_AUTOMATIONS = [
   { id: 'sla_flag', name: 'Flag SLA breaches', desc: 'Flag leads past their stage SLA as no-response.', enabled: true },
@@ -99,7 +102,7 @@ function seedLeads() {
   ];
 }
 
-export const store: any = { stages: [], leads: [], automations: [] };
+export const store: any = { stages: [], leads: [], automations: [], syncError: false };
 (function init() {
   const s = load();
   if (s && s.leads) { store.stages = s.stages || DEFAULT_STAGES; store.leads = s.leads; store.automations = s.automations || DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); }
@@ -107,7 +110,52 @@ export const store: any = { stages: [], leads: [], automations: [] };
 })();
 
 const listeners = new Set<() => void>();
-const emit = () => { persist(); listeners.forEach((l) => l()); };
+const notify = () => listeners.forEach((l) => l());
+const emit = () => { persist(); scheduleSync(); notify(); };
+
+/* ── backend sync: real intake leads live on the server, not in localStorage ── */
+const saved = new Map<string, string>(); // lead id → board state the server has
+const isDirty = (l: any) => l.remote && saved.get(l.id) !== JSON.stringify(boardState(l));
+let timer: any = null;
+let queue: Promise<void> = Promise.resolve();
+function scheduleSync(ms = 500) {
+  if (!store.leads.some(isDirty)) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => { flushRemote(); }, ms);
+}
+/** Save every changed intake lead. Saves run one at a time so an older one can't land last. */
+export function flushRemote(): Promise<void> {
+  clearTimeout(timer);
+  queue = queue.then(async () => {
+    let failed = false;
+    for (const l of store.leads.filter(isDirty)) {
+      const json = JSON.stringify(boardState(l));
+      try { await api.saveLeadBoard(l.id, JSON.parse(json)); saved.set(l.id, json); } catch { failed = true; }
+    }
+    if (failed !== store.syncError) { store.syncError = failed; notify(); }
+    if (failed) scheduleSync(10000);
+  });
+  return queue;
+}
+let version = 0; // discards responses that a newer load or a dismissal overtook
+/** Load intake leads. Leads with unsaved local edits keep them. */
+export async function hydrateRemote(): Promise<void> {
+  const mine = ++version;
+  let rows: any;
+  try { rows = await api.leadPipeline(); } catch { return; /* offline / static preview */ }
+  if (mine !== version || !Array.isArray(rows)) return;
+  const names = svc.stages().map((s: any) => s.name);
+  const current = new Map(store.leads.filter((l: any) => l.remote).map((l: any) => [l.id, l]));
+  const remote = rows.map((r: any) => {
+    const l = fromRemote(r, names); const cur: any = current.get(r.id);
+    if (cur && isDirty(cur)) Object.assign(l, boardState(cur));
+    else saved.set(l.id, JSON.stringify(boardState(l)));
+    l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
+    return l;
+  });
+  store.leads = [...remote, ...store.leads.filter((l: any) => !l.remote)];
+  notify();
+}
 export function useRecruit() {
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { listeners.add(force); return () => { listeners.delete(force); }; }, []);
@@ -153,6 +201,25 @@ export const svc = {
     log(l, 'lead', 'Lead created', `Source: ${SOURCES.find((s) => s.key === l.source)?.label || l.source}`, { user: l.source === 'anna' ? 'Anna' : 'Nina Patel' });
     emit();
     return { lead: l };
+  },
+
+  /** Accept an intake lead: emails/texts the application link. */
+  async sendApplication(id: string) {
+    const l = this.lead(id); if (!l?.remote) return { ok: false };
+    if (l.consent?.doNotContact) return { ok: false, blocked: true };
+    await flushRemote();
+    if (isDirty(l)) return { ok: false }; // the server must know about consent changes first
+    let r: any;
+    try { r = await api.convertLead(id, { recruiter: USERS.find((u) => u.id === l.ownerId)?.name }); } catch { return { ok: false }; }
+    const cur = this.lead(id);
+    if (cur) { cur.review = false; log(cur, 'comm', r.anySuccess ? 'Application link sent' : 'Application link not delivered', r.link || ''); }
+    emit();
+    return { ok: true, delivered: !!r.anySuccess };
+  },
+  async dismissRemote(id: string) {
+    try { await api.dismissLead(id); } catch { return { ok: false }; }
+    version++; store.leads = store.leads.filter((l: any) => l.id !== id); saved.delete(id); emit();
+    return { ok: true };
   },
 
   update(id: string, patch: any) { const l = this.lead(id); if (!l) return; Object.assign(l, patch); l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); emit(); },
@@ -235,7 +302,7 @@ export const svc = {
 
   /* editable pipeline stages */
   addStage(name: string) { store.stages.push({ id: uid('stg'), name, order: store.stages.length, maxDays: 2, disabled: false, terminal: false }); emit(); },
-  renameStage(id: string, name: string) { const s = store.stages.find((x: any) => x.id === id); if (s) { s.name = name; emit(); } },
+  renameStage(id: string, name: string) { const s = store.stages.find((x: any) => x.id === id); if (s) { store.leads.forEach((l: any) => { if (l.stageName === s.name) l.stageName = name; }); s.name = name; emit(); } },
   setStageMaxDays(id: string, maxDays: number) { const s = store.stages.find((x: any) => x.id === id); if (s) { s.maxDays = maxDays; emit(); } },
   disableStage(id: string) { const s = store.stages.find((x: any) => x.id === id); if (s) { s.disabled = !s.disabled; emit(); } },
   removeStage(id: string) { const s = store.stages.find((x: any) => x.id === id); if (!s) return; if (store.leads.some((l: any) => l.stageName === s.name)) return { hasLeads: true }; store.stages = store.stages.filter((x: any) => x.id !== id); emit(); return { ok: true }; },

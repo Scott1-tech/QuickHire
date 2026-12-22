@@ -17,11 +17,23 @@ const initials = (n: string) => (n || '?').split(' ').map((s) => s[0]).slice(0, 
 
 /* Full-page recruiting lead profile — activity in the middle, like the hiring profile. */
 export function LeadProfile({ id, go, onClose, toast, setModal }: any) {
+  const [busy, setBusy] = React.useState(false);
   const store = useRecruit(); void store;
   const l = svc.lead(id); if (!l) return <div style={{ padding: 40 }}>Lead not found.</div>;
   const sm = SCORE_META[l.scoreLabel]; const st = stageByName(l.stageName);
 
   const comm = (channel: string, direction: string, outcome?: string) => { const r = svc.logComm(id, { channel, direction, outcome }); if ((r as any)?.blocked) toast('Blocked — Do-Not-Contact', 'error'); else toast('Logged', 'success'); };
+
+  const sendApplication = async () => {
+    setBusy(true); const r: any = await svc.sendApplication(id); setBusy(false);
+    if (r.blocked) toast('Blocked — Do-Not-Contact', 'error');
+    else if (!r.ok) toast('Could not send — server not reachable', 'error');
+    else toast(r.delivered ? `Application link sent to ${l.name}` : 'Accepted, but the link was not delivered — check email/SMS setup', r.delivered ? 'success' : 'error');
+  };
+  const dismiss = async () => {
+    setBusy(true); const r = await svc.dismissRemote(id); setBusy(false);
+    if (r.ok) { toast(`Lead dismissed: ${l.name}`, 'info'); onClose(); } else toast('Could not dismiss — server not reachable', 'error');
+  };
 
   return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: BG }}>
     {/* header */}
@@ -37,7 +49,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal }: any) {
             <button onClick={() => setModal({ kind: 'editLead', id })} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="pencil" size={13} /></button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 6, fontSize: 12.5, color: T.muted }}>
-            <Meta icon="phone" v={l.phone} /><Meta icon="mapPin" v={l.location} /><Meta icon="sign" v={l.licenseType} /><Meta icon="briefcase" v={`${l.experienceYears} yrs`} /><Meta icon={sourceMeta(l.source).icon} v={sourceMeta(l.source).label} /><Meta icon="arrowRight" v={`${l.stageName} · ${daysInStage(l)}d`} />
+            <Meta icon="phone" v={l.phone} />{l.location && <Meta icon="mapPin" v={l.location} />}{l.licenseType && <Meta icon="sign" v={l.licenseType} />}{l.experienceYears != null && <Meta icon="briefcase" v={`${l.experienceYears} yrs`} />}<Meta icon={sourceMeta(l.source).icon} v={sourceMeta(l.source).label} /><Meta icon="arrowRight" v={`${l.stageName} · ${daysInStage(l)}d`} />
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -45,6 +57,11 @@ export function LeadProfile({ id, go, onClose, toast, setModal }: any) {
             <Hover key={label} as="button" onClick={fn} title={label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, width: 54, padding: '8px 0', borderRadius: 10, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.text }} hover={{ background: T.hover }}><Icon name={icon} size={16} /><span style={{ fontSize: 10, fontWeight: 600, color: T.muted }}>{label}</span></Hover>)}
         </div>
       </div>
+      {l.review && <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 10, background: 'rgba(0,122,255,0.08)', display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}>
+        <span style={{ flex: 1 }}><strong>New lead from {sourceMeta(l.source).label}{l.campaign ? ` · ${l.campaign}` : ''}.</strong> Not contacted yet. Accepting sends the application link by email and SMS.</span>
+        <button disabled={busy} onClick={dismiss} style={ghostBtn}>Dismiss</button>
+        <button disabled={busy || l.consent?.doNotContact} onClick={sendApplication} style={{ ...primaryBtn, opacity: busy || l.consent?.doNotContact ? 0.5 : 1 }}>{busy ? 'Working…' : 'Accept & send application'}</button>
+      </div>}
       {l.previousApplication && <div style={{ marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'rgba(255,159,10,0.12)', fontSize: 12, color: '#A05A00' }}><Icon name="refresh" size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Previous application — closed “{l.previousApplication.closeReason || '—'}” ({fmtDate(l.previousApplication.archivedAt)})</div>}
     </div>
 

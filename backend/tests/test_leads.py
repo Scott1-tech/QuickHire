@@ -146,3 +146,49 @@ def test_meta_get_verification_echoes_challenge(client):
 
 def test_unknown_source_404(client):
     assert client.post("/api/leads/intake/tiktok-nope", json={}).status_code == 404
+
+
+# ── Recruiting board ─────────────────────────────────────────────────────────
+def _lead(client, email):
+    r = client.post("/api/leads/intake/generic", json={"full_name": "Board Bo", "email": email, "city": "Tulsa"})
+    return r.json()["results"][0]["candidateId"]
+
+
+def _on_board(client, cid):
+    return next((x for x in client.get("/api/leads/pipeline").json() if x["id"] == cid), None)
+
+
+def test_board_state_persists_without_contacting_or_touching_candidate(client):
+    cid = _lead(client, "board1@ex.com")
+    assert _on_board(client, cid)["board"] is None
+    assert _on_board(client, cid)["customFields"]["city"] == "Tulsa"
+    before = client.get(f"/api/candidates/{cid}").json()
+    assert client.put(f"/api/leads/{cid}/board", json={"stageName": "Pre-Screening"}).status_code == 200
+    assert _on_board(client, cid)["board"] == {"stageName": "Pre-Screening"}
+    assert client.get(f"/api/candidates/{cid}").json() == before
+
+
+def test_do_not_contact_blocks_convert(client):
+    cid = _lead(client, "board2@ex.com")
+    client.put(f"/api/leads/{cid}/board", json={"consent": {"doNotContact": True}})
+    assert client.post(f"/api/leads/{cid}/convert", json={}).status_code == 409
+    assert client.get(f"/api/candidates/{cid}").json()["linkSentCount"] == 0
+
+
+def test_archived_leaves_inbox_and_dismissed_leaves_board(client):
+    cid = _lead(client, "board3@ex.com")
+    client.put(f"/api/leads/{cid}/board", json={"archived": True})
+    assert cid not in [x["id"] for x in client.get("/api/leads/inbox").json()]
+    assert _on_board(client, cid)
+    client.post(f"/api/leads/{cid}/dismiss", json={})
+    assert _on_board(client, cid) is None
+
+
+def test_pipeline_excludes_non_leads_and_board_rejects_bad_input(client):
+    r = client.post("/api/candidates", json={"name": "Not Lead", "email": "notlead@ex.com"})
+    cid = r.json()["id"]
+    assert _on_board(client, cid) is None
+    assert client.put(f"/api/leads/{cid}/board", json={}).status_code == 404
+    lid = _lead(client, "board4@ex.com")
+    assert client.put(f"/api/leads/{lid}/board", json=[1]).status_code == 400
+    assert client.put(f"/api/leads/{lid}/board", json={"x": "a" * 300000}).status_code == 413
