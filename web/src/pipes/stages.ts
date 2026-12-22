@@ -1,6 +1,9 @@
 /* Canonical lifecycle stage names shared by the recruit store (Leads), the hire
    store (Hiring / Active / Inactive) and the Pipelines UI. Dependency-free so
    the stores can import it for their localStorage migrations without cycles. */
+import { isCustomStage } from './config';
+import { TEAM, EVERYONE, MY_ID, MY_NAME, memberName } from '../shell/session';
+
 
 export type PipeKey = 'leads' | 'hiring' | 'active' | 'inactive';
 export const PIPE_ORDER: PipeKey[] = ['leads', 'hiring', 'active', 'inactive'];
@@ -66,7 +69,7 @@ export const LEGACY_HIRING_STAGE: Record<string, string> = {
 };
 export function normalizeHiringStage(s: string | null | undefined): string {
   if (!s) return HIRING_STAGE.APPLICATION;
-  if (HIRING_STAGES.includes(s) || s === HIRING_STAGE.LOST) return s;
+  if (HIRING_STAGES.includes(s) || s === HIRING_STAGE.LOST || isCustomStage('hiring', s)) return s;
   return LEGACY_HIRING_STAGE[s] || HIRING_STAGE.APPLICATION;
 }
 
@@ -95,14 +98,10 @@ export const HIRING_LOST_REASONS = ['Withdrew', 'Chose another carrier', 'Failed
 export const DNR_REASONS = ['Failed drug test', 'Accident/safety', 'Abandoned truck', 'Policy violation', 'Other'];
 
 /* ── recruiters (owner ids used across stores) ── */
-export const RECRUITERS = [
-  { id: 'NP', name: 'Nina Patel' },
-  { id: 'DR', name: 'Dana Reed' },
-  { id: 'SP', name: 'Sam Pike' },
-];
-export const ME = 'NP';
-export const recruiterName = (id: string) => RECRUITERS.find((r) => r.id === id)?.name || id;
-export const recruiterId = (name: string) => RECRUITERS.find((r) => r.name === name)?.id || (name || 'NP').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase();
+export const RECRUITERS = TEAM;
+export const ME = MY_ID;
+export const recruiterName = (id: string) => RECRUITERS.find((r) => r.id === id)?.name || memberName(id) || id;
+export const recruiterId = (name: string) => EVERYONE.find((r) => r.name === name)?.code || (name || MY_NAME).split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase();
 
 /** Check-in schedule (days after hire) for the 90-day onboarding cadence. */
 export const CHECKIN_DAYS = [7, 30, 45, 90];

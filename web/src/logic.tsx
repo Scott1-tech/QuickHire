@@ -212,7 +212,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     let d = hireStore.drivers.find((x: any) => x.name.toLowerCase() === name.toLowerCase());
     // roster drivers ("Hired") are current fleet drivers → Active lifecycle
     const fleet = stage === 'Hired' ? { lifecycle: 'active', activeStage: 'Active', activeSince: new Date().toISOString(), hireDate: new Date().toISOString() } : {};
-    if (!d) d = hireSvc.addDriver({ name, carrier, phone: '(555) 010-0000', email: name.toLowerCase().replace(/[^a-z]/g, '.') + '@example.com', position: 'Company Driver', ...fleet }, stage);
+    if (!d) d = hireSvc.addDriver({ name, carrier, phone: '', email: '', position: 'Company Driver', ...fleet }, stage);
     this.openCand(d.id);
   }
   moveCand(id: string, stage: string) { const c = this.CANDS.find((x: any) => x.id === id); if (c && c.stage !== stage) { c.stage = stage; this.forceUpdate(); this.toast(c.name + ' moved to ' + this.STAGE_TITLES[stage], '', 'success'); } }

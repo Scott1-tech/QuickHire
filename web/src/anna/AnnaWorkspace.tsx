@@ -1,3 +1,4 @@
+import { MY_NAME } from '../shell/session';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Avatar, SegTabs, useToasts, ToastHost } from '../tasks/lib';
@@ -366,8 +367,8 @@ function PortfolioDrawer({ id, onClose, onChange, toast }: any) {
           {/* decision */}
           {p.carrier && <Section title="Recruiter decision" icon="checkCircle">
             <div style={{ display: 'flex', gap: 8 }}>
-              <Btn variant="primary" icon="check" onClick={() => act(() => annaApi.decision(p.id, { decision: 'approved', by: 'Nina Patel' }), 'Driver approved.')}>Approve</Btn>
-              <Btn icon="x" onClick={() => act(() => annaApi.decision(p.id, { decision: 'rejected', by: 'Nina Patel' }), 'Driver rejected.')}>Reject</Btn>
+              <Btn variant="primary" icon="check" onClick={() => act(() => annaApi.decision(p.id, { decision: 'approved', by: MY_NAME }), 'Driver approved.')}>Approve</Btn>
+              <Btn icon="x" onClick={() => act(() => annaApi.decision(p.id, { decision: 'rejected', by: MY_NAME }), 'Driver rejected.')}>Reject</Btn>
             </div>
           </Section>}
           {/* outcome */}

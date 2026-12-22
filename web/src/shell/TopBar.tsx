@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_ID, MY_NAME } from './session';
 import { Hover } from '../lib/dc';
 import { T, Icon, useToasts, ToastHost } from '../tasks/lib';
 import { Modal, Field, Input, Textarea, Select, primaryBtn, ghostBtn } from '../esign/ui';
@@ -30,7 +31,7 @@ type Props = {
   onHelp: () => void;
 };
 
-const NID = 'NP';
+const NID = MY_ID;
 
 /* The global C shortcut opens the Create menu when the page has no create action of its own. */
 let openCreateRef: (() => void) | null = null;
@@ -154,7 +155,7 @@ export function TopBar({ go, openTasks, drivers, carriers, toggleTheme, themeDar
       {menu === 'account' && <Dropdown onClose={() => setMenu('')} width={250} align="right">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px 12px', borderBottom: `1px solid ${T.hair}`, marginBottom: 6 }}>
           <span style={{ width: 38, height: 38, borderRadius: 999, background: 'linear-gradient(135deg,#007AFF,#4DA2FF)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700 }}>{NID}</span>
-          <div><div style={{ fontSize: 13.5, fontWeight: 650 }}>Nina Patel</div><div style={{ fontSize: 11.5, color: T.faint }}>{prefs.role === 'manager' ? 'Manager' : 'Recruiter'} · GRAND ONE LLC</div></div>
+          <div><div style={{ fontSize: 13.5, fontWeight: 650 }}>{MY_NAME}</div><div style={{ fontSize: 11.5, color: T.faint }}>{prefs.role === 'manager' ? 'Manager' : 'Recruiter'} · GRAND ONE LLC</div></div>
         </div>
         <div style={{ padding: '4px 10px 2px', fontSize: 10.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: T.faint }}>Role · home page</div>
         <MenuRow icon="user" label="Recruiter — My day" data-role="recruiter" trailing={prefs.role === 'recruiter' ? <Icon name="check" size={14} style={{ color: '#007AFF' }} /> : null} onClick={() => { setMenu(''); setPrefs({ role: 'recruiter' }); go('dashboard'); }} />
@@ -230,7 +231,7 @@ function CreateModal({ type, carrierOpts, driverOpts, drivers, go, toast, onClos
   const save = () => {
     if (type === 'task') {
       if (!vals.title?.trim()) { toast('Add a task title', 'error'); return; }
-      addExternalTask(makeTask({ title: vals.title, due: vals.due || null, priority: vals.priority || 'normal', assignee: (vals.assignee || 'NP').slice(0, 2).toUpperCase(), createdBy: 'Nina Patel' }));
+      addExternalTask(makeTask({ title: vals.title, due: vals.due || null, priority: vals.priority || 'normal', assignee: (vals.assignee || MY_ID).slice(0, 2).toUpperCase(), createdBy: MY_NAME }));
       svc.logActivity('task', `Task created — ${vals.title}`, vals.assignee ? `Assigned to ${vals.assignee}` : '');
       svc.notify('info', 'Task created', vals.title);
       toast('Task created', 'success'); onClose(); return;

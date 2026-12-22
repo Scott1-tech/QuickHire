@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_NAME } from './shell/session';
 import { css, Hover as H } from './lib/dc';
 import { QuickHireLogic } from './logic';
 import TasksWorkspace from './tasks/TasksWorkspace';
@@ -85,7 +86,7 @@ export default class QuickHire extends QuickHireLogic {
               <div style={css('width:30px; height:30px; border-radius:999px; background:linear-gradient(135deg,#007AFF,#4DA2FF); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; flex:none;')}>NP</div>
               {v.expanded && (
                 <div style={css('flex:1; min-width:0;')}>
-                  <div style={{ ...css('font-size:13px; font-weight:600; white-space:nowrap;'), color: v.sidebarStrong }}>Nina Patel</div>
+                  <div style={{ ...css('font-size:13px; font-weight:600; white-space:nowrap;'), color: v.sidebarStrong }}>{MY_NAME}</div>
                   <div style={{ ...css('font-size:11px;'), color: v.sidebarFaint }}>{getPrefs().role === 'manager' ? 'Manager' : 'Recruiter'}</div>
                 </div>
               )}

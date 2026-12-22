@@ -1,6 +1,7 @@
 /* Settings → Users & Roles (team + invitations) and Settings → Preferences
    (role-based home, list density, Get started checklist, shortcuts). */
 import React from 'react';
+import { MY_ID } from './session';
 import { Hover } from '../lib/dc';
 import { T, Avatar } from '../tasks/lib';
 import { Modal, Field, Input, Select, Icon, primaryBtn, ghostBtn, Segmented, SettingRow, EmptyState } from '../esign/ui';
@@ -50,7 +51,7 @@ export function TeamSettings() {
   const [open, setOpen] = React.useState(false);
   useIntent('invite', () => setOpen(true));
   const invites = shellStore.records.filter((r: any) => r.type === 'invite');
-  const members = RECRUITERS.map((r) => ({ ...r, role: r.id === 'NP' ? 'Admin' : 'Recruiter', you: r.id === 'NP' }));
+  const members = RECRUITERS.map((r) => ({ ...r, role: r.id === MY_ID ? 'Admin' : 'Recruiter', you: r.id === MY_ID }));
   const revoke = (rec: any) => { const i = shellSvc.removeRecord(rec.id); showUndo(`Invitation to ${rec.data?.email || rec.title} revoked`, () => shellSvc.restoreRecord(rec, i), { kind: 'warning' }); };
   return <div style={{ maxWidth: 760 }}>
     <PageTitle title="Users & Roles" desc="Your team and their access." right={<Hover as="button" onClick={() => setOpen(true)} style={primaryBtn} hover={{ background: '#0066D6' }} data-invite-open><Icon name="userPlus" size={15} />Invite teammate</Hover>} />

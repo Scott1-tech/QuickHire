@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_NAME } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, Avatar, Toggle, useToasts, ToastHost, avatarColor, initials } from '../tasks/lib';
 import { useComms, svc, fmtWhen, fmtClock, CALL_OUTCOMES, MSG_STATUS } from './store';
@@ -10,7 +11,7 @@ import { TimeAgo } from '../shell/TimeAgo';
 import { useViewportWidth } from '../pipes/ui';
 
 const WARN = '#FF9500', OK = '#34C759', ERR = '#FF3B30', PRI = '#007AFF';
-const ME = 'Nina Patel';
+const ME = MY_NAME;
 const CHAN: Record<string, any> = {
   sms: { icon: 'message', color: PRI, label: 'SMS' },
   email: { icon: 'mail', color: '#5856D6', label: 'Email' },

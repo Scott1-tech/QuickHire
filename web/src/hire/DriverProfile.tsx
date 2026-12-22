@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_ID, MY_NAME } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon, Avatar, useToasts, ToastHost } from '../tasks/lib';
 import { Card, Modal, Field, Input, Select, Textarea, primaryBtn, ghostBtn, Toggle, EmptyState } from '../esign/ui';
@@ -468,7 +469,7 @@ function ProfileModals({ modal, d, go, toast, onClose }: any) {
   }
   if (k === 'task') {
     let title = '', due = '', priority = 'normal';
-    return <Modal title="New task" subtitle={`Linked to ${d.name}`} width={480} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!title.trim()) { toast('Add a title', 'error'); return; } addExternalTask(makeTask({ title, due: due || null, priority, related: d.name, relatedType: 'driver', assignee: 'NP', createdBy: 'Nina Patel' })); svc.log(d.id, 'task', `Task created — ${title}`); toast('Task created', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Create task</Hover></>}>
+    return <Modal title="New task" subtitle={`Linked to ${d.name}`} width={480} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!title.trim()) { toast('Add a title', 'error'); return; } addExternalTask(makeTask({ title, due: due || null, priority, related: d.name, relatedType: 'driver', assignee: MY_ID, createdBy: MY_NAME })); svc.log(d.id, 'task', `Task created — ${title}`); toast('Task created', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Create task</Hover></>}>
       <Field label="Task title"><Input onChange={(e: any) => { title = e.target.value; }} placeholder="Follow up on…" /></Field>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <Field label="Due date"><Input type="date" onChange={(e: any) => { due = e.target.value; }} /></Field>

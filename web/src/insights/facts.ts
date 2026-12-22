@@ -1,6 +1,7 @@
 /* Pure normalisation: raw store records → Facts. Every call/SMS is counted
    once even though the phone, the record timelines and the Messages workspace
    each log their own copy of it. */
+import { MY_ID, MY_NAME } from '../shell/session';
 import { speedToLeadMin, leadReached, isConverted, pipeOfDriver, daysBetween } from '../pipes/lifecycle';
 import { LEAD_STAGE, HIRING_STAGE, recruiterId as recruiterIdFromName } from '../pipes/stages';
 import type { CallFact, CallOutcome, Facts, HireFact, LeadFact, NoteFact, OfferFact, SmsFact, TaskFact } from './types';
@@ -15,12 +16,12 @@ export function carrierKey(name: string | null | undefined): string {
   return n;
 }
 const positionOf = (r: any) => r?.position || (/owner/i.test(r?.lane || '') ? 'Owner Operator' : 'Company Driver');
-const ownerOfDriver = (d: any) => recruiterIdFromName(d?.ownerName || 'Nina Patel');
+const ownerOfDriver = (d: any) => recruiterIdFromName(d?.ownerName || MY_NAME);
 
 /* ───────── leads ───────── */
 export function leadFacts(leads: any[]): LeadFact[] {
   return leads.filter((l) => l && !l.archived && isFinite(ts(l.createdAt))).map((l) => ({
-    id: l.id, name: l.name, createdAt: ts(l.createdAt), source: l.source || 'other', ownerId: l.ownerId || 'NP',
+    id: l.id, name: l.name, createdAt: ts(l.createdAt), source: l.source || 'other', ownerId: l.ownerId || MY_ID,
     state: stateOf(l.location), carrier: carrierKey(l.carrier), position: positionOf(l),
     firstContactMin: speedToLeadMin(l), reached: leadReached(l),
     qualified: l.stageName === LEAD_STAGE.QUALIFIED || isConverted(l), converted: isConverted(l), convertedAt: isConverted(l) && isFinite(ts(l.convertedAt)) ? ts(l.convertedAt) : null,
@@ -59,7 +60,7 @@ export function offerFacts(drivers: any[], envelopes: any[]): OfferFact[] {
   for (const e of envelopes || []) {
     if (!e || e.deletedAt || !/offer/i.test(e.title || '')) continue;
     const d = byId.get(e.driverId) || drivers.find((x) => x.name === e.driverName);
-    const rid = d ? ownerOfDriver(d) : 'NP';
+    const rid = d ? ownerOfDriver(d) : MY_ID;
     if (e.status === 'completed') out.push({ id: e.id, at: ts(e.completedAt || e.updatedAt), recruiterId: rid, accepted: true, example: false });
     else if (e.status === 'declined') out.push({ id: e.id, at: ts(e.declinedAt || e.updatedAt), recruiterId: rid, accepted: false, example: false });
   }
@@ -87,7 +88,7 @@ const isRealNote = (s: string | null | undefined) => !!String(s || '').trim() &&
 interface RecordAttrs { source: string; carrier: string; position: string; state: string; name: string; phone: string; ownerId: string }
 function attrsMaps(leads: any[], drivers: any[]) {
   const m = new Map<string, RecordAttrs>();
-  for (const l of leads) m.set(l.id, { source: l.source || 'other', carrier: carrierKey(l.carrier), position: positionOf(l), state: stateOf(l.location), name: l.name, phone: l.phone || '', ownerId: l.ownerId || 'NP' });
+  for (const l of leads) m.set(l.id, { source: l.source || 'other', carrier: carrierKey(l.carrier), position: positionOf(l), state: stateOf(l.location), name: l.name, phone: l.phone || '', ownerId: l.ownerId || MY_ID });
   for (const d of drivers) m.set(d.id, { source: d.source || 'unknown', carrier: carrierKey(d.carrier), position: positionOf(d), state: d.cdlState || stateOf(d.location), name: d.name, phone: d.phone || '', ownerId: ownerOfDriver(d) });
   return m;
 }
@@ -107,7 +108,7 @@ export function callFacts(p: { phoneHistory: any[]; leads: any[]; drivers: any[]
     if (c.state !== 'missed' && !(c.state === 'ended' && c.wrapped)) continue;
     const a = at(c.recordId);
     const outcome: CallOutcome = c.state === 'missed' ? 'missed' : c.outcome === 'left_voicemail' ? 'voicemail' : (c.outcome || 'other');
-    phone.push({ id: c.id, at: ts(c.startedAt), direction: c.direction === 'inbound' ? 'inbound' : 'outbound', recruiterId: 'NP', outcome, talkSec: +c.duration || 0, noted: isRealNote(c.notes), notes: c.notes || '', recordKind: c.recordKind || null, recordId: c.recordId || null, name: c.name || a?.name || '', number: c.number || '', ...(a ? { source: a.source, carrier: a.carrier, position: a.position, state: a.state } : blank), origin: 'phone', example: false });
+    phone.push({ id: c.id, at: ts(c.startedAt), direction: c.direction === 'inbound' ? 'inbound' : 'outbound', recruiterId: MY_ID, outcome, talkSec: +c.duration || 0, noted: isRealNote(c.notes), notes: c.notes || '', recordKind: c.recordKind || null, recordId: c.recordId || null, name: c.name || a?.name || '', number: c.number || '', ...(a ? { source: a.source, carrier: a.carrier, position: a.position, state: a.state } : blank), origin: 'phone', example: false });
   }
   out.push(...phone);
   // index phone calls by record so matching stays O(n) on large timelines
@@ -126,7 +127,7 @@ export function callFacts(p: { phoneHistory: any[]; leads: any[]; drivers: any[]
       const t = ts(a.at); if (!isFinite(t)) continue;
       if (mirrorOf(l.id, t)) continue;
       const inbound = a.direction === 'inbound';
-      const rid = recruiterIdOf(a.user) || (inbound ? l.ownerId || 'NP' : '');
+      const rid = recruiterIdOf(a.user) || (inbound ? l.ownerId || MY_ID : '');
       const r = attrs.get(l.id)!;
       out.push({ id: `${l.id}:${a.id}`, at: t, direction: inbound ? 'inbound' : 'outbound', recruiterId: rid, outcome: outcomeOf(a.outcome || a.title), talkSec: +a.duration || 0, noted: isRealNote(a.detail), notes: a.detail || '', recordKind: 'lead', recordId: l.id, name: l.name, number: l.phone || '', source: r.source, carrier: r.carrier, position: r.position, state: r.state, origin: 'lead', example: false });
     }
@@ -147,7 +148,7 @@ export function callFacts(p: { phoneHistory: any[]; leads: any[]; drivers: any[]
     if (mirrorOf(m.contactId, t)) continue;
     const r = attrs.get(m.contactId);
     const outcome: CallOutcome = m.channel === 'voicemail' ? 'voicemail' : m.status === 'missed' ? 'missed' : outcomeOf(m.callOutcome);
-    out.push({ id: `msg:${m.id}`, at: t, direction: m.direction === 'inbound' ? 'inbound' : 'outbound', recruiterId: recruiterIdOf(m.recruiter) || r?.ownerId || 'NP', outcome, talkSec: +m.durationSec || 0, noted: m.channel === 'call' && outcome === 'connected' ? isRealNote(m.body) && !/^call$/i.test(m.body) : false, notes: m.body || '', recordKind: r ? (p.drivers.some((d) => d.id === m.contactId) ? 'driver' : 'lead') : null, recordId: r ? m.contactId : null, name: r?.name || '', number: m.direction === 'inbound' ? m.from : m.to, ...(r ? { source: r.source, carrier: r.carrier, position: r.position, state: r.state } : blank), origin: 'comms', example: false });
+    out.push({ id: `msg:${m.id}`, at: t, direction: m.direction === 'inbound' ? 'inbound' : 'outbound', recruiterId: recruiterIdOf(m.recruiter) || r?.ownerId || MY_ID, outcome, talkSec: +m.durationSec || 0, noted: m.channel === 'call' && outcome === 'connected' ? isRealNote(m.body) && !/^call$/i.test(m.body) : false, notes: m.body || '', recordKind: r ? (p.drivers.some((d) => d.id === m.contactId) ? 'driver' : 'lead') : null, recordId: r ? m.contactId : null, name: r?.name || '', number: m.direction === 'inbound' ? m.from : m.to, ...(r ? { source: r.source, carrier: r.carrier, position: r.position, state: r.state } : blank), origin: 'comms', example: false });
   }
   return out.sort((a, b) => a.at - b.at);
 }
@@ -159,7 +160,7 @@ export function smsFacts(p: { leads: any[]; drivers: any[]; messages: any[] }, r
     if (a.channel !== 'sms' || (a.type !== 'comm' && a.type !== 'anna')) continue;
     const t = ts(a.at); if (!isFinite(t)) continue;
     const inbound = a.direction === 'inbound';
-    out.push({ id: `${l.id}:${a.id}`, at: t, direction: inbound ? 'inbound' : 'outbound', recruiterId: inbound ? l.ownerId || 'NP' : recruiterIdOf(a.user), recordId: l.id, name: l.name, failed: /fail/i.test(a.outcome || ''), replied: false, example: false });
+    out.push({ id: `${l.id}:${a.id}`, at: t, direction: inbound ? 'inbound' : 'outbound', recruiterId: inbound ? l.ownerId || MY_ID : recruiterIdOf(a.user), recordId: l.id, name: l.name, failed: /fail/i.test(a.outcome || ''), replied: false, example: false });
   }
   for (const d of p.drivers) for (const a of d.activities || []) {
     if (a.type !== 'text') continue;
@@ -169,7 +170,7 @@ export function smsFacts(p: { leads: any[]; drivers: any[]; messages: any[] }, r
   for (const m of p.messages || []) {
     if (m.channel !== 'sms') continue;
     const t = ts(m.time); if (!isFinite(t)) continue;
-    out.push({ id: `msg:${m.id}`, at: t, direction: m.direction === 'inbound' ? 'inbound' : 'outbound', recruiterId: recruiterIdOf(m.recruiter) || 'NP', recordId: m.contactId || null, name: '', failed: m.status === 'failed', replied: false, example: false });
+    out.push({ id: `msg:${m.id}`, at: t, direction: m.direction === 'inbound' ? 'inbound' : 'outbound', recruiterId: recruiterIdOf(m.recruiter) || MY_ID, recordId: m.contactId || null, name: '', failed: m.status === 'failed', replied: false, example: false });
   }
   out.sort((a, b) => a.at - b.at);
   const win = replyWindowHours * HOUR;
@@ -184,9 +185,9 @@ export function smsFacts(p: { leads: any[]; drivers: any[]; messages: any[] }, r
 /* ───────── notes + tasks ───────── */
 export function noteFacts(p: { leads: any[]; drivers: any[]; messages: any[] }): NoteFact[] {
   const out: NoteFact[] = [];
-  for (const l of p.leads) for (const a of l.activities || []) if (a.type === 'note' && isRealNote(a.detail)) out.push({ id: `${l.id}:${a.id}`, at: ts(a.at), recruiterId: recruiterIdOf(a.user) || l.ownerId || 'NP', recordId: l.id, text: a.detail, example: false });
+  for (const l of p.leads) for (const a of l.activities || []) if (a.type === 'note' && isRealNote(a.detail)) out.push({ id: `${l.id}:${a.id}`, at: ts(a.at), recruiterId: recruiterIdOf(a.user) || l.ownerId || MY_ID, recordId: l.id, text: a.detail, example: false });
   for (const d of p.drivers) for (const a of d.activities || []) if (a.type === 'note' && isRealNote(a.detail)) out.push({ id: `${d.id}:${a.id}`, at: ts(a.at), recruiterId: recruiterIdOf(a.user) || ownerOfDriver(d), recordId: d.id, text: a.detail, example: false });
-  for (const m of p.messages || []) if (m.channel === 'internal_note' && isRealNote(m.body)) out.push({ id: `msg:${m.id}`, at: ts(m.time), recruiterId: recruiterIdOf(m.recruiter) || 'NP', recordId: m.contactId || null, text: m.body, example: false });
+  for (const m of p.messages || []) if (m.channel === 'internal_note' && isRealNote(m.body)) out.push({ id: `msg:${m.id}`, at: ts(m.time), recruiterId: recruiterIdOf(m.recruiter) || MY_ID, recordId: m.contactId || null, text: m.body, example: false });
   return out.filter((n) => isFinite(n.at));
 }
 

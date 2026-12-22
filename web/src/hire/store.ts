@@ -3,6 +3,8 @@
    Local-first (localStorage); seeded from the static CANDS / CARRIER_LIST. */
 import React from 'react';
 import { CANDS, CARRIER_LIST } from '../data';
+import { stageTitle } from '../pipes/config';
+import { MY_ID, MY_NAME, COMPANY } from '../shell/session';
 import { svc as shellSvc } from '../shell/store';
 import { HIRING_STAGES, HIRING_STAGE, normalizeHiringStage } from '../pipes/stages';
 import { EXAMPLE_DRIVER_SPECS, exampleLifecycleFields } from './lifecycleSeed';
@@ -77,7 +79,7 @@ function seedSteps(missing: string) {
     if (i < 3) status = 'complete';
     else if (i < 5) status = 'in_progress';
     if (missing && (name === 'Medical Card' || name === 'CDL Verification') && missing.toLowerCase().includes('medical') && name === 'Medical Card') status = 'missing_document';
-    return { id: uid('st'), group, name, icon, required, status, due: daysFromNow(3 + i), owner: 'NP', notes: '' };
+    return { id: uid('st'), group, name, icon, required, status, due: daysFromNow(3 + i), owner: MY_ID, notes: '' };
   });
 }
 function seedDocs(missing: string) {
@@ -214,13 +216,19 @@ function persist() { try { localStorage.setItem(LS, JSON.stringify({ schema: SCH
 export const store: any = { drivers: [], carriers: [], trucks: [] };
 (function init() {
   const s = load();
-  if (s && s.drivers?.length) {
+  if (s && Array.isArray(s.drivers)) {
     store.drivers = s.drivers; store.carriers = s.carriers || seedCarriers(); store.trucks = s.trucks || seedTrucks();
     if ((s.schema || 1) < SCHEMA) { upgradeToV2(); persist(); } else store.drivers.forEach(normalizeDriver);
   } else { store.drivers = CANDS.map(seedDriver); store.carriers = seedCarriers(); store.trucks = seedTrucks(); upgradeToV2(); persist(); }
 })();
 
 const listeners = new Set<() => void>();
+function hydrate(s: any) { store.drivers = s.drivers || []; store.carriers = s.carriers || []; store.trucks = s.trucks || []; store.drivers.forEach(normalizeDriver); }
+/** Another tab, or a teammate's change arriving through sync. */
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => {
+  if (e.key !== LS || !e.newValue) return;
+  try { hydrate(JSON.parse(e.newValue)); listeners.forEach((l) => l()); } catch { /* ignore */ }
+});
 const emit = () => { persist(); listeners.forEach((l) => l()); };
 export function useHire() {
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -309,7 +317,7 @@ export const svc = {
 
   log(id: string, type: string, title: string, detail = '') {
     const d = this.driver(id); if (!d) return;
-    d.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: 'Nina Patel' });
+    d.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: MY_NAME });
     shellSvc.logActivity(type, `${d.name}: ${title}`, detail, { type: 'driver', id });
     emit();
   },
@@ -325,7 +333,7 @@ export const svc = {
     const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); if (!s) return;
     s.status = status; this.log(id, 'step', `${s.name} → ${STEP_STATUS_META[status]?.label || status}`);
   },
-  addStep(id: string, group: string, name: string) { const d = this.driver(id); if (!d) return; d.steps.push({ id: uid('st'), group, name, icon: 'fileText', required: false, status: 'not_started', due: daysFromNow(5), owner: 'NP', notes: '' }); this.log(id, 'step', `Added step "${name}"`); },
+  addStep(id: string, group: string, name: string) { const d = this.driver(id); if (!d) return; d.steps.push({ id: uid('st'), group, name, icon: 'fileText', required: false, status: 'not_started', due: daysFromNow(5), owner: MY_ID, notes: '' }); this.log(id, 'step', `Added step "${name}"`); },
   removeStep(id: string, stepId: string) { const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); d.steps = d.steps.filter((x: any) => x.id !== stepId); this.log(id, 'step', `Removed step "${s?.name || ''}"`); },
   toggleStepRequired(id: string, stepId: string) { const d = this.driver(id); if (!d) return; const s = d.steps.find((x: any) => x.id === stepId); if (s) { s.required = !s.required; emit(); } },
   moveStep(id: string, stepId: string, dir: number) {
@@ -358,16 +366,23 @@ export const svc = {
   assignTruck(id: string, truckId: string) { const d = this.driver(id); if (!d) return; d.assignedTruckId = truckId; const t = store.trucks.find((x: any) => x.id === truckId); if (t) t.status = 'Assigned'; this.log(id, 'truck', `Assigned truck — Unit ${t?.unit || ''}`); },
   changeCarrier(id: string, carrier: string) { const d = this.driver(id); if (!d) return; d.carrier = carrier; d.assignedTruckId = null; this.log(id, 'carrier', `Hiring carrier changed to ${carrier}`); },
 
-  moveStage(id: string, stage: string, detail = '') { const d = this.driver(id); if (!d) return; stage = normalizeHiringStage(stage); if (d.stage === stage) return; const from = d.stage; d.stage = stage; d.stageSince = nowIso(); this.log(id, 'stage', `Moved: ${from} → ${stage}`, detail); },
+  moveStage(id: string, stage: string, detail = '') { const d = this.driver(id); if (!d) return; stage = normalizeHiringStage(stage); if (d.stage === stage) return; const from = d.stage; d.stage = stage; d.stageSince = nowIso(); this.log(id, 'stage', `Moved: ${stageTitle(from)} → ${stageTitle(stage)}`, detail); },
   archive(id: string, reason: string) { const d = this.driver(id); if (!d) return; d.archived = true; this.log(id, 'archive', 'Candidate archived', reason); },
   unarchive(id: string) { const d = this.driver(id); if (!d) return; d.archived = false; this.log(id, 'archive', 'Candidate restored'); },
 
   addDriver(fields: any, stage: string = HIRING_STAGE.APPLICATION) {
     stage = normalizeHiringStage(stage);
-    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', missing: '', cdl: `${(fields.cdlState || 'TX')} · Class ${fields.cdlClass || 'A'}`, ownerName: 'Nina Patel', ...fields, stage };
+    const base = { id: 'p_' + Math.random().toString(36).slice(2, 8), score: 70, risk: 'Medium', missing: '', cdl: `${(fields.cdlState || 'TX')} · Class ${fields.cdlClass || 'A'}`, ownerName: MY_NAME, ...fields, stage };
     const d = seedDriver(base);
     // keep extra lifecycle / profile fields (leadId, source, lifecycle, hireDate…)
     const { cdl: _c, stage: _s, ...extra } = fields; void _c; void _s;
+    // a new person has nothing on file: only the examples come with made-up checks
+    Object.assign(d, {
+      cdlClass: fields.cdlClass || '', cdlState: fields.cdlState || '', endorsements: [], experienceYears: null, location: '', score: null, risk: '', missing: '',
+      medicalCard: 'missing', mvr: { violations: 0, accidents: 0, dui: 0 }, psp: { crashes: 0, oos: 0 }, drugTest: 'missing', backgroundCheck: 'pending', clearinghouse: 'pending',
+      steps: d.steps.map((s: any) => ({ ...s, status: 'not_started' })), documents: d.documents.map((x: any) => ({ ...x, status: x.required ? 'missing' : 'pending', exp: null })),
+      application: { submitted: false, startDate: '', payRate: '', emergencyContact: '' },
+    });
     Object.assign(d, extra);
     d.stageSince = nowIso();
     if (!fields.appliedAt) d.appliedAt = nowIso();
@@ -388,7 +403,7 @@ export const svc = {
 
   /* carrier folders */
   carrier(id: string) { return store.carriers.find((c: any) => c.id === id); },
-  logCarrier(id: string, type: string, title: string, detail = '') { const c = this.carrier(id); if (!c) return; c.activities = c.activities || []; c.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: 'Nina Patel' }); shellSvc.logActivity(type, `${c.name}: ${title}`, detail, { type: 'carrier', id }); emit(); },
+  logCarrier(id: string, type: string, title: string, detail = '') { const c = this.carrier(id); if (!c) return; c.activities = c.activities || []; c.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: MY_NAME }); shellSvc.logActivity(type, `${c.name}: ${title}`, detail, { type: 'carrier', id }); emit(); },
   addCarrier(fields: any) {
     const c = { id: uid('car'), name: fields.name, dot: fields.dot || '', mc: fields.mc || '', status: fields.status || 'pending', address: fields.address || '', phone: fields.phone || '', dba: fields.dba || '', contact: fields.contact || '', email: fields.email || '', policy: { maxMovingViolations: 2, maxAccidents: 1, maxDUI: 0, minExperienceYears: 1 }, insurance: [], forms: [], notes: '', activities: [] };
     store.carriers.unshift(c); this.logCarrier(c.id, 'carrier', 'Carrier folder created'); return c;

@@ -3,6 +3,7 @@
    behave end-to-end and every action is logged, with no backend. */
 import React from 'react';
 import { store as esignStore } from '../esign/store';
+import { MY_NAME } from './session';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nowIso = () => new Date().toISOString();
@@ -26,6 +27,12 @@ export const store: any = { notifications: [], activities: [], records: [] };
 })();
 
 const listeners = new Set<() => void>();
+function hydrate(s: any) { store.notifications = s.notifications || []; store.activities = s.activities || []; store.records = s.records || []; }
+/** Another tab, or a teammate's change arriving through sync. */
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => {
+  if (e.key !== LS || !e.newValue) return;
+  try { hydrate(JSON.parse(e.newValue)); listeners.forEach((l) => l()); } catch { /* ignore */ }
+});
 const emit = () => { persist(); listeners.forEach((l) => l()); };
 export function useShell() {
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -41,7 +48,7 @@ export const RECORD_LABELS: Record<string, string> = {
 
 export const svc = {
   notify(kind: string, title: string, body = '') { store.notifications.unshift({ id: uid('n'), kind, title, body, at: nowIso(), read: false }); store.notifications = store.notifications.slice(0, 60); emit(); },
-  logActivity(type: string, title: string, detail = '', entity: any = null) { store.activities.unshift({ id: uid('a'), type, title, detail, entity, at: nowIso(), user: 'Nina Patel' }); store.activities = store.activities.slice(0, 200); emit(); },
+  logActivity(type: string, title: string, detail = '', entity: any = null) { store.activities.unshift({ id: uid('a'), type, title, detail, entity, at: nowIso(), user: MY_NAME }); store.activities = store.activities.slice(0, 200); emit(); },
   addRecord(type: string, fields: any) {
     const rec = { id: uid('rec'), type, title: fields.title || fields.name || RECORD_LABELS[type] || 'Record', subtitle: fields.subtitle || '', data: fields, at: nowIso() };
     store.records.unshift(rec);

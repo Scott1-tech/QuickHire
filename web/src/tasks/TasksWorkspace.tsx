@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import {
   T, Icon, Btn, SegTabs, FilterSelect, Menu, MenuItem, TagChip, Avatar,
@@ -165,7 +166,7 @@ export default function TasksWorkspace() {
   useIntent('openTask', (id: string) => { if (tasksRef.current.some((t) => t.id === id)) setDetailId(id); });
 
   const createTask = (data: any) => {
-    const t = { id: 'tk' + Date.now(), title: data.title, description: data.description || '', status: data.status || 'todo', assignee: data.assignee || 'NP', priority: data.priority || 'normal', due: data.due || null, start: null, relatedType: data.relatedType || null, related: data.related || null, carrier: data.carrier || null, source: 'manual', tags: data.tags || [], checklist: data.checklist || [], subtasks: [], comments: [], attachments: [], watching: false, createdBy: ME.name, createdDate: iso(new Date()), activity: [mkAct('created this task')] };
+    const t = { id: 'tk' + Date.now(), title: data.title, description: data.description || '', status: data.status || 'todo', assignee: data.assignee || MY_ID, priority: data.priority || 'normal', due: data.due || null, start: null, relatedType: data.relatedType || null, related: data.related || null, carrier: data.carrier || null, source: 'manual', tags: data.tags || [], checklist: data.checklist || [], subtasks: [], comments: [], attachments: [], watching: false, createdBy: ME.name, createdDate: iso(new Date()), activity: [mkAct('created this task')] };
     setTasks((ts) => [t, ...ts]); setNewOpen(false); toast('Task created', 'success'); setDetailId(t.id);
     shellSvc.logActivity('task', `Task created — ${t.title}`, t.related ? `Related to ${t.related}` : '');
   };

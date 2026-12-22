@@ -4,6 +4,7 @@
    SLA. Every row has its one obvious action. The Manager home stays the
    existing Dashboard. */
 import React from 'react';
+import { MY_ID, MY_NAME } from './session';
 import { Hover } from '../lib/dc';
 import { T, Icon, CheckCircle, dueInfo, Avatar } from '../tasks/lib';
 import { loadTasks, patchTask, subscribeTaskList } from '../tasks/persist';
@@ -21,7 +22,7 @@ import { showUndo } from './undo';
 import { TimeAgo } from './TimeAgo';
 import { GetStartedCard } from './GetStarted';
 
-const ME = 'NP';
+const ME = MY_ID;
 
 function useTaskList() {
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -78,7 +79,7 @@ export function MyDay({ headerRight }: { headerRight?: React.ReactNode }) {
     .sort((a, b) => (dueInfo(a).group === 'overdue' ? 0 : 1) - (dueInfo(b).group === 'overdue' ? 0 : 1) || String(a.due).localeCompare(String(b.due)));
   const complete = (t: any) => {
     const prev = t.status;
-    patchTask(t.id, { status: 'complete', activity: [...(t.activity || []), { id: 'a' + Date.now(), who: 'Nina Patel', text: 'completed this task', time: new Date().toISOString().slice(0, 10) }] });
+    patchTask(t.id, { status: 'complete', activity: [...(t.activity || []), { id: 'a' + Date.now(), who: MY_NAME, text: 'completed this task', time: new Date().toISOString().slice(0, 10) }] });
     const rec = syncTaskCompletion(t, true);
     showUndo(rec ? `Completed · logged on ${rec.name}’s timeline` : `Completed — ${t.title}`, () => { patchTask(t.id, { status: prev }); syncTaskCompletion(t, false); });
   };
@@ -116,7 +117,7 @@ export function MyDay({ headerRight }: { headerRight?: React.ReactNode }) {
   return <div data-my-day style={{ maxWidth: 1180, margin: '0 auto', padding: 'clamp(18px, 4vw, 32px) clamp(16px, 4vw, 32px) 88px' }}>
     <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
       <div style={{ minWidth: 0 }}>
-        <h1 style={{ margin: 0, fontSize: 'clamp(24px, 5vw, 28px)', fontWeight: 700, letterSpacing: '-0.02em' }}>{greeting}, Nina.</h1>
+        <h1 style={{ margin: 0, fontSize: 'clamp(24px, 5vw, 28px)', fontWeight: 700, letterSpacing: '-0.02em' }}>{greeting}, {MY_NAME.split(' ')[0]}.</h1>
         <p style={{ margin: '6px 0 0', fontSize: 14.5, color: T.muted }}>
           {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · <b style={{ color: T.text, fontWeight: 600 }}>{mine.length + calls.length + attention.length}</b> thing{mine.length + calls.length + attention.length === 1 ? '' : 's'} need you today
         </p>

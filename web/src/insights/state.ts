@@ -3,6 +3,7 @@
    data changes) / "Not a real problem" feedback. Plus goals, source spend, the
    example-history switch and a resolution history log. Local-first
    (localStorage) like the other QuickHire stores; `reconcile` is pure. */
+import { MY_NAME } from '../shell/session';
 import React from 'react';
 import type { Issue, Severity, Category } from './types';
 import { THRESHOLDS } from './config';
@@ -82,7 +83,7 @@ export function reconcile(prev: InsightsState, issues: Issue[], nowIso: string, 
 export function transition(prev: InsightsState, id: string, change: { to: 'assigned' | 'in_progress' | 'open' | 'ignored' | 'not_real'; owner?: string | null; reason?: string; fingerprint?: string; by?: string; fix?: string }, nowIso: string): InsightsState {
   const cur = prev.issues[id]; if (!cur) return prev;
   const s: InsightsState = { ...prev, issues: { ...prev.issues }, history: prev.history.slice() };
-  const by = change.by || 'Nina Patel';
+  const by = change.by || MY_NAME;
   const next: IssueState = { ...cur, updatedAt: nowIso };
   const log = (event: HistoryEvent, detail?: string) => s.history.unshift({ id: uid(), at: nowIso, issueId: id, title: cur.title, event, by, detail });
   if (change.to === 'assigned') { next.status = 'assigned'; next.owner = change.owner || null; log('assigned', change.owner ? `Owner: ${change.owner}` : undefined); }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { Card, EmptyState, primaryBtn, ghostBtn, Toggle } from '../esign/ui';
@@ -11,7 +12,7 @@ function isToday(iso: string) { if (!iso) return false; const d = new Date(iso);
 /* ───────── Recruiter dashboard ───────── */
 export function RecruitDashboard({ onOpen }: { onOpen: (id: string) => void }) {
   const store = useRecruit(); void store;
-  const me = 'NP';
+  const me = MY_ID;
   const mine = svc.visibleLeads(me).filter((l: any) => !l.archived && !stageByName(l.stageName)?.terminal);
   const dueToday = mine.filter((l: any) => l.nextAction?.status === 'open' && isToday(l.nextAction?.due));
   const overdueFollow = mine.filter((l: any) => l.nextAction?.status === 'open' && l.nextAction?.due && +new Date(l.nextAction.due) < Date.now());
@@ -133,7 +134,7 @@ function Table({ cols, rows, highlightLast }: any) {
 export function RecruitArchive({ onOpen, toast }: { onOpen: (id: string) => void; toast: any }) {
   const store = useRecruit(); void store;
   const [q, setQ] = React.useState('');
-  const archived = svc.visibleLeads('NP').filter((l: any) => l.archived && (!q || l.name.toLowerCase().includes(q.toLowerCase())))
+  const archived = svc.visibleLeads(MY_ID).filter((l: any) => l.archived && (!q || l.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a: any, b: any) => +new Date(b.archiveReport?.archivedAt || 0) - +new Date(a.archiveReport?.archivedAt || 0));
   return <div style={{ maxWidth: 1000, margin: '0 auto' }}>
     <div style={{ position: 'relative', maxWidth: 320, marginBottom: 14 }}>

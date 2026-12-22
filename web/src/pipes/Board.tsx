@@ -1,13 +1,16 @@
+/* Kanban board: coloured stage headers you can rename, recolour, reorder and
+   add between; quick add in every column; activity counters on every card; and
+   a drop bar for closing, handing off or deleting that appears while dragging. */
 import React from 'react';
 import { T, Icon } from '../tasks/lib';
-import { SOURCES } from '../recruit/store';
-import { PipeKey, LEAD_STAGE, HIRING_STAGE, ACTIVE_STAGE, recruiterName } from './stages';
+import { PipeKey, recruiterName } from './stages';
 import {
-  PipeDef, StageDef, ColumnMetric, stageOf, daysInStage, recordSla, readyToAdvance, nextStageOf, nextStepOf, ownerOf,
-  leadAttempts, leadLastContact, speedToLeadMin, fmtDuration, fmtShortAgo, docsProgress, esignStatus, tenureDays,
-  driverLastContact, nextCheckIn, daysBetween, openStages, finalStages, sortForColumn, fmtDay,
+  PipeDef, StageDef, ColumnMetric, stageOf, daysInStage, recordSla, readyToAdvance, nextStageOf, nextStepOf, ownerOf, titleOf, openStages, finalStages, sortForColumn, fmtDay, dueBucket,
 } from './lifecycle';
-import { SlaChip, ReadyBadge, PersonAvatar, IconButton, Popover, MenuRow, MenuLabel, SmallBtn, BLUE } from './ui';
+import { SlaChip, ReadyBadge, PersonAvatar, ExampleTag, IconButton, Popover, MenuRow, MenuLabel, MenuSep, SmallBtn, BLUE } from './ui';
+import { cardLines } from './cardfields';
+import { PALETTE, funnels } from './config';
+import { arrow, inkOn } from './StageBar';
 
 export interface BoardHandlers {
   onOpen: (id: string) => void;
@@ -15,246 +18,196 @@ export interface BoardHandlers {
   onCall: (id: string) => void;
   onText: (id: string) => void;
   onTask: (id: string) => void;
+  onPlan: (id: string, title: string, due: Date) => void;
+  onDone: (id: string) => void;
   onHandoff: (id: string) => void;
-  onOpenElsewhere: (pipe: PipeKey, id: string) => void;
+  onDelete: (id: string) => void;
+  onFunnel: (id: string, funnel: string | null) => void;
+  onQuickAdd: (stage: string, v: { name: string; phone: string }) => boolean;
+  onSelect: (id: string) => void;
+  editStage: (key: string, patch: { title?: string; color?: string }) => void;
+  addStageAfter: (key: string | null, title: string, color: string) => void;
+  reorder: (key: string, before: string | null) => void;
+  removeStage: (key: string) => void;
 }
 interface BoardProps extends BoardHandlers {
   def: PipeDef;
   records: any[];
   metrics: Record<string, ColumnMetric>;
-  recent: any[];
   collapsed: string[];
   onToggleCollapse: (stage: string) => void;
-  peekId: string | null;
+  selected: Set<string>;
+  canEdit: boolean;
   compact: boolean;
 }
-
-const MIN_COL = 238;
-const MAX_COL = 360;
-const GAP = 12;
-const PAGE = 30;
+const PAGE = 25;
+const CARD = 'text/x-qh-card', STAGE = 'text/x-qh-stage';
 
 export function Board(p: BoardProps) {
+  const { def } = p; const now = Date.now();
   const [over, setOver] = React.useState<string | null>(null);
-  const [dragId, setDragId] = React.useState<string | null>(null);
-  const dragRef = React.useRef<string | null>(null);
-  const now = Date.now();
-  const drop = (stage: string) => (e: React.DragEvent) => {
-    e.preventDefault();
-    const id = e.dataTransfer.getData('text/plain') || dragRef.current;
-    setOver(null); setDragId(null); dragRef.current = null;
-    if (id) p.onMove(id, stage);
-  };
-  const dnd = (stage: string) => ({
-    onDragOver: (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== stage) setOver(stage); },
-    onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver((o) => (o === stage ? null : o)); },
-    onDrop: drop(stage),
+  const [drag, setDrag] = React.useState<{ kind: 'card' | 'stage'; id: string } | null>(null);
+  const [adding, setAdding] = React.useState<string | null>(null); // key the new stage goes after
+  const ref = React.useRef<{ kind: 'card' | 'stage'; id: string } | null>(null);
+  const open = openStages(def); const known = new Set(def.stages.map((s) => s.name));
+  const rows = (name: string, i: number) => sortForColumn(def, p.records.filter((r) => { const s = stageOf(def.key, r); return s === name || (i === 0 && !known.has(s)); }), now);
+  // the drop bar is added a tick later: changing the page inside dragstart cancels the drag in Chrome
+  const begin = (kind: 'card' | 'stage', id: string) => (e: React.DragEvent) => { e.stopPropagation(); e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData(kind === 'card' ? CARD : STAGE, id); e.dataTransfer.effectAllowed = 'move'; ref.current = { kind, id }; setTimeout(() => setDrag(ref.current), 0); };
+  React.useEffect(() => { if (drag) document.body.dataset.qhDragging = '1'; else delete document.body.dataset.qhDragging; return () => { delete document.body.dataset.qhDragging; }; }, [drag]);
+  const end = () => { ref.current = null; setDrag(null); setOver(null); };
+  const zone = (key: string, onDrop: (d: { kind: 'card' | 'stage'; id: string }) => void, accepts: 'card' | 'both' = 'card') => ({
+    onDragOver: (e: React.DragEvent) => { if (accepts === 'card' && ref.current?.kind === 'stage') return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (over !== key) setOver(key); },
+    onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver((o) => (o === key ? null : o)); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); const d = ref.current || (e.dataTransfer.getData('text/plain') ? { kind: 'card' as const, id: e.dataTransfer.getData('text/plain') } : null); end(); if (d) onDrop(d); },
   });
-  const startDrag = (id: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; dragRef.current = id; setDragId(id); };
-  const endDrag = () => { setDragId(null); setOver(null); };
-  const byStage = (name: string) => sortForColumn(p.def, p.records.filter((r) => stageOf(p.def.key, r) === name), now);
-  const open = openStages(p.def); const finals = finalStages(p.def);
-  // `collapsed` holds toggled keys: open stages are collapsed, `final:` zones are expanded
-  const isCollapsed = (s: string) => p.collapsed.includes(s);
-  const railExpanded = finals.some((s) => isCollapsed('final:' + s.name));
-  const minCol = p.compact ? 252 : MIN_COL;
-  const minWidth = open.reduce((w, s) => w + (isCollapsed(s.name) ? 46 : minCol), 0) + (railExpanded ? 250 : 112) + GAP * open.length;
+  const col = p.compact ? 268 : 250;
+  const others = def.key === 'leads' ? [{ id: null as string | null, label: 'Leads' }, ...funnels().map((f) => ({ id: f.id as string | null, label: f.label || 'Pipeline' }))].filter((f) => (f.id || 'leads') !== def.id) : [];
 
-  return <div data-testid="board" style={{ flex: 1, minHeight: 0, overflowX: 'auto', overflowY: 'hidden', paddingBottom: 14 }}>
-    <div style={{ display: 'flex', gap: GAP, height: '100%', width: `max(100%, ${minWidth}px)`, alignItems: 'stretch' }}>
-      {open.map((st) => <Column key={st.name} def={p.def} st={st} cards={byStage(st.name)} metric={p.metrics[st.name]} collapsed={isCollapsed(st.name)} onToggle={() => p.onToggleCollapse(st.name)}
-        over={over === st.name} dnd={dnd(st.name)} startDrag={startDrag} endDrag={endDrag} dragId={dragId} handlers={p} peekId={p.peekId} now={now} minCol={minCol} />)}
-      {/* final + handoff zones share one narrow rail at the end of the board */}
-      <div style={{ width: railExpanded ? 250 : 112, flex: 'none', display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0, transition: 'width .15s' }}>
-        {finals.map((st) => <FinalZone key={st.name} def={p.def} st={st} records={st.final === 'lost' ? byStage(st.name) : p.recent} expanded={isCollapsed('final:' + st.name)}
-          onToggle={() => p.onToggleCollapse('final:' + st.name)} over={over === st.name} dnd={dnd(st.name)} handlers={p} now={now} />)}
+  return <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex' }}>
+    <div data-testid="board" style={{ flex: 1, minWidth: 0, overflow: 'auto hidden', paddingBottom: 10 }}>
+      <div style={{ display: 'flex', height: '100%', minWidth: '100%', width: 'max-content' }}>
+        {open.map((st, i) => <React.Fragment key={st.name}>
+          <Column p={p} st={st} first={i === 0} cards={rows(st.name, i)} metric={p.metrics[st.name]} width={col} now={now} over={over === st.name} dragging={drag} begin={begin} end={end}
+            zone={zone(st.name, (d) => { if (d.kind === 'card') p.onMove(d.id, st.name); else if (d.id !== st.name) { const from = open.findIndex((s) => s.name === d.id); p.reorder(d.id, from < i ? open[i + 1]?.name || null : st.name); } }, p.canEdit ? 'both' : 'card')}
+            onAddAfter={() => setAdding(st.name)} />
+          {adding === st.name && <NewStage width={col} onCancel={() => setAdding(null)} onAdd={(t, c) => { p.addStageAfter(st.name, t, c); setAdding(null); }} color={PALETTE[(open.length * 2) % PALETTE.length]} />}
+        </React.Fragment>)}
       </div>
     </div>
+    {drag?.kind === 'card' && <div data-testid="drop-bar" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 40, display: 'flex', gap: 8, padding: 10, borderRadius: 14, background: 'rgba(29,33,41,0.92)', boxShadow: '0 -8px 30px rgba(0,0,0,0.2)', animation: 'qhSlideUp .15s ease' }}>
+      {finalStages(def).slice().reverse().map((s) => <DropTarget key={s.name} name={s.name} label={s.label || titleOf(s)} icon={s.final === 'lost' ? 'ban' : 'arrowRight'} color={s.final === 'lost' ? '#FF6961' : '#30D158'} on={over === s.name} {...zone(s.name, (d) => p.onMove(d.id, s.name))} />)}
+      {others.map((f) => <DropTarget key={f.label} label={`Move to ${f.label}`} icon="columns" color="#64D2FF" on={over === 'fn:' + f.id} {...zone('fn:' + f.id, (d) => p.onFunnel(d.id, f.id))} />)}
+      <DropTarget name="__delete" label="Delete" icon="trash" color="#FF6961" on={over === '__delete'} {...zone('__delete', (d) => p.onDelete(d.id))} />
+    </div>}
   </div>;
 }
 
-function Column({ def, st, cards, metric, collapsed, onToggle, over, dnd, startDrag, endDrag, dragId, handlers, peekId, now, minCol }: any) {
-  const [limit, setLimit] = React.useState(PAGE);
-  const sub: string[] = [];
-  if (metric?.conversion != null) sub.push(`${metric.conversion}% from prev`);
-  if (metric?.avgDays != null && cards.length) sub.push(`avg ${metric.avgDays}d`);
-  if (collapsed) {
-    return <div {...dnd} data-stage={st.name} style={{ width: 46, flex: 'none', borderRadius: 14, background: over ? 'rgba(0,122,255,0.08)' : '#EEF0F3', border: `1px solid ${over ? BLUE : 'transparent'}`, display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: 10, gap: 10, cursor: 'pointer' }} onClick={onToggle} title={`Expand ${st.name}`}>
-      <span style={{ width: 22, height: 4, borderRadius: 4, background: st.color }} />
-      <span style={{ fontSize: 11.5, fontWeight: 700, color: T.muted, background: '#fff', borderRadius: 999, padding: '1px 7px' }}>{cards.length}</span>
-      <span style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)', fontSize: 12.5, fontWeight: 650, color: T.text, whiteSpace: 'nowrap' }}>{st.name}</span>
-    </div>;
-  }
-  return <section {...dnd} data-stage={st.name} aria-label={`${st.name} column`} style={{ flex: '1 1 0', minWidth: minCol, maxWidth: MAX_COL, display: 'flex', flexDirection: 'column', maxHeight: '100%', borderRadius: 14, background: over ? 'rgba(0,122,255,0.06)' : '#EEF0F3', outline: over ? `2px dashed ${BLUE}` : 'none', outlineOffset: -2, transition: 'background .12s' }}>
-    <header style={{ flex: 'none', padding: '0 12px 8px', borderTop: `3px solid ${st.color}`, borderRadius: '14px 14px 0 0' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7, paddingTop: 10 }}>
-        <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{st.name}</span>
-        <span style={{ fontSize: 11.5, fontWeight: 650, color: T.muted, background: '#fff', borderRadius: 999, padding: '1px 8px', flex: 'none' }}>{cards.length}</span>
-        {metric?.pastSla > 0 && <span title={`${metric.pastSla} past the ${st.maxDays}-day SLA`} style={{ fontSize: 11, fontWeight: 650, color: '#C62820', background: 'rgba(255,59,48,0.10)', borderRadius: 999, padding: '1px 7px', flex: 'none' }}>{metric.pastSla} late</span>}
-        <span style={{ flex: 1 }} />
-        <IconButton icon="chevronLeft" label={`Collapse ${st.name}`} size={24} onClick={onToggle} />
+function DropTarget({ name, label, icon, color, on, ...dnd }: any) {
+  return <div data-stage={name} {...dnd} style={{ flex: 1, minWidth: 0, height: 58, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, border: `1.5px dashed ${on ? color : 'rgba(255,255,255,0.28)'}`, background: on ? 'rgba(255,255,255,0.14)' : 'transparent', color: on ? color : '#fff', fontSize: 13, fontWeight: 650, textAlign: 'center' }}><Icon name={icon} size={16} style={{ color, flex: 'none' }} />{label}</div>;
+}
+
+export function Swatches({ value, onPick }: { value: string; onPick: (c: string) => void }) {
+  return <div role="radiogroup" aria-label="Colour" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{PALETTE.map((c) => <button key={c} type="button" role="radio" aria-checked={c === value} aria-label={c} onClick={() => onPick(c)} style={{ width: 22, height: 22, borderRadius: 6, padding: 0, border: c === value ? '2px solid #1D1D1F' : '1px solid rgba(0,0,0,0.12)', background: c, cursor: 'pointer' }} />)}</div>;
+}
+const field: React.CSSProperties = { width: '100%', height: 34, border: '1px solid #C6CDD3', borderRadius: 8, padding: '0 10px', fontSize: 13, fontFamily: 'inherit', background: '#fff', color: T.text };
+
+function NewStage({ width, color, onAdd, onCancel }: { width: number; color: string; onAdd: (t: string, c: string) => void; onCancel: () => void }) {
+  const [t, setT] = React.useState(''); const [c, setC] = React.useState(color);
+  return <form data-testid="new-stage" onSubmit={(e) => { e.preventDefault(); if (t.trim()) onAdd(t, c); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }} style={{ width, flex: 'none', padding: '0 5px' }}>
+    <div style={{ background: '#fff', borderRadius: 10, borderTop: `4px solid ${c}`, padding: 12, display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 4px 16px rgba(0,0,0,0.1)' }}>
+      <input autoFocus value={t} onChange={(e) => setT(e.target.value)} placeholder="Stage name" aria-label="Stage name" style={field} />
+      <Swatches value={c} onPick={setC} />
+      <div style={{ display: 'flex', gap: 6 }}><SmallBtn label="Add stage" tone="primary" onClick={() => t.trim() && onAdd(t, c)} /><SmallBtn label="Cancel" onClick={onCancel} /></div>
+    </div>
+  </form>;
+}
+
+function Column({ p, st, first, cards, metric, width, now, over, dragging, begin, end, zone, onAddAfter }: any) {
+  const [limit, setLimit] = React.useState(PAGE); const [edit, setEdit] = React.useState(false); const [title, setTitle] = React.useState(''); const [hover, setHover] = React.useState(false); const [quick, setQuick] = React.useState(false);
+  const ink = inkOn(st.color); const name = titleOf(st);
+  if (p.collapsed.includes(st.name)) return <div {...zone} data-stage={st.name} onClick={() => p.onToggleCollapse(st.name)} title={`Show ${name}`} style={{ width: 44, flex: 'none', margin: '0 3px', borderRadius: 8, background: over ? 'rgba(0,122,255,0.12)' : st.color, color: ink, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '10px 0' }}>
+    <b style={{ fontSize: 13 }}>{cards.length}</b><span style={{ writingMode: 'vertical-rl', fontSize: 12.5, fontWeight: 650, whiteSpace: 'nowrap' }}>{name}</span></div>;
+  const save = () => { setEdit(false); if (title.trim() && title.trim() !== name) p.editStage(st.name, { title: title.trim() }); };
+  const headBtn = (icon: string, label: string, fn: () => void) => <button type="button" aria-label={label} title={label} onClick={(e) => { e.stopPropagation(); fn(); }} style={{ width: 22, height: 22, border: 0, borderRadius: 5, background: 'rgba(255,255,255,0.28)', color: ink, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flex: 'none' }}><Icon name={icon} size={12} /></button>;
+  return <section {...zone} data-stage={st.name} aria-label={`${name} column`} style={{ flex: `1 0 ${width}px`, maxWidth: 360, display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid rgba(0,0,0,0.05)', background: over ? (dragging?.kind === 'stage' ? 'rgba(175,82,222,0.10)' : 'rgba(0,122,255,0.08)') : 'transparent' }}>
+    <header draggable={p.canEdit && !edit} onDragStart={begin('stage', st.name)} onDragEnd={end} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} style={{ flex: 'none', position: 'relative' }}>
+      <div style={{ height: 34, marginLeft: first ? 0 : -9, marginRight: 1, clipPath: arrow(first), background: st.color, color: ink, display: 'flex', alignItems: 'center', gap: 6, padding: `0 16px 0 ${first ? 12 : 22}px`, cursor: p.canEdit ? 'grab' : 'default' }}>
+        <span onDoubleClick={() => { if (p.canEdit) { setTitle(name); setEdit(true); } }} title={p.canEdit ? 'Double-click to rename' : name} style={{ fontSize: 13, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
+        <span style={{ fontSize: 12.5, opacity: 0.85 }}>({cards.length})</span><span style={{ flex: 1 }} />
+        {hover && !edit && <>{p.canEdit && headBtn('pencil', `Edit ${name}`, () => { setTitle(name); setEdit(true); })}{headBtn('chevronLeft', `Fold ${name}`, () => p.onToggleCollapse(st.name))}{p.canEdit && headBtn('plus', `Add a stage after ${name}`, onAddAfter)}</>}
       </div>
-      <div style={{ fontSize: 11, color: T.faint, marginTop: 3, minHeight: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={st.maxDays ? `SLA ${st.maxDays} days in stage` : 'No SLA'}>{sub.join(' · ') || (st.maxDays ? `SLA ${st.maxDays}d` : ' ')}{sub.length > 0 && st.maxDays ? ` · SLA ${st.maxDays}d` : ''}</div>
+      {edit && <div data-testid="edit-stage" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEdit(false); } }} style={{ position: 'absolute', top: 38, left: 6, right: 6, zIndex: 30, background: '#fff', borderRadius: 12, padding: 12, boxShadow: '0 12px 36px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} aria-label="Stage name" style={field} />
+        <Swatches value={st.color} onPick={(c) => p.editStage(st.name, { color: c })} />
+        <div style={{ display: 'flex', gap: 6 }}><SmallBtn label="Save" tone="primary" onClick={save} /><SmallBtn label="Cancel" onClick={() => setEdit(false)} /><span style={{ flex: 1 }} /><IconButton icon="trash" tone="danger" label={`Remove ${name}`} onClick={() => { setEdit(false); p.removeStage(st.name); }} /></div>
+      </div>}
+      <div style={{ textAlign: 'center', padding: '9px 8px 7px', fontSize: 12, color: T.muted }}>
+        {metric?.pastSla > 0 ? <b style={{ color: '#C62820' }}>{metric.pastSla} late</b> : cards.length ? 'On time' : 'Empty'}
+        {metric?.avgDays != null && cards.length > 0 && <> · avg {metric.avgDays}d{st.maxDays ? ` of ${st.maxDays}d` : ''}</>}
+      </div>
+      <div style={{ padding: '0 5px 8px' }}>{quick ? <QuickAdd onClose={() => setQuick(false)} onAdd={(v) => p.onQuickAdd(st.name, v)} />
+        : <button type="button" data-quick-add={st.name} onClick={() => setQuick(true)} style={{ width: '100%', height: 32, border: 0, borderRadius: 8, background: 'rgba(255,255,255,0.75)', color: '#525C69', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>+ Quick add</button>}</div>
     </header>
-    <div style={{ flex: 1, minHeight: 60, overflowY: 'auto', padding: '2px 8px 10px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {cards.slice(0, limit).map((r: any) => <Card key={r.id} def={def} r={r} now={now} dragging={dragId === r.id} active={peekId === r.id} onDragStart={startDrag(r.id)} onDragEnd={endDrag} h={handlers} />)}
-      {cards.length > limit && <button type="button" onClick={() => setLimit((l) => l + PAGE)} style={{ height: 32, border: 'none', borderRadius: 9, background: 'rgba(0,0,0,0.04)', color: T.muted, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Show {Math.min(PAGE, cards.length - limit)} more</button>}
-      {cards.length === 0 && <div style={{ fontSize: 12, color: '#A1A1A6', textAlign: 'center', padding: '18px 8px', border: '1px dashed rgba(0,0,0,0.10)', borderRadius: 10 }}>{over ? 'Drop here' : 'No one here'}</div>}
+    <div style={{ flex: 1, minHeight: 60, overflowY: 'auto', padding: '0 5px 70px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {cards.slice(0, limit).map((r: any) => <Card key={r.id} p={p} st={st} r={r} now={now} dragging={dragging?.id === r.id} begin={begin('card', r.id)} end={end} />)}
+      {cards.length > limit && <SmallBtn label={`Show ${Math.min(PAGE, cards.length - limit)} more`} onClick={() => setLimit((l) => l + PAGE)} />}
     </div>
   </section>;
 }
 
-/* ───────── card ───────── */
-const srcLabel = (k: string) => SOURCES.find((s) => s.key === k)?.label || k || 'Manual';
-const srcIcon = (k: string) => SOURCES.find((s) => s.key === k)?.icon || 'tag';
-
-type Field = { icon: string; text: string; color?: string; title?: string };
-function cardFields(pipe: PipeKey, r: any, now: number): { fields: Field[]; bar?: { have: number; total: number } } {
-  if (pipe === 'leads') {
-    const sp = speedToLeadMin(r); const att = leadAttempts(r); const lc = leadLastContact(r);
-    const ageMin = (now - +new Date(r.createdAt)) / 6e4;
-    return { fields: [
-      { icon: srcIcon(r.source), text: srcLabel(r.source), title: 'Source' },
-      sp != null ? { icon: 'zap', text: `First touch ${fmtDuration(sp)}`, color: sp <= 15 ? '#248A3D' : sp <= 60 ? '#A05A00' : '#C62820', title: 'Speed-to-lead' }
-        : { icon: 'clock', text: `Waiting ${fmtDuration(ageMin)}`, color: ageMin > 60 ? '#C62820' : ageMin > 5 ? '#A05A00' : T.muted, title: 'Lead age — not contacted yet' },
-      { icon: 'phone', text: `${att} attempt${att === 1 ? '' : 's'}`, title: 'Outbound contact attempts' },
-      { icon: 'message', text: lc ? `Last contact ${fmtShortAgo(lc, now)}` : 'No contact yet', color: lc ? undefined : T.faint, title: 'Last contact' },
-    ] };
-  }
-  if (pipe === 'hiring') {
-    const dp = docsProgress(r); const es = esignStatus(r);
-    const late = [HIRING_STAGE.OFFER, HIRING_STAGE.ORIENTATION, HIRING_STAGE.HIRED].includes(r.stage as any);
-    const miss = (r.documents || []).find((x: any) => x.required && x.status === 'missing');
-    const f: Field[] = [];
-    if (late || es !== 'none') f.push({ icon: 'sign', text: `E-sign: ${({ none: 'Not sent', sent: 'Sent', viewed: 'Viewed', completed: 'Signed' } as any)[es]}`, color: es === 'completed' ? '#248A3D' : es === 'none' ? T.faint : '#0066CC', title: 'E-sign status' });
-    else if (miss) f.push({ icon: 'alert', text: `Missing ${miss.name}`, color: '#C62820' });
-    if (r.reapplyCount > 0) f.push({ icon: 'repeat', text: `Rehire #${r.reapplyCount}`, color: '#5856D6', title: 'Re-applied after a previous tenure' });
-    if (r.stage === HIRING_STAGE.LOST && r.lostReason) f.push({ icon: 'ban', text: r.lostReason, color: '#C62820' });
-    return { fields: f, bar: dp };
-  }
-  if (pipe === 'active') {
-    const t = tenureDays(r, now); const lc = r.lastCheckIn; const ld = lc ? daysBetween(lc, now) : null;
-    const f: Field[] = [
-      { icon: 'truck', text: r.truckNo ? `Unit ${r.truckNo}` : 'No truck', color: r.truckNo ? undefined : '#A05A00', title: 'Truck' },
-      { icon: 'calendar', text: t == null ? '—' : r.activeStage === ACTIVE_STAGE.FIRST90 ? `Day ${t} of 90` : `${t} days tenure`, title: `Hired ${fmtDay(r.hireDate)}` },
-      { icon: 'phone', text: lc ? `Check-in ${fmtShortAgo(lc, now)}` : 'No check-in yet', color: ld == null ? '#A05A00' : ld > 30 ? '#C62820' : ld > 14 ? '#A05A00' : undefined, title: 'Last check-in' },
-    ];
-    if (r.riskReason) f.push({ icon: 'alert', text: `At risk: ${r.riskReason}`, color: '#C62820', title: 'Risk flag' });
-    else if (r.activeStage === ACTIVE_STAGE.LEAVE) f.push({ icon: 'clock', text: r.returnDate ? `Back ${fmtDay(r.returnDate)}` : 'Return date not set', color: r.returnDate ? undefined : '#A05A00' });
-    else if (r.activeStage === ACTIVE_STAGE.FIRST90) { const n = nextCheckIn(r); if (n) { const dd = Math.ceil((+new Date(n.due) - now) / 864e5); f.push({ icon: 'listChecks', text: `Day ${n.day} check-in ${dd < 0 ? `${-dd}d overdue` : dd === 0 ? 'today' : `in ${dd}d`}`, color: dd < 0 ? '#C62820' : undefined }); } }
-    else f.push({ icon: 'shield', text: 'No risk flags', color: '#248A3D', title: 'Risk flag' });
-    return { fields: f };
-  }
-  const lc = driverLastContact(r);
-  return { fields: [
-    { icon: 'ban', text: r.quitReason ? `${r.quitType || 'Left'}: ${r.quitReason}` : 'Reason not recorded', color: r.quitReason ? undefined : '#A05A00', title: 'Exit reason' },
-    { icon: 'calendar', text: r.inactiveSince ? `Inactive since ${fmtDay(r.inactiveSince)}` : 'Inactive', color: r.inactiveSince && daysBetween(r.inactiveSince, now) > 90 ? T.faint : undefined, title: 'Inactive since' },
-    r.rehireEligible === true ? { icon: 'checkCircle', text: 'Rehire eligible', color: '#248A3D' } : r.rehireEligible === false ? { icon: 'ban', text: 'Not rehire-eligible', color: '#C62820' } : { icon: 'alert', text: 'Eligibility not reviewed', color: '#A05A00' },
-    { icon: 'message', text: lc ? `Last contact ${fmtShortAgo(lc, now)}` : 'No contact since exit', color: lc ? undefined : T.faint, title: 'Last contact' },
-  ] };
+function QuickAdd({ onAdd, onClose }: { onAdd: (v: { name: string; phone: string }) => boolean; onClose: () => void }) {
+  const [name, setName] = React.useState(''); const [phone, setPhone] = React.useState('');
+  const first = React.useRef<HTMLInputElement>(null);
+  const go = () => { if (!name.trim()) { first.current?.focus(); return; } if (onAdd({ name: name.trim(), phone: phone.trim() })) { setName(''); setPhone(''); first.current?.focus(); } };
+  return <form data-testid="quick-add" onSubmit={(e) => { e.preventDefault(); go(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} style={{ background: '#fff', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 7, boxShadow: '0 2px 10px rgba(0,0,0,0.08)' }}>
+    <input ref={first} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Driver name" aria-label="Driver name" style={field} />
+    <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" aria-label="Phone" inputMode="tel" style={field} />
+    <div style={{ display: 'flex', gap: 6 }}><button type="submit" style={{ height: 30, padding: '0 14px', border: 0, borderRadius: 8, background: BLUE, color: '#fff', fontWeight: 600, fontSize: 12.5, cursor: 'pointer' }}>Add</button><SmallBtn label="Cancel" onClick={onClose} /></div>
+  </form>;
 }
 
-function Card({ def, r, now, dragging, active, onDragStart, onDragEnd, h }: any) {
-  const pipe: PipeKey = def.key;
-  const [hover, setHover] = React.useState(false);
-  const [moveOpen, setMoveOpen] = React.useState(false);
-  const stage = stageOf(pipe, r);
-  const st: StageDef | undefined = def.stages.find((s: StageDef) => s.name === stage);
-  const isFinal = !!st?.final;
-  const days = daysInStage(pipe, r, now);
-  const sla = recordSla(def, r, now);
-  const ready = readyToAdvance(def, r, now);
-  const next = nextStepOf(pipe, r);
-  const nextStage = nextStageOf(def, stage);
-  const { fields, bar } = cardFields(pipe, r, now);
-  const handoffStage = isFinal ? null : (pipe === 'leads' && stage === LEAD_STAGE.QUALIFIED ? 'Move to Hiring' : pipe === 'hiring' && stage === HIRING_STAGE.HIRED ? 'Start 90-day onboarding' : null);
-  const owner = recruiterName(ownerOf(pipe, r));
-  const showActions = hover || moveOpen;
-  const dueTxt = next?.due ? (() => { const dd = Math.ceil((+new Date(next.due) - now) / 864e5); return dd < 0 ? `${-dd}d overdue` : dd === 0 ? 'today' : dd === 1 ? 'tomorrow' : fmtDay(next.due); })() : '';
-  const overdue = !!next?.due && +new Date(next.due) < now - 864e5 / 2;
-  return <article draggable onDragStart={onDragStart} onDragEnd={onDragEnd} tabIndex={0} data-card={r.id} aria-label={`${r.name}, ${stage}, ${days} days in stage`}
-    onClick={() => h.onOpen(r.id)} onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h.onOpen(r.id); } if (e.key === 'm' || e.key === 'M') { e.preventDefault(); setMoveOpen(true); } }}
-    onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setHover(false); }}
-    style={{ position: 'relative', background: '#fff', borderRadius: 12, padding: '11px 12px 10px', cursor: 'pointer', border: `1px solid ${active ? BLUE : 'rgba(0,0,0,0.06)'}`, boxShadow: hover ? '0 6px 18px rgba(0,0,0,0.10)' : '0 1px 2px rgba(0,0,0,0.05)', opacity: dragging ? 0.45 : 1, transition: 'box-shadow .14s, opacity .14s', outline: 'none' }}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-      <PersonAvatar name={r.name} size={28} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13.5, fontWeight: 650, letterSpacing: '-0.01em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</div>
-        <div style={{ fontSize: 11.5, color: T.faint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pipe === 'leads' ? (r.lane || r.location || r.licenseType) : `${r.lane || r.position || ''}${r.carrier ? ' · ' + r.carrier.replace(/ (LLC|INC|TRANSPORTATION).*$/i, '') : ''}`}</div>
-      </div>
-      {!showActions && !isFinal && <SlaChip days={days} level={sla} title={st?.maxDays ? `${days} days in ${stage} · SLA ${st.maxDays}d` : `${days} days in ${stage}`} />}
+const contactBtn = (icon: string, label: string, on: boolean, fn: () => void) => <button type="button" aria-label={label} title={label} disabled={!on} onClick={(e) => { e.stopPropagation(); fn(); }} style={{ width: 24, height: 24, padding: 0, border: 0, background: 'transparent', color: on ? '#7B8896' : '#D5DAE0', cursor: on ? 'pointer' : 'default', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={15} /></button>;
+
+function Card({ p, st, r, now, dragging, begin, end }: { p: BoardProps; st: StageDef; r: any; now: number; dragging: boolean; begin: any; end: any }) {
+  const { def } = p; const pipe: PipeKey = def.key;
+  const [menu, setMenu] = React.useState<null | 'plan' | 'move'>(null); const [hover, setHover] = React.useState(false);
+  const days = daysInStage(pipe, r, now); const sla = recordSla(def, r, now); const ready = readyToAdvance(def, r, now); const next = nextStepOf(pipe, r); const nextKey = nextStageOf(def, st.name);
+  const nextDef = def.stages.find((s) => s.name === nextKey); const owner = recruiterName(ownerOf(pipe, r)); const on = p.selected.has(r.id); const due = next ? dueBucket(next.due, now) : 'none';
+  const badge = { overdue: ['1', '#FF3B30', `Overdue: ${next?.title}`], today: ['1', '#34C759', `Today: ${next?.title}`], later: ['1', '#A8ADB4', `${fmtDay(next?.due)}: ${next?.title}`], none: ['!', '#FFA900', 'Nothing planned'] }[due];
+  const dated = r.createdAt || r.appliedAt || r.hireDate || r.inactiveSince;
+  return <article draggable onDragStart={begin} onDragEnd={end} tabIndex={0} data-card={r.id} aria-label={`${r.name}, ${titleOf(st)}, ${days} days in stage`}
+    onClick={(e) => { if (e.ctrlKey || e.metaKey || p.selected.size) p.onSelect(r.id); else p.onOpen(r.id); }}
+    onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter') p.onOpen(r.id); if (e.key === ' ') { e.preventDefault(); p.onSelect(r.id); } if (e.key === 'm' || e.key === 'M') { e.preventDefault(); setMenu('move'); } }}
+    onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+    style={{ position: 'relative', background: on ? '#EAF4FF' : '#fff', borderRadius: 8, boxShadow: hover ? '0 4px 14px rgba(0,0,0,0.12)' : '0 1px 2px rgba(0,0,0,0.07)', borderLeft: `3px solid ${st.color}`, padding: '11px 11px 8px 12px', cursor: 'pointer', opacity: dragging ? 0.4 : 1 }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+      <div style={{ flex: 1, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 650, color: '#0B66C3', overflowWrap: 'anywhere' }}>{r.name}</span> {r.example && <ExampleTag />}</div>
+      {(hover || on) && <input type="checkbox" aria-label={`Select ${r.name}`} checked={on} onClick={(e) => e.stopPropagation()} onChange={() => p.onSelect(r.id)} style={{ width: 16, height: 16, margin: '1px 0 0', flex: 'none' }} />}
     </div>
-    {showActions && <div style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 2, padding: 2, background: '#fff', borderRadius: 10, boxShadow: '0 2px 10px rgba(0,0,0,0.10)', border: '1px solid rgba(0,0,0,0.06)' }}>
-      <IconButton icon="phone" label={`Call ${r.name}`} size={28} onClick={() => h.onCall(r.id)} />
-      <IconButton icon="message" label={`Text ${r.name}`} size={28} onClick={() => h.onText(r.id)} />
-      <IconButton icon="listChecks" label="Add task" size={28} onClick={() => h.onTask(r.id)} />
-      <span style={{ position: 'relative', display: 'inline-flex' }}>
-        <IconButton icon="arrowRight" label="Move to…" size={28} onClick={() => setMoveOpen((o) => !o)} />
-        <MoveMenu open={moveOpen} onClose={() => setMoveOpen(false)} def={def} current={stage} onPick={(s: string) => { setMoveOpen(false); h.onMove(r.id, s); }} />
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5 }}>
+      <SlaChip days={days} level={sla} title={st.maxDays ? `${days} days here, limit ${st.maxDays}` : `${days} days here`} />
+      {ready && <ReadyBadge to={titleOf(nextDef)} />}<span style={{ flex: 1 }} />
+      {dated && <span style={{ fontSize: 11, color: T.faint }}>{fmtDay(dated)}</span>}
+    </div>
+    <dl style={{ margin: '8px 0 0', display: 'flex', flexDirection: 'column', gap: 5 }}>
+      {cardLines(pipe, def.id, r, now).map((l) => <div key={l.key} data-line={l.key} style={{ display: 'flex', gap: 8, fontSize: 12.5, lineHeight: 1.35 }}><dt style={{ flex: '0 0 84px', color: '#8A95A1', fontSize: 12 }}>{l.label}</dt><dd style={{ margin: 0, minWidth: 0, flex: 1, color: l.color || T.text, overflowWrap: 'anywhere' }}>{l.text}{l.bar != null && <span style={{ display: 'block', height: 3, borderRadius: 9, marginTop: 4, background: '#EDEFF2' }}><span style={{ display: 'block', width: `${l.bar * 100}%`, height: 3, borderRadius: 9, background: l.bar === 1 ? '#34C759' : BLUE }} /></span>}</dd></div>)}
+    </dl>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginTop: 9, paddingTop: 6, borderTop: '1px solid #EEF0F3' }}>
+      <span style={{ position: 'relative' }}>
+        <button type="button" data-activity title={badge[2]} aria-label={`Activity. ${badge[2]}`} onClick={(e) => { e.stopPropagation(); setMenu('plan'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 24, padding: 0, border: 0, background: 'transparent', color: '#7B8896', fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>
+          <span style={{ minWidth: 17, height: 17, borderRadius: 99, background: badge[1], color: due === 'none' ? '#1D1D1F' : '#fff', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{badge[0]}</span>Activity</button>
+        <PlanMenu open={menu === 'plan'} onClose={() => setMenu(null)} next={next} onPlan={(t, d) => { setMenu(null); p.onPlan(r.id, t, d); }} onDone={() => { setMenu(null); p.onDone(r.id); }} onTask={() => { setMenu(null); p.onTask(r.id); }} />
       </span>
-    </div>}
-    {bar && <div style={{ marginTop: 9 }} title={`${bar.have} of ${bar.total} required documents collected`}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: T.muted, marginBottom: 3 }}><span>Documents</span><span style={{ fontWeight: 650, color: bar.have === bar.total ? '#248A3D' : T.text }}>{bar.have}/{bar.total}</span></div>
-      <div style={{ height: 5, borderRadius: 99, background: '#EEF0F3', overflow: 'hidden' }}><div style={{ width: `${bar.total ? (bar.have / bar.total) * 100 : 0}%`, height: '100%', borderRadius: 99, background: bar.have === bar.total ? '#34C759' : bar.have / Math.max(1, bar.total) >= 0.6 ? BLUE : '#FF9F0A' }} /></div>
-    </div>}
-    {fields.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 12, rowGap: 4, marginTop: 9 }}>
-      {fields.slice(0, 4).map((f, i) => <span key={i} title={f.title} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', fontSize: 11.5, color: f.color || T.muted }}><Icon name={f.icon} size={12} style={{ flex: 'none', opacity: 0.8 }} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.text}</span></span>)}
-    </div>}
-    {!isFinal && <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 9, paddingTop: 8, borderTop: `1px solid ${T.hair}` }}>
-      {next ? <span title={`Next step: ${next.title}`} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: overdue ? '#C62820' : T.text }}>
-        <Icon name="arrowRight" size={11} style={{ flex: 'none', color: overdue ? '#C62820' : T.faint }} />
-        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{next.title}</span>
-        {dueTxt && <span style={{ flex: 'none', color: overdue ? '#C62820' : T.faint }}>· {dueTxt}</span>}
-      </span> : <span style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600, color: '#A05A00' }}><Icon name="alert" size={12} />No next step</span>}
-      {ready && <ReadyBadge to={nextStage} />}
-      <span title={`Recruiter: ${owner}`} style={{ flex: 'none', display: 'inline-flex' }}><PersonAvatar name={owner} size={20} /></span>
-    </div>}
-    {handoffStage && <SmallBtn label={handoffStage} icon="arrowRight" tone={ready ? 'primary' : 'default'} onClick={() => h.onHandoff(r.id)} style={{ width: '100%', marginTop: 8, height: 28 }} />}
+      <span style={{ flex: 1 }} />
+      {contactBtn('phone', `Call ${r.name}`, !!r.phone, () => p.onCall(r.id))}{contactBtn('message', `Text ${r.name}`, !!r.phone, () => p.onText(r.id))}
+      <span style={{ position: 'relative', display: 'inline-flex' }}>{contactBtn('more', `More for ${r.name}`, true, () => setMenu('move'))}<MoveMenu open={menu === 'move'} onClose={() => setMenu(null)} def={def} current={st.name} onPick={(s) => { setMenu(null); p.onMove(r.id, s); }} onFunnel={(f) => { setMenu(null); p.onFunnel(r.id, f); }} onDelete={() => { setMenu(null); p.onDelete(r.id); }} /></span>
+      <span title={`Responsible: ${owner}`} style={{ marginLeft: 3, display: 'inline-flex' }}><PersonAvatar name={owner} size={22} /></span>
+    </div>
+    {ready && nextDef?.final === 'handoff' && <SmallBtn label={nextDef.label || titleOf(nextDef)} icon="arrowRight" tone="primary" onClick={() => p.onHandoff(r.id)} style={{ width: '100%', marginTop: 6, height: 28 }} />}
   </article>;
 }
 
-export function MoveMenu({ open, onClose, def, current, onPick }: { open: boolean; onClose: () => void; def: PipeDef; current: string; onPick: (s: string) => void }) {
-  return <Popover open={open} onClose={onClose} width={236}>
-    <MenuLabel>Move to…</MenuLabel>
-    {def.stages.map((s) => <MenuRow key={s.name} dot={s.color} label={s.final === 'handoff' ? (s.label || s.name) : s.name} hint={s.final === 'lost' ? 'needs reason' : s.final === 'handoff' ? '→ ' + ({ leads: 'Leads', hiring: 'Hiring', active: 'Active', inactive: 'Inactive' } as any)[s.to || 'hiring'] : ''} active={s.name === current} disabled={s.name === current} onClick={() => onPick(s.name)} />)}
+const at = (days: number, h = 9) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d; };
+/** Plan the next activity in two clicks. */
+function PlanMenu({ open, onClose, next, onPlan, onDone, onTask }: { open: boolean; onClose: () => void; next: { title: string; due: string | null } | null; onPlan: (t: string, d: Date) => void; onDone: () => void; onTask: () => void }) {
+  const [t, setT] = React.useState('Call driver');
+  return <Popover open={open} onClose={onClose} width={248} align="left">
+    {next && <><MenuLabel>Planned</MenuLabel><div style={{ padding: '2px 10px 8px', fontSize: 13 }}>{next.title}<div style={{ fontSize: 11.5, color: T.faint }}>{next.due ? fmtDay(next.due) : 'No date'}</div></div><MenuRow icon="check" label="Mark done" onClick={onDone} /><MenuSep /></>}
+    <MenuLabel>{next ? 'Plan something else' : 'What happens next?'}</MenuLabel>
+    <div style={{ padding: '0 6px 6px' }}><input value={t} onChange={(e) => setT(e.target.value)} aria-label="Activity" style={field} /></div>
+    <MenuRow icon="clock" label="In 1 hour" onClick={() => onPlan(t || 'Call driver', new Date(Date.now() + 36e5))} />
+    <MenuRow icon="calendar" label="Tomorrow morning" onClick={() => onPlan(t || 'Call driver', at(1))} />
+    <MenuRow icon="calendar" label="In 3 days" onClick={() => onPlan(t || 'Call driver', at(3))} />
+    <MenuSep /><MenuRow icon="listChecks" label="Create a task…" onClick={onTask} />
   </Popover>;
 }
 
-/* ───────── final / handoff zones ───────── */
-function FinalZone({ def, st, records, expanded, onToggle, over, dnd, handlers, now }: any) {
-  const isHandoff = st.final === 'handoff';
-  const label = st.label || st.name;
-  const toLabel = ({ leads: 'Leads', hiring: 'Hiring', active: 'Active', inactive: 'Inactive' } as any)[st.to || ''] || '';
-  const tint = isHandoff ? 'rgba(52,199,89,0.08)' : 'rgba(255,59,48,0.06)';
-  const fg = isHandoff ? '#248A3D' : '#C62820';
-  const icon = isHandoff ? 'arrowRight' : 'ban';
-  const otherPipe: PipeKey = st.to || def.key;
-  return <section {...dnd} data-stage={st.name} aria-label={`${label} drop zone`} style={{ flex: '1 1 0', minHeight: 120, display: 'flex', flexDirection: 'column', borderRadius: 14, border: `1.5px dashed ${over ? fg : 'rgba(0,0,0,0.12)'}`, background: over ? tint : 'rgba(255,255,255,0.5)', transition: 'background .12s, width .15s' }}>
-    <button type="button" onClick={onToggle} title={expanded ? 'Collapse' : `Show ${isHandoff ? 'recent handoffs' : 'records'}`} style={{ border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', padding: '12px 10px 10px', display: 'flex', flexDirection: 'column', gap: 6, alignItems: expanded ? 'stretch' : 'center' }}>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: expanded ? 'flex-start' : 'center' }}>
-        <span style={{ width: 24, height: 24, borderRadius: 999, background: tint, color: fg, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><Icon name={icon} size={13} /></span>
-        {expanded && <span style={{ fontSize: 12.5, fontWeight: 700, color: T.text }}>{label}</span>}
-      </span>
-      {!expanded && <span style={{ fontSize: 11.5, fontWeight: 650, color: T.text, textAlign: 'center', lineHeight: 1.25 }}>{label}</span>}
-      <span style={{ fontSize: 11, color: T.faint, textAlign: expanded ? 'left' : 'center' }}>{isHandoff ? `${records.length} in 30d` : `${records.length} closed`}</span>
-      {!expanded && <span style={{ fontSize: 10.5, color: over ? fg : '#A1A1A6', textAlign: 'center', marginTop: 4 }}>{over ? 'Release to move' : isHandoff ? `Drop to send to ${toLabel}` : 'Drop to close'}</span>}
-    </button>
-    {expanded && <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {records.length === 0 && <div style={{ fontSize: 11.5, color: '#A1A1A6', textAlign: 'center', padding: 12 }}>None yet</div>}
-      {records.slice(0, 40).map((r: any) => {
-        const sub = isHandoff
-          ? (def.key === 'leads' ? 'In Hiring' : def.key === 'hiring' ? `Hired ${fmtDay(r.hireDate)}` : def.key === 'active' ? `${r.quitType || 'Left'} · ${r.quitReason || ''}` : `Re-applied ${fmtShortAgo(r.lastReappliedAt, now)}`)
-          : (r.closeReason || r.lostReason || r.dnrReason || r.quitReason || 'No reason');
-        const target = isHandoff ? (def.key === 'leads' ? r.convertedTo : r.id) : r.id;
-        return <button key={r.id} type="button" onClick={() => (isHandoff ? handlers.onOpenElsewhere(otherPipe, target) : handlers.onOpen(r.id))} draggable={!isHandoff} onDragStart={(e) => { if (isHandoff) return; e.dataTransfer.setData('text/plain', r.id); }}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '7px 8px', borderRadius: 9, border: '1px solid rgba(0,0,0,0.06)', background: '#fff', cursor: 'pointer' }}>
-          <PersonAvatar name={r.name} size={22} />
-          <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ display: 'block', fontSize: 12, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</span>
-            <span style={{ display: 'block', fontSize: 11, color: T.faint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</span>
-          </span>
-        </button>;
-      })}
-    </div>}
-  </section>;
+export function MoveMenu({ open, onClose, def, current, onPick, onFunnel, onDelete }: { open: boolean; onClose: () => void; def: PipeDef; current: string; onPick: (s: string) => void; onFunnel?: (f: string | null) => void; onDelete?: () => void }) {
+  const others = def.key === 'leads' && onFunnel ? [{ id: null as string | null, label: 'Leads' }, ...funnels().map((f) => ({ id: f.id as string | null, label: f.label || 'Pipeline' }))].filter((f) => (f.id || 'leads') !== def.id) : [];
+  return <Popover open={open} onClose={onClose} width={240}>
+    <MenuLabel>Move to</MenuLabel>
+    {[...openStages(def), ...finalStages(def)].map((s) => <MenuRow key={s.name} dot={s.color} label={titleOf(s)} hint={s.final === 'lost' ? 'needs a reason' : ''} active={s.name === current} disabled={s.name === current} onClick={() => onPick(s.name)} />)}
+    {others.length > 0 && <><MenuSep /><MenuLabel>Other pipelines</MenuLabel>{others.map((f) => <MenuRow key={f.label} icon="columns" label={f.label} onClick={() => onFunnel!(f.id)} />)}</>}
+    {onDelete && <><MenuSep /><MenuRow icon="trash" danger label="Delete" onClick={onDelete} /></>}
+  </Popover>;
 }

@@ -1,4 +1,5 @@
 import { iso } from './lib';
+import { MY_ID } from '../shell/session';
 
 // Lightweight cross-module bus so integrations (RingCentral / Email / FMCSA /
 // Pipelines) can push real tasks into the Tasks workspace. Pushed tasks are
@@ -22,7 +23,7 @@ export const withdrawnIds = () => withdrawn.slice();
 export function makeTask(p: any) {
   const now = iso(new Date());
   return {
-    id: 'ext' + Date.now() + '_' + (_n++), title: '', description: '', status: 'todo', assignee: 'NP',
+    id: 'ext' + Date.now() + '_' + (_n++), title: '', description: '', status: 'todo', assignee: MY_ID,
     priority: 'normal', due: null, start: null, relatedType: null, related: null, carrier: null,
     source: 'automation', tags: [], checklist: [], subtasks: [], comments: [], attachments: [], watching: false,
     createdBy: 'Automation', createdDate: now, activity: [{ id: 'a0', text: 'created this task', who: 'Automation', time: now }],
@@ -52,6 +53,9 @@ export function removeExternalTasks(ids: string[]) {
 const goneListeners = new Set<(ids: string[]) => void>();
 /** Notified when pushed tasks are withdrawn (so an open Tasks page drops them). */
 export function subscribeWithdrawn(l: (ids: string[]) => void) { goneListeners.add(l); return () => { goneListeners.delete(l); }; }
+
+/** Forget pushed tasks once the saved list holds them. */
+export function clearExternal() { pushed = []; save(); }
 
 /** All tasks pushed through the bus, newest first. */
 export function externalTasks() { return pushed.slice(); }

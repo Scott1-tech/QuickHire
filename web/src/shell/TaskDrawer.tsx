@@ -2,6 +2,7 @@
    (it used to show a separate static list). Tick a task here and it's done
    everywhere, logged on the linked driver/lead timeline, and undoable. */
 import React from 'react';
+import { MY_ID } from './session';
 import { Hover } from '../lib/dc';
 import { T, Icon, CheckCircle, dueInfo, Avatar, SegTabs } from '../tasks/lib';
 import { nameOf } from '../tasks/data';
@@ -13,7 +14,7 @@ import { appNav } from './nav';
 import { requestIntent } from './intents';
 import { usePersistentState } from './prefs';
 
-const ME = 'NP';
+const ME = MY_ID;
 const GROUPS: [string, string, string][] = [['overdue', 'Overdue', '#C62820'], ['today', 'Today', '#0066CC'], ['tomorrow', 'Tomorrow', '#5856D6'], ['week', 'This week', '#6E6E73']];
 
 /** Open tasks of mine due today or overdue — the top-bar badge count. */

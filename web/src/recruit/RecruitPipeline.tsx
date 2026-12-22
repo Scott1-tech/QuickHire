@@ -3,6 +3,7 @@
    close / archive with a required reason, and the lead stage editor.
    The Leads board itself now lives in Pipelines (src/pipes). */
 import React from 'react';
+import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { Modal, Field, Input, Select, Textarea, primaryBtn, ghostBtn, Toggle } from '../esign/ui';
@@ -18,7 +19,7 @@ export function RecruitModals({ modal, onClose, toast, onOpen }: any) {
     const set = (key: string, val: any) => setV((s: any) => ({ ...s, [key]: val }));
     const submit = (force = false) => {
       if (!v.name.trim() || !v.phone.trim()) { toast('Name and phone are required', 'error'); return; }
-      const res = (isAnna ? svc.annaIntake({ ...v, force }) : svc.addLead(v, { force }));
+      const res = (isAnna ? svc.annaIntake({ ...v, force }) : svc.addLead({ ...v, ...(modal.stageName ? { stageName: modal.stageName } : {}), ...(modal.funnel ? { funnel: modal.funnel } : {}) }, { force }));
       if ((res as any).blocked) { toast('Blocked — this driver is Do-Not-Contact', 'error'); return; }
       if ((res as any).boomerang) { setDupe({ ...(res as any).dupe, boomerang: true }); return; }
       if ((res as any).duplicate) { setDupe((res as any).dupe); return; }
@@ -72,7 +73,7 @@ export function RecruitModals({ modal, onClose, toast, onOpen }: any) {
   }
   if (k === 'nextAction') {
     const l = svc.lead(modal.id);
-    const [v, setV] = React.useState({ title: l?.nextAction?.title || '', assignee: l?.nextAction?.assignee || 'NP', due: '', priority: 'normal' });
+    const [v, setV] = React.useState({ title: l?.nextAction?.title || '', assignee: l?.nextAction?.assignee || MY_ID, due: '', priority: 'normal' });
     return <Modal title="Set next action" subtitle={l?.name} width={460} onClose={onClose} footer={<><Hover as="button" onClick={onClose} style={ghostBtn} hover={{ background: 'rgba(0,0,0,0.04)' }}>Cancel</Hover><Hover as="button" onClick={() => { if (!v.title.trim()) { toast('Add a title', 'error'); return; } svc.setNextAction(modal.id, { ...v, status: 'open', due: v.due || null }); toast('Next action set', 'success'); onClose(); }} style={primaryBtn} hover={{ background: '#0066D6' }}>Save</Hover></>}>
       <Field label="Action"><Select value={v.title} onChange={(x: string) => setV({ ...v, title: x })} options={['Call driver', 'Send document request', 'Follow up tomorrow', 'Waiting for driver response', 'Review documents', 'Send offer', 'Archive'].map((o: string) => ({ value: o, label: o }))} /></Field>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>

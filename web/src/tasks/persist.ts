@@ -5,7 +5,8 @@
    The list = the saved list (or the seed on first run) + any task pushed
    through the bus since, minus tasks an Undo withdrew. */
 import { SEED_TASKS } from './data';
-import { externalTasks, withdrawnIds, subscribeTasks, subscribeWithdrawn } from './bus';
+import { session } from '../shell/session';
+import { externalTasks, withdrawnIds, subscribeTasks, subscribeWithdrawn, clearExternal } from './bus';
 
 const LS = 'qh_tasks_v1';
 const MAX = 600;
@@ -41,7 +42,17 @@ export function patchTask(id: string, patch: any): any | null {
 export function subscribeTaskList(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 
 // tasks pushed by other modules (phone callbacks, pipelines, Create menu) count right away
-subscribeTasks(() => listeners.forEach((l) => l()));
+const remote = new Set<(list: any[]) => void>();
+subscribeTasks(() => {
+  // with a shared workspace they join the saved list at once, so teammates get them too
+  if (session) { const list = loadTasks(); clearExternal(); saveTasks(list); } else listeners.forEach((l) => l());
+});
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => {
+  if (e.key !== LS || !e.newValue) return;
+  cache = read(); remote.forEach((l) => l(loadTasks())); listeners.forEach((l) => l());
+});
+/** The saved list was replaced by another tab or a teammate. */
+export function subscribeRemoteTasks(l: (list: any[]) => void) { remote.add(l); return () => { remote.delete(l); }; }
 subscribeWithdrawn(() => listeners.forEach((l) => l()));
 
 /** Test helper. */

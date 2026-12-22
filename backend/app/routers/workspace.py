@@ -3,6 +3,7 @@ import json
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from .. import messaging
 from .. import workspace as ws
 from ..db import async_session
 from ..deps import require_user
@@ -70,6 +71,21 @@ async def download(bid: str, _user=Depends(require_user)):
     if not b:
         raise error(404, "File not found")
     return file_response(b.bytes, b.type, b.id)
+
+
+@router.post("/api/messages/sms")
+async def send_sms(request: Request, user=Depends(require_user)):
+    try:
+        b = await request.json()
+        to, body = str(b["to"]).strip()[:40], str(b["body"]).strip()[:1600]
+    except (ValueError, KeyError, TypeError):
+        raise error(400, "Send a phone number and a message")
+    if not to or not body:
+        raise error(400, "Send a phone number and a message")
+    res = await messaging.deliver_sms(to, body)
+    if not res.get("sent"):
+        raise error(502, res.get("reason") or "The message could not be sent")
+    return {"sent": True}
 
 
 async def read_limited(request: Request, limit: int) -> bytes:

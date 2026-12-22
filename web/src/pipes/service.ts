@@ -3,6 +3,7 @@
    bulk actions and the e-sign completion listener. Every change is logged on
    the record timeline (and mirrored to the global activity log by the stores). */
 import { store as rStore, svc as rSvc, norm } from '../recruit/store';
+import { api, MY_ID, session } from '../shell/session';
 import { store as hStore, svc as hSvc } from '../hire/store';
 import { svc as shellSvc } from '../shell/store';
 import { addExternalTask, makeTask, removeExternalTasks } from '../tasks/bus';
@@ -11,8 +12,9 @@ import {
 } from './stages';
 import {
   buildPipes, stageOf, kindOf, pipeOfDriver, suggestedNextStep, nextStepOf, CheckAction, HANDOFF_TO_ACTIVE,
-  isConverted, fmtDay, DAY, tenureDays,
+  isConverted, fmtDay, DAY, tenureDays, PipeDef, openStages, titleOf,
 } from './lifecycle';
+import { getConfig, setConfig, funnels, dropStage, removeFunnel, stageTitle } from './config';
 
 const nowIso = () => new Date().toISOString();
 const isoDay = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -23,6 +25,23 @@ export interface ActionResult { ok: boolean; message: string; kind?: 'success' |
 
 /* ───────── reads ───────── */
 export const pipes = () => buildPipes(rStore.stages);
+/** The definition a page works with: one pipeline, or an extra lead pipeline.
+    A hidden stage comes back while someone is still in it. */
+export function pipeDef(pipe: PipeKey, funnel?: string | null): PipeDef {
+  const P = pipes(); const base = P[pipe];
+  const cfg = funnel ? getConfig()[funnel] : null;
+  const def: PipeDef = cfg ? { ...base, id: funnel!, label: cfg.label || 'Pipeline', color: cfg.color || base.color,
+    stages: [...(cfg.stages || []).map((s) => ({ name: s.key, title: s.title, color: s.color || base.color, maxDays: s.maxDays || 0, hidden: s.hidden, custom: true })), ...base.stages.filter((s) => s.final)] } : base;
+  const here = new Set(recordsIn(pipe, funnel).map((r) => stageOf(pipe, r)));
+  return { ...def, stages: def.stages.map((s) => (s.hidden && !s.final && here.has(s.name) && (cfg || !isFunnelStage(s.name)) ? { ...s, hidden: false } : s)) };
+}
+const isFunnelStage = (key: string) => funnels().some((f) => f.stages?.some((s) => s.key === key));
+/** Records on one board. Leads whose extra pipeline was deleted fall back to Leads. */
+export function recordsIn(pipe: PipeKey, funnel?: string | null): any[] {
+  const rows = records(pipe); if (pipe !== 'leads') return rows;
+  const live = getConfig();
+  return rows.filter((r) => (r.funnel && live[r.funnel] ? r.funnel : null) === (funnel || null));
+}
 export function records(pipe: PipeKey): any[] {
   if (pipe === 'leads') return rStore.leads.filter((l: any) => !l.archived && l.stageName !== LEAD_STAGE.TO_HIRING && l.stageName !== LEAD_STAGE.ARCHIVED && !l.convertedTo);
   return hStore.drivers.filter((d: any) => !d.archived && pipeOfDriver(d) === pipe);
@@ -68,7 +87,7 @@ const touch = (pipe: PipeKey) => (pipe === 'leads' ? rSvc.touch() : hSvc.touch()
 function ensureNextStep(pipe: PipeKey, r: any, stage: string) {
   if (nextStepOf(pipe, r)) return;
   const n = { title: suggestedNextStep(stage), due: new Date(Date.now() + DAY).toISOString(), status: 'open' };
-  if (pipe === 'leads') r.nextAction = { ...n, assignee: r.ownerId || 'NP', priority: 'normal' };
+  if (pipe === 'leads') r.nextAction = { ...n, assignee: r.ownerId || MY_ID, priority: 'normal' };
   else r.nextStep = n;
 }
 
@@ -80,7 +99,7 @@ export function moveRecord(pipe: PipeKey, id: string, stage: string, opts: MoveO
   const r = record(pipe, id);
   if (!r) return { ok: false, message: 'Record not found', kind: 'danger' };
   const from = stageOf(pipe, r);
-  if (from === stage) return { ok: false, message: 'Already in ' + stage, kind: 'info' };
+  if (from === stage) return { ok: false, message: 'Already in ' + stageTitle(stage), kind: 'info' };
   const s = snap(kindOf(pipe), id);
   const detail = [opts.reason ? `Reason: ${opts.reason}` : '', opts.note || '', opts.override?.length ? `Moved with open requirements: ${opts.override.join(', ')}` : ''].filter(Boolean).join(' · ');
   if (pipe === 'leads') {
@@ -98,14 +117,14 @@ export function moveRecord(pipe: PipeKey, id: string, stage: string, opts: MoveO
     if (from === ACTIVE_STAGE.AT_RISK && stage === ACTIVE_STAGE.ACTIVE) r.riskReason = '';
     if (stage === ACTIVE_STAGE.LEAVE) r.returnDate = null;
     if (!(stage === ACTIVE_STAGE.FIRST90)) ensureNextStep(pipe, r, stage);
-    hSvc.log(id, 'stage', `Moved: ${from} → ${stage}`, stage === ACTIVE_STAGE.AT_RISK ? `Risk: ${r.riskReason}${opts.note ? ' — ' + opts.note : ''}` : detail);
+    hSvc.log(id, 'stage', `Moved: ${stageTitle(from)} → ${stageTitle(stage)}`, stage === ACTIVE_STAGE.AT_RISK ? `Risk: ${r.riskReason}${opts.note ? ' — ' + opts.note : ''}` : detail);
   } else {
     r.inactiveStage = stage; r.inactiveStageSince = nowIso();
     if (stage === INACTIVE_STAGE.DNR) { r.rehireEligible = false; r.dnrReason = opts.reason || 'Other'; }
     else ensureNextStep(pipe, r, stage);
-    hSvc.log(id, 'stage', `Moved: ${from} → ${stage}`, detail);
+    hSvc.log(id, 'stage', `Moved: ${stageTitle(from)} → ${stageTitle(stage)}`, detail);
   }
-  return { ok: true, message: `${r.name} → ${stage}`, kind: 'success', undo: undoable(`Moved ${r.name} to ${stage}`, [s]) };
+  return { ok: true, message: `${r.name} → ${stageTitle(stage)}`, kind: 'success', undo: undoable(`Moved ${r.name} to ${stageTitle(stage)}`, [s]) };
 }
 
 /* ───────── handoffs ───────── */
@@ -130,13 +149,13 @@ export function leadToHiring(leadId: string): ActionResult {
     else { hSvc.log(existing.id, 'lifecycle', 'Linked to lead', `${l.source} lead linked to this ${pipeOfDriver(existing)} record`); msg = `${l.name} is already in ${pipeOfDriver(existing) === 'active' ? 'Active' : 'Hiring'} — linked`; }
   } else {
     const d = hSvc.addDriver({
-      name: l.name, phone: l.phone, email: l.email || `${l.name.toLowerCase().replace(/[^a-z]/g, '.')}@example.com`, carrier: l.carrier || 'GRAND ONE LLC', position: 'Company Driver',
-      cdlClass: cdlClassOf(l.licenseType), ownerName: recruiterName(l.ownerId), experienceYears: +l.experienceYears || 0, location: l.location || '', source: l.source, lane: l.lane || '',
+      name: l.name, phone: l.phone, email: l.email || '', carrier: l.carrier || 'GRAND ONE LLC', position: 'Company Driver',
+      cdlClass: l.licenseType ? cdlClassOf(l.licenseType) : '', ownerName: recruiterName(l.ownerId), experienceYears: l.experienceYears ?? null, location: l.location || '', source: l.source, lane: l.lane || '',
       leadId: l.id, lifecycle: 'hiring', example: !!l.example, score: l.score || 70,
       nextStep: { title: suggestedNextStep(HIRING_STAGE.APPLICATION), due: new Date(Date.now() + DAY).toISOString(), status: 'open' },
     }, HIRING_STAGE.APPLICATION);
     driverId = d.id; created = true;
-    hSvc.log(d.id, 'lifecycle', 'Lead → Hiring', `From ${l.source} lead · recruiter ${recruiterName(l.ownerId)} · CDL ${l.licenseType || 'Class A'}, ${l.experienceYears || 0} yrs`);
+    hSvc.log(d.id, 'lifecycle', 'Lead → Hiring', `From ${l.source} lead · recruiter ${recruiterName(l.ownerId)} · CDL ${l.licenseType || 'not given'}, ${l.experienceYears ?? '?'} yrs`);
     msg = `${l.name} moved to Hiring · Application`;
   }
   l.convertedTo = driverId; l.convertedAt = nowIso();
@@ -247,6 +266,13 @@ export function call(pipe: PipeKey, id: string): ActionResult {
 export function text(pipe: PipeKey, id: string, body: string): ActionResult {
   const r = record(pipe, id); if (!r) return { ok: false, message: 'Not found', kind: 'danger' };
   if (!body.trim()) return { ok: false, message: 'Write a message first', kind: 'warning' };
+  if (session) {
+    // really sent, through the server's Twilio number
+    if (pipe === 'leads' && r.consent?.doNotContact) return { ok: false, message: `${r.name} is Do-Not-Contact`, kind: 'danger' };
+    if (!session.sms) return { ok: false, message: 'Texting isn’t connected yet. Add your Twilio number on the server first.', kind: 'warning' };
+    if (!r.phone) return { ok: false, message: `${r.name} has no phone number`, kind: 'warning' };
+    api('POST', '/messages/sms', { to: r.phone, body }).catch((e) => { logOn(pipe, id, 'text', 'Text was not delivered', e.message); shellSvc.notify('action', `Text to ${r.name} was not delivered`, e.message); });
+  }
   if (pipe === 'leads') { const res = rSvc.logComm(id, { channel: 'sms', direction: 'outbound', outcome: 'sent', note: body }); if ((res as any)?.blocked) return { ok: false, message: `${r.name} is Do-Not-Contact`, kind: 'danger' }; }
   else { r.lastContactAt = nowIso(); hSvc.log(id, 'text', `Text to ${r.name}`, body); }
   return { ok: true, message: `Text sent to ${r.name.split(' ')[0]}`, kind: 'success' };
@@ -299,7 +325,7 @@ export function runAction(pipe: PipeKey, id: string, a: CheckAction): ActionResu
 export function setNextStep(pipe: PipeKey, id: string, title: string, dueIso?: string | null): ActionResult {
   const r = record(pipe, id); if (!r || !title.trim()) return { ok: false, message: 'Add a title', kind: 'warning' };
   const due = dueIso || new Date(Date.now() + DAY).toISOString();
-  if (pipe === 'leads') rSvc.setNextAction(id, { title, due, status: 'open', assignee: r.ownerId || 'NP', priority: 'normal' });
+  if (pipe === 'leads') rSvc.setNextAction(id, { title, due, status: 'open', assignee: r.ownerId || MY_ID, priority: 'normal' });
   else { r.nextStep = { title, due, status: 'open' }; hSvc.log(id, 'task', `Next step: ${title}`, `Due ${fmtDay(due)}`); }
   return { ok: true, message: 'Next step set', kind: 'success' };
 }
@@ -311,7 +337,7 @@ export function completeNextStep(pipe: PipeKey, id: string): ActionResult {
 }
 export function addTask(pipe: PipeKey, id: string, p: { title: string; due?: string | null; priority?: string; assignee?: string }): ActionResult {
   const r = record(pipe, id); if (!r || !p.title.trim()) return { ok: false, message: 'Add a task title', kind: 'warning' };
-  const assignee = p.assignee || (pipe === 'leads' ? r.ownerId : recruiterId(r.ownerName)) || 'NP';
+  const assignee = p.assignee || (pipe === 'leads' ? r.ownerId : recruiterId(r.ownerName)) || MY_ID;
   const due = p.due || isoDay(Date.now() + DAY);
   const t = addExternalTask(makeTask({ title: p.title, due, priority: p.priority || 'normal', relatedType: pipe === 'leads' ? 'candidate' : 'driver', related: r.name, carrier: r.carrier || null, assignee, source: 'candidate', createdBy: recruiterName(assignee), tags: ['Follow-up'] }));
   const dueIso = new Date(due + 'T09:00:00').toISOString();
@@ -337,11 +363,68 @@ export function assign(pipe: PipeKey, id: string, ownerId: string) {
   hSvc.log(id, 'assignment', `Reassigned ${from} → ${r.ownerName}`);
 }
 
+/* ───────── pipeline editing ───────── */
+/** Move a lead to another lead pipeline (null = the main Leads pipeline). */
+export function moveToFunnel(id: string, funnel: string | null): ActionResult {
+  const l = rSvc.lead(id); if (!l) return { ok: false, message: 'Lead not found', kind: 'danger' };
+  const s = snap('lead', id); const def = pipeDef('leads', funnel); const first = openStages(def)[0];
+  if (!first) return { ok: false, message: `${def.label} has no stages yet`, kind: 'warning' };
+  if (funnel) l.funnel = funnel; else delete l.funnel;
+  l.stageName = first.name; l.stageSince = nowIso();
+  rSvc.logEvent(id, 'stage', `Moved to the ${def.label} pipeline`, titleOf(first));
+  return { ok: true, message: `${l.name} → ${def.label}`, kind: 'success', undo: undoable(`Moved ${l.name} to ${def.label}`, [s]) };
+}
+function setStageRaw(pipe: PipeKey, r: any, stage: string) {
+  if (pipe === 'leads') { r.stageName = stage; r.stageSince = nowIso(); }
+  else if (pipe === 'hiring') { r.stage = stage; r.stageSince = nowIso(); }
+  else if (pipe === 'active') { r.activeStage = stage; r.activeSince = nowIso(); }
+  else { r.inactiveStage = stage; r.inactiveStageSince = nowIso(); }
+}
+/** Take a stage off the board; whoever is in it moves to `target`. */
+export function deleteStage(def: PipeDef, key: string, target?: string): ActionResult {
+  const before = getConfig(); const st = def.stages.find((s) => s.name === key);
+  const inside = recordsIn(def.key, def.id === def.key ? null : def.id).filter((r) => stageOf(def.key, r) === key);
+  if (inside.length && !target) return { ok: false, message: 'Choose where to move the people in this stage', kind: 'warning' };
+  if (openStages(def).length < 2) return { ok: false, message: 'A pipeline needs at least one stage', kind: 'warning' };
+  const snaps = inside.map((r) => snap(kindOf(def.key), r.id));
+  inside.forEach((r) => { setStageRaw(def.key, r, target!); logOn(def.key, r.id, 'stage', `Moved: ${titleOf(st)} → ${stageTitle(target!)}`, 'Stage removed from the pipeline'); });
+  dropStage(def.id, def.stages.filter((s) => !s.final && (def.id !== def.key || !isFunnelStage(s.name))), key);
+  if (inside.length) touch(def.key);
+  return { ok: true, message: `“${titleOf(st)}” removed`, kind: 'success', undo: undoable(`Removed stage ${titleOf(st)}`, snaps, () => setConfig(before)) };
+}
+/** Delete an extra pipeline; its leads go to the first stage of Leads. */
+export function deleteFunnel(id: string): ActionResult {
+  const before = getConfig(); const label = before[id]?.label || 'Pipeline';
+  const inside = recordsIn('leads', id); const snaps = inside.map((r) => snap('lead', r.id));
+  const first = openStages(pipeDef('leads'))[0].name;
+  inside.forEach((r) => { delete r.funnel; setStageRaw('leads', r, first); logOn('leads', r.id, 'stage', `Moved to Leads — the ${label} pipeline was deleted`); });
+  removeFunnel(id); touch('leads');
+  return { ok: true, message: `${label} deleted${inside.length ? ` · ${inside.length} moved to Leads` : ''}`, kind: 'success', undo: undoable(`Deleted ${label}`, snaps, () => setConfig(before)) };
+}
+export function removeRecord(pipe: PipeKey, id: string): ActionResult {
+  const s = snap(kindOf(pipe), id); if (!s) return { ok: false, message: 'Not found', kind: 'danger' };
+  if (pipe === 'leads') rSvc.remove(id); else hSvc.remove(id);
+  shellSvc.logActivity('system', `Deleted ${s.data.name} from ${pipes()[pipe].label}`);
+  return { ok: true, message: `${s.data.name} deleted`, kind: 'success', undo: undoable(`Deleted ${s.data.name}`, [s]) };
+}
+/** Change plain fields from the record card. */
+export function updateRecord(pipe: PipeKey, id: string, patch: any) { if (pipe === 'leads') rSvc.update(id, patch); else hSvc.update(id, patch); }
+/** Add a note to the timeline. */
+export function addNote(pipe: PipeKey, id: string, text: string): ActionResult { if (text.trim()) logOn(pipe, id, 'note', 'Note', text.trim()); return { ok: true, message: 'Note added', kind: 'success' }; }
+/** Reschedule (or plan) the next step. */
+export function planNext(pipe: PipeKey, id: string, title: string, due: Date): ActionResult {
+  const r = record(pipe, id); if (!r) return { ok: false, message: 'Not found', kind: 'danger' };
+  const s = snap(kindOf(pipe), id); const n = { title, due: due.toISOString(), status: 'open' };
+  if (pipe === 'leads') r.nextAction = { ...(r.nextAction || {}), ...n, assignee: r.ownerId || MY_ID, priority: r.nextAction?.priority || 'normal' }; else r.nextStep = n;
+  logOn(pipe, id, 'task', `Planned: ${title}`, `Due ${fmtDay(n.due)}`);
+  return { ok: true, message: `${r.name}: ${title} · ${fmtDay(n.due)}`, kind: 'success', undo: undoable(`Planned ${title}`, [s]) };
+}
+
 /* ───────── bulk ───────── */
 export function bulkMove(pipe: PipeKey, ids: string[], stage: string, opts: MoveOpts = {}): ActionResult {
   const undos: Undoable[] = []; let n = 0;
   ids.forEach((id) => { const res = moveRecord(pipe, id, stage, opts); if (res.ok && res.undo) { undos.push(res.undo); n++; } });
-  return { ok: n > 0, message: `${n} moved to ${stage}`, kind: n ? 'success' : 'info', undo: { label: `Moved ${n} to ${stage}`, undo: () => undos.slice().reverse().forEach((u) => u.undo()) } };
+  return { ok: n > 0, message: `${n} moved to ${stageTitle(stage)}`, kind: n ? 'success' : 'info', undo: { label: `Moved ${n} to ${stage}`, undo: () => undos.slice().reverse().forEach((u) => u.undo()) } };
 }
 export function bulkAssign(pipe: PipeKey, ids: string[], ownerId: string): ActionResult {
   const snaps = ids.map((id) => snap(kindOf(pipe), id));

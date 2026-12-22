@@ -2,6 +2,8 @@
    with evidence (numbers + the comparison they are measured against), the
    affected records, the impact and one suggested fix. No store access, no side
    effects: the same dataset always yields the same issues (ids are stable). */
+import { stageKey } from '../pipes/config';
+import { MY_ID, MY_NAME } from '../shell/session';
 import { activeRecipients, isExpiringSoon, IN_FLIGHT } from '../esign/model';
 import {
   buildPipes, leadAttempts, nextStepOf, recordSla, stageOf, daysInStage, stageDef, readyToAdvance, nextStageOf,
@@ -54,12 +56,12 @@ export function makeCtx(ds: Dataset, cfg: Thresholds = THRESHOLDS): Ctx {
 /* ───────── helpers ───────── */
 const ref = (kind: 'lead' | 'driver', r: any, detail?: string): RecordRef => ({ kind, id: r.id, name: r.name, example: !!r.example, detail });
 const pipeKind = (pipe: PipeKey): 'lead' | 'driver' => (pipe === 'leads' ? 'lead' : 'driver');
-const ownerOf = (kind: 'lead' | 'driver', r: any) => (kind === 'lead' ? r.ownerId || 'NP' : recruiterIdFromName(r.ownerName || 'Nina Patel'));
+const ownerOf = (kind: 'lead' | 'driver', r: any) => (kind === 'lead' ? r.ownerId || MY_ID : recruiterIdFromName(r.ownerName || MY_NAME));
 const soleOwner = (ids: string[]) => { const u = [...new Set(ids.filter(Boolean))]; return u.length === 1 ? u[0] : null; };
 const names = (rs: { name: string }[], n = 3) => rs.length <= n ? rs.map((r) => r.name).join(', ') : `${rs.slice(0, n).map((r) => r.name).join(', ')} and ${rs.length - n} more`;
 const dayFmt = (t: number) => new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const isoDay = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const MANAGER = RECRUITERS.find((r) => r.id === 'SP')?.id || 'SP';
+const MANAGER = (RECRUITERS.find((r) => r.role === 'manager') || RECRUITERS.find((r) => r.role === 'owner') || RECRUITERS[0]).id;
 
 interface Draft { scope: string; severity: Severity; category: Category; title: string; evidence: string[]; affected: RecordRef[]; impact: string; fix: SuggestedFix; more?: SuggestedFix[]; ownerId?: string | null; example?: boolean; fp: (string | number | null | undefined)[] }
 function mk(ruleId: string, d: Draft, now: number): Issue {
@@ -274,7 +276,7 @@ const RULES: Rule[] = [
       evidence: [...xs.slice(0, 4).map((m, i) => `${recs[i]?.name || formatPhone(m.number)} called ${fmtAge(m.at, c.now)} ago — no call or text back yet.`), `Target: call back within ${missedReturnMin} min.`],
       affected: xs.map((m, i) => (recs[i] ? ref(m.recordKind as 'lead' | 'driver', recs[i], `Missed ${fmtAge(m.at, c.now)} ago`) : { kind: 'lead' as const, id: m.id, name: formatPhone(m.number) })),
       impact: 'A driver who calls in is the warmest lead you have; unreturned calls are usually lost to another carrier.',
-      fix: xs.length === 1 && first ? callFix(xs[0].recordKind as 'lead' | 'driver', first, `Call ${firstName(first.name)} back`) : tasksFix(`Create ${xs.length} callback tasks`, xs.map((m, i) => recs[i] ? taskFor(m.recordKind as 'lead' | 'driver', recs[i], `Call back ${recs[i].name} (missed call)`, { priority: 'high', due: isoDay(c.now) }) : { kind: null, id: null, name: formatPhone(m.number), title: `Call back ${formatPhone(m.number)} (missed call)`, assignee: m.recruiterId || 'NP', priority: 'high' })),
+      fix: xs.length === 1 && first ? callFix(xs[0].recordKind as 'lead' | 'driver', first, `Call ${firstName(first.name)} back`) : tasksFix(`Create ${xs.length} callback tasks`, xs.map((m, i) => recs[i] ? taskFor(m.recordKind as 'lead' | 'driver', recs[i], `Call back ${recs[i].name} (missed call)`, { priority: 'high', due: isoDay(c.now) }) : { kind: null, id: null, name: formatPhone(m.number), title: `Call back ${formatPhone(m.number)} (missed call)`, assignee: m.recruiterId || MY_ID, priority: 'high' })),
       ownerId: soleOwner(xs.map((m) => m.recruiterId)), fp: xs.map((m) => m.id),
     }, c.now)];
   } },
@@ -458,7 +460,7 @@ const RULES: Rule[] = [
       for (const a of r.activities || []) {
         if (a.type !== 'stage' || ts(a.at) < since) continue;
         const m = String(a.title || '').match(/^Moved: (.+) → (.+)$/); if (!m) continue;
-        const i = order.indexOf(m[1]), j = order.indexOf(m[2]);
+        const i = order.indexOf(stageKey(m[1])), j = order.indexOf(stageKey(m[2]));
         if (i >= 0 && j >= 0 && j < i) moves.push({ kind, r, from: m[1], to: m[2], at: ts(a.at), by: a.user || '' });
       }
     };
@@ -588,7 +590,7 @@ const RULES: Rule[] = [
       evidence: xs.slice(0, 4).map((x) => `${x.r?.name || x.e.driverName} declined “${x.e.title}” ${fmtAge(x.at, c.now)} ago — reason: “${x.e.declineReason || x.r?.declineReason || 'not given'}”.`),
       affected: xs.map((x) => (x.d ? ref('driver', x.d, `Declined: ${x.e.declineReason || x.r?.declineReason || '—'}`) : { kind: 'envelope' as const, id: x.e.id, name: x.e.title })),
       impact: 'A decline with a reason is a negotiation, not a no — a same-day call recovers many of them.',
-      fix: first.d ? callFix('driver', first.d, `Call ${firstName(first.d.name)} about it`) : tasksFix('Create follow-up task', [{ kind: null, id: null, name: first.e.driverName, title: `Follow up on declined ${first.e.title}`, assignee: 'NP', priority: 'high' }]),
+      fix: first.d ? callFix('driver', first.d, `Call ${firstName(first.d.name)} about it`) : tasksFix('Create follow-up task', [{ kind: null, id: null, name: first.e.driverName, title: `Follow up on declined ${first.e.title}`, assignee: MY_ID, priority: 'high' }]),
       more: xs.filter((x) => x.d).length ? [tasksFix('Create follow-up tasks', xs.filter((x) => x.d).map((x) => taskFor('driver', x.d, `Follow up on declined offer — ${x.d.name} (“${x.e.declineReason || ''}”)`, { priority: 'high', due: isoDay(c.now) })))] : undefined,
       ownerId: soleOwner(xs.map((x) => (x.d ? ownerOf('driver', x.d) : ''))), fp: xs.map((x) => x.e.id),
     }, c.now)];
@@ -745,7 +747,7 @@ const RULES: Rule[] = [
       evidence: xs.map((x) => `${x.d.name} — left for “${x.d.quitReason || 'unknown'}”, last contact ${isFinite(x.last) ? fmtAge(x.last, c.now) + ' ago' : 'never'}; marked eligible for rehire.`),
       affected: xs.map((x) => ref('driver', x.d, `Left: ${x.d.quitReason || '—'}`)),
       impact: 'Former drivers already know the equipment and lanes — rehires onboard faster than new hires.',
-      fix: { label: `Draft ${plural(xs.length, 'win-back text')}`, actionKind: 'smsDrafts', params: { drafts: xs.map((x) => ({ kind: 'driver', id: x.d.id, name: x.d.name, body: `Hi ${firstName(x.d.name)}, it's ${firstName(x.d.ownerName || 'Nina Patel')} at QuickHire. We've made changes${x.d.quitReason ? ` around ${String(x.d.quitReason).toLowerCase()}` : ''} since you left and would love to have you back. Open to a quick call this week?` })) } },
+      fix: { label: `Draft ${plural(xs.length, 'win-back text')}`, actionKind: 'smsDrafts', params: { drafts: xs.map((x) => ({ kind: 'driver', id: x.d.id, name: x.d.name, body: `Hi ${firstName(x.d.name)}, it's ${firstName(x.d.ownerName || MY_NAME)} at QuickHire. We've made changes${x.d.quitReason ? ` around ${String(x.d.quitReason).toLowerCase()}` : ''} since you left and would love to have you back. Open to a quick call this week?` })) } },
       ownerId: soleOwner(xs.map((x) => ownerOf('driver', x.d))), fp: xs.map((x) => x.d.id),
     }, c.now)];
   } },

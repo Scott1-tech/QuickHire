@@ -2,6 +2,7 @@
    exactly what a fix will do (shown in the confirmation dialog) and `run()`
    performs it through the existing stores/services, so every change lands on
    the record timeline, in Tasks, Messages or e-Sign like a manual action. */
+import { MY_ID, MY_NAME } from '../shell/session';
 import * as S from '../pipes/service';
 import { svc as hSvc, store as hStore } from '../hire/store';
 import { svc as rSvc, store as rStore } from '../recruit/store';
@@ -75,7 +76,7 @@ export function run(fix: SuggestedFix, nav: Nav, edits: { drafts?: { body: strin
         if (t.kind && t.id && (t.kind === 'lead' ? rSvc.lead(t.id) : hSvc.driver(t.id))) {
           if (S.addTask(pipeOf(t.kind, t.id), t.id, { title: t.title, due: t.due || tomorrow(), priority: t.priority || 'normal', assignee: t.assignee }).ok) n++;
         } else {
-          addExternalTask(makeTask({ title: t.title, due: t.due || tomorrow(), priority: t.priority || 'normal', assignee: t.assignee || 'NP', related: t.name || null, source: 'automation', tags: ['Follow-up'], createdBy: 'Insights' }));
+          addExternalTask(makeTask({ title: t.title, due: t.due || tomorrow(), priority: t.priority || 'normal', assignee: t.assignee || MY_ID, related: t.name || null, source: 'automation', tags: ['Follow-up'], createdBy: 'Insights' }));
           n++;
         }
       }
@@ -91,7 +92,7 @@ export function run(fix: SuggestedFix, nav: Nav, edits: { drafts?: { body: strin
       (p.drafts || []).forEach((d: any, i: number) => {
         const body = (edits.drafts?.[i]?.body ?? d.body).trim(); if (!body) return;
         const contact = (commsStore().contacts || []).find((c: any) => c.id === d.id);
-        if (contact) commsSvc.sendSms(contact.id, contact.rcNumberId || 'rc1', body, { recruiter: 'Nina Patel' });
+        if (contact) commsSvc.sendSms(contact.id, contact.rcNumberId || 'rc1', body, { recruiter: MY_NAME });
         const res = S.text(d.kind === 'lead' ? 'leads' : pipeOf('driver', d.id), d.id, body);
         if (res.ok) sent++; else blocked++;
       });

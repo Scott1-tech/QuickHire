@@ -16,6 +16,7 @@
    usePhone() hook and localStorage persistence (config, last 200 calls, pending
    wrap-ups, drafts). Config is also synced to the backend when one exists. */
 import React from 'react';
+import { MY_ID, MY_NAME } from '../shell/session';
 import { store as hireStore, svc as hireSvc } from '../hire/store';
 import { store as recruitStore, svc as recruitSvc } from '../recruit/store';
 import { svc as shellSvc } from '../shell/store';
@@ -426,7 +427,7 @@ function handleMissed(c: Call, declined: boolean) {
   logToRecord(c, declined ? 'Declined call' : 'Missed call', `Inbound from ${formatPhone(c.number)} at ${at}`, declined ? 'Declined' : 'Missed');
   const task = addExternalTask(makeTask({
     title: `Call back ${who}`, description: `Suggested after a ${declined ? 'declined' : 'missed'} call at ${at} from ${formatPhone(c.number)}.`,
-    priority: 'high', due: isoDay(new Date()), assignee: 'NP', related: c.name || formatPhone(c.number),
+    priority: 'high', due: isoDay(new Date()), assignee: MY_ID, related: c.name || formatPhone(c.number),
     relatedType: c.recordKind === 'lead' ? 'candidate' : c.recordKind === 'driver' ? 'driver' : null,
     source: 'automation', tags: ['Follow-up', 'Call'], createdBy: 'QuickHire Phone',
   }));
@@ -463,13 +464,13 @@ export function saveWrapUp(id: string, w: WrapUp): { ok: boolean; taskId?: strin
     const task = addExternalTask(makeTask({
       title: `Follow-up call — ${who}`,
       description: `Scheduled for ${when}. Last call: ${label}${c.notes ? ' — ' + c.notes : ''}`,
-      due: isoDay(w.followUpAt), priority: 'normal', assignee: 'NP', related: c.name || formatPhone(c.number),
+      due: isoDay(w.followUpAt), priority: 'normal', assignee: MY_ID, related: c.name || formatPhone(c.number),
       relatedType: c.recordKind === 'lead' ? 'candidate' : c.recordKind === 'driver' ? 'driver' : null,
-      carrier: info?.carrier || null, source: 'manual', tags: ['Follow-up', 'Call'], createdBy: 'Nina Patel',
+      carrier: info?.carrier || null, source: 'manual', tags: ['Follow-up', 'Call'], createdBy: MY_NAME,
     }));
     taskId = String(task.id);
     c.followUp = { at: w.followUpAt.toISOString(), taskId: String(task.id) };
-    if (linked && c.recordKind === 'lead') { const l = recruitSvc.lead(c.recordId!); recruitSvc.setNextAction(c.recordId!, { title: 'Follow-up call', due: w.followUpAt.toISOString(), assignee: l?.ownerId || 'NP', priority: 'normal', status: 'open' }); }
+    if (linked && c.recordKind === 'lead') { const l = recruitSvc.lead(c.recordId!); recruitSvc.setNextAction(c.recordId!, { title: 'Follow-up call', due: w.followUpAt.toISOString(), assignee: l?.ownerId || MY_ID, priority: 'normal', status: 'open' }); }
     else if (linked && c.recordKind === 'driver') hireSvc.log(c.recordId!, 'task', `Task created — ${task.title}`, when);
   }
 

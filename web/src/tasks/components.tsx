@@ -1,4 +1,5 @@
 import React from 'react';
+import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import {
   T, Icon, Avatar, StatusChip, PriorityFlag, SourceChip, TagChip, CheckCircle, Btn, TruckStatusChip,
@@ -319,7 +320,7 @@ export function TaskDetail({ task, onClose }: any) {
 
 /* ============================ NEW TASK MODAL ============================ */
 export function NewTaskModal({ onClose, onCreate, initial }: any) {
-  const [f, setF] = React.useState<any>({ title: '', description: '', relatedType: '', related: '', carrier: '', assignee: 'NP', status: (initial && initial.status) || 'todo', priority: 'normal', due: null, tags: [], checklist: [] as any[] });
+  const [f, setF] = React.useState<any>({ title: '', description: '', relatedType: '', related: '', carrier: '', assignee: MY_ID, status: (initial && initial.status) || 'todo', priority: 'normal', due: null, tags: [], checklist: [] as any[] });
   const [check, setCheck] = React.useState('');
   useEscape(onClose);
   const set = (patch: any) => setF((s: any) => ({ ...s, ...patch }));

@@ -5,6 +5,8 @@
    re-entry. Every action is logged. */
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
+import { customLeadStages, pipeCfg, stageTitle } from '../pipes/config';
+import { TEAM, MY_ID, MY_NAME, session } from '../shell/session';
 import { LEAD_STAGE, LEAD_DEFAULT_STAGES, LEGACY_LEAD_STAGE } from '../pipes/stages';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -12,11 +14,10 @@ const nowIso = () => new Date().toISOString();
 const daysAgo = (d: number) => new Date(Date.now() - d * 864e5).toISOString();
 
 /* ── users / sources / decisions / reasons ── */
-export const USERS = [
-  { id: 'NP', name: 'Nina Patel', carrier: 'GRAND ONE LLC', role: 'recruiter' },
-  { id: 'DR', name: 'Dana Reed', carrier: 'GRAND ONE LLC', role: 'recruiter' },
-  { id: 'SP', name: 'Sam Pike', carrier: 'DT NATIONAL', role: 'manager' },
-];
+type RUser = { id: string; name: string; carrier: string; role: string };
+/** With real accounts everybody works the whole workspace; the example team is split by carrier. */
+export const USERS = TEAM as unknown as RUser[];
+if (!session) TEAM.forEach((u: any) => Object.assign(u, u.id === 'SP' ? { carrier: 'DT NATIONAL', role: 'manager' } : { carrier: 'GRAND ONE LLC', role: 'recruiter' }));
 export const SOURCES = [
   { key: 'anna', label: 'Anna AI', icon: 'sparkles' }, { key: 'manual', label: 'Manual entry', icon: 'pencil' },
   { key: 'website', label: 'Website form', icon: 'externalLink' }, { key: 'referral', label: 'Referral', icon: 'users' },
@@ -90,8 +91,8 @@ const DEFAULT_AUTOMATIONS = [
 /* ── seed ── */
 function mkLead(p: any) {
   const l = {
-    id: uid('lead'), name: p.name, phone: p.phone, email: p.email || '', location: p.location || 'Dallas, TX',
-    licenseType: p.licenseType || 'Class A', experienceYears: p.experienceYears ?? 3, availability: p.availability || 'immediate',
+    id: uid('lead'), name: p.name, phone: p.phone, email: p.email || '', location: p.location ?? 'Dallas, TX',
+    licenseType: p.licenseType ?? 'Class A', experienceYears: p.experienceYears !== undefined ? p.experienceYears : 3, availability: p.availability || 'immediate',
     source: p.source || 'manual', stageName: p.stageName, ownerId: p.ownerId || 'NP', interest: p.interest || 'unknown',
     consent: p.consent || { status: 'not_asked', at: null, channel: null, doNotContact: false },
     nextAction: p.nextAction || { title: 'Call driver', assignee: p.ownerId || 'NP', due: daysAgo(p.overdue ? 1 : -1), priority: 'normal', status: 'open' },
@@ -101,7 +102,7 @@ function mkLead(p: any) {
     carrier: USERS.find((u) => u.id === (p.ownerId || 'NP'))?.carrier || 'GRAND ONE LLC',
     flags: p.flags || [], createdAt: p.createdAt || daysAgo(p.age ?? 2), stageSince: p.stageSince || daysAgo(p.stageAge ?? 1),
     activities: p.activities || [{ id: uid('a'), type: 'lead', title: 'Lead created', detail: `Source: ${p.source || 'manual'}`, at: p.createdAt || daysAgo(p.age ?? 2), user: 'System' }],
-    example: !!p.example, convertedTo: null, convertedAt: null, lostFrom: p.lostFrom || null, lane: p.lane || '',
+    example: !!p.example, convertedTo: null, convertedAt: null, lostFrom: p.lostFrom || null, lane: p.lane || '', ...(p.funnel ? { funnel: p.funnel } : {}),
   } as any;
   if (p.closeReason) { l.closeReason = p.closeReason; l.decision = 'not_acceptable'; }
   l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
@@ -162,6 +163,12 @@ export const store: any = { stages: [], leads: [], automations: [], meta: {} };
 })();
 
 const listeners = new Set<() => void>();
+function hydrate(s: any) { store.leads = s.leads || []; store.stages = s.stages || store.stages; store.automations = s.automations || store.automations; store.meta = s.meta || store.meta; }
+/** Another tab, or a teammate's change arriving through sync. */
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => {
+  if (e.key !== LS || !e.newValue) return;
+  try { hydrate(JSON.parse(e.newValue)); listeners.forEach((l) => l()); } catch { /* ignore */ }
+});
 const emit = () => { persist(); listeners.forEach((l) => l()); };
 export function useRecruit() {
   const [, force] = React.useReducer((x) => x + 1, 0);
@@ -170,7 +177,12 @@ export function useRecruit() {
 }
 
 /* ── helpers ── */
-export const stageByName = (name: string) => store.stages.find((s: any) => s.name === name);
+export const stageByName = (name: string): any => {
+  const c = customLeadStages().find((x) => x.key === name);
+  if (c) return { id: c.key, name, maxDays: c.maxDays || 0, terminal: false, outcome: '' };
+  const s = store.stages.find((x: any) => x.name === name); const days = pipeCfg('leads').stages?.find((x) => x.key === name)?.maxDays;
+  return s && days != null ? { ...s, maxDays: days } : s;
+};
 export function daysInStage(l: any) { return Math.max(0, Math.floor((Date.now() - +new Date(l.stageSince || Date.now())) / 864e5)); }
 export function isOverdue(l: any) { const st = stageByName(l.stageName); if (!st || !st.maxDays) return false; return daysInStage(l) > st.maxDays; }
 export function agingLevel(l: any) { const st = stageByName(l.stageName); if (!st || !st.maxDays) return 'ok'; const d = daysInStage(l); if (d > st.maxDays) return 'over'; if (d >= st.maxDays) return 'warn'; return 'ok'; }
@@ -186,7 +198,7 @@ export function findDuplicate(p: { phone?: string; email?: string; name?: string
 }
 
 function log(l: any, type: string, title: string, detail = '', extra: any = {}) {
-  l.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: extra.user || 'Nina Patel', ...extra });
+  l.activities.unshift({ id: uid('a'), type, title, detail, at: nowIso(), user: extra.user || MY_NAME, ...extra });
   shellSvc.logActivity(type, `${l.name}: ${title}`, detail, { type: 'lead', id: l.id });
 }
 
@@ -203,10 +215,11 @@ export const svc = {
       if (dupe.lead.archived && dupe.lead.canContactAgain) return { boomerang: true, dupe };
       return { duplicate: true, dupe };
     }
-    const l = mkLead({ ...p, stageName: p.stageName || LEAD_STAGE.NEW, createdAt: new Date().toISOString(), stageSince: new Date().toISOString(), nextAction: p.nextAction || { title: 'Call within 5 minutes', assignee: p.ownerId || 'NP', due: new Date().toISOString(), priority: 'high', status: 'open' } });
+    p = { ownerId: MY_ID, ...p };
+    const l = mkLead({ location: '', licenseType: '', experienceYears: null, availability: 'unknown', activities: [], ...p, stageName: p.stageName || LEAD_STAGE.NEW, createdAt: new Date().toISOString(), stageSince: new Date().toISOString(), nextAction: p.nextAction || { title: 'Call within 5 minutes', assignee: p.ownerId || MY_ID, due: new Date().toISOString(), priority: 'high', status: 'open' } });
     if (dupe && opts.force) { l.flags = [...(l.flags || []), 'possible_duplicate']; log(l, 'system', 'Flagged as possible duplicate', `Matches ${dupe.lead.name} on ${dupe.on}`); }
     store.leads.unshift(l);
-    log(l, 'lead', 'Lead created', `Source: ${SOURCES.find((s) => s.key === l.source)?.label || l.source}`, { user: l.source === 'anna' ? 'Anna' : 'Nina Patel' });
+    log(l, 'lead', 'Lead created', `Source: ${SOURCES.find((s) => s.key === l.source)?.label || l.source}`, { user: l.source === 'anna' ? 'Anna' : MY_NAME });
     emit();
     return { lead: l };
   },
@@ -224,7 +237,7 @@ export const svc = {
   moveStage(id: string, stageName: string, opts: any = {}) {
     const l = this.lead(id); if (!l || l.stageName === stageName) return;
     const from = l.stageName; l.stageName = stageName; l.stageSince = nowIso();
-    log(l, 'stage', `Moved: ${from} → ${stageName}`, opts.detail || '');
+    log(l, 'stage', `Moved: ${stageTitle(from)} → ${stageTitle(stageName)}`, opts.detail || '');
     emit();
   },
   assign(id: string, userId: string) { const l = this.lead(id); if (!l) return; const from = l.ownerId; l.ownerId = userId; l.carrier = USERS.find((u) => u.id === userId)?.carrier || l.carrier; log(l, 'assignment', `Reassigned ${USERS.find((u) => u.id === from)?.name || from} → ${USERS.find((u) => u.id === userId)?.name || userId}`); emit(); },
@@ -327,7 +340,7 @@ export const svc = {
     return res;
   },
   /** Advanced Anna recommendations across the funnel. */
-  recommendations(userId = 'NP') {
+  recommendations(userId = MY_ID) {
     const leads = this.visibleLeads(userId).filter((l: any) => !l.archived);
     const recs: any[] = [];
     for (const l of leads) {
@@ -371,7 +384,8 @@ export const svc = {
   },
 
   /* permissions scope */
-  visibleLeads(userId = 'NP') {
+  visibleLeads(userId = MY_ID) {
+    if (session) return store.leads;
     const u = USERS.find((x) => x.id === userId);
     if (!u || u.role === 'admin') return store.leads;
     if (u.role === 'manager') return store.leads.filter((l: any) => l.carrier === u.carrier);

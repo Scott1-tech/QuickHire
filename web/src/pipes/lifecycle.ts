@@ -5,6 +5,8 @@
 import {
   PipeKey, LEAD_STAGE, HIRING_STAGE, ACTIVE_STAGE, INACTIVE_STAGE, ME, recruiterId,
 } from './stages';
+import { MY_ID, MY_NAME } from '../shell/session';
+import { arrangeStages, getConfig, isFunnel, PipesConfig } from './config';
 
 export const DAY = 864e5;
 export const HANDOFF_TO_ACTIVE = 'Start 90-day onboarding';
@@ -18,8 +20,12 @@ export interface StageDef {
   final?: 'lost' | 'handoff';
   to?: PipeKey;
   label?: string; // display label for handoff zones
+  title?: string; // renamed by the team; `name` stays the key
+  hidden?: boolean;
+  custom?: boolean;
 }
-export interface PipeDef { key: PipeKey; label: string; noun: string; color: string; stages: StageDef[] }
+/** `id` is the settings id: the pipeline key, or `fn_…` for an extra lead pipeline. */
+export interface PipeDef { key: PipeKey; id: string; label: string; noun: string; color: string; stages: StageDef[] }
 export interface CheckAction { kind: string; label: string; arg?: any }
 export interface CheckItem { key: string; label: string; done: boolean; action?: CheckAction }
 
@@ -37,44 +43,53 @@ const FALLBACK = ['#5AC8FA', '#007AFF', '#5856D6', '#AF52DE', '#FF9F0A', '#34C75
 
 /** Build the four pipeline definitions. Lead stages come from the (editable)
     recruit store; the other three are fixed lifecycle stages. */
-export function buildPipes(leadStages: any[] = []): Record<PipeKey, PipeDef> {
+export function buildPipes(leadStages: any[] = [], cfg: PipesConfig = getConfig()): Record<PipeKey, PipeDef> {
   const open = leadStages
     .filter((s) => !s.disabled && !s.terminal)
     .sort((a, b) => a.order - b.order)
     .map((s, i) => ({ name: s.name, color: LEAD_COLORS[s.name] || FALLBACK[i % FALLBACK.length], maxDays: +s.maxDays || 0 }));
   const leads: StageDef[] = [
-    ...(open.length ? open : [{ name: LEAD_STAGE.NEW, color: LEAD_COLORS[LEAD_STAGE.NEW], maxDays: 1 }]),
+    ...arrangeStages<StageDef>('leads', open.length ? open : [{ name: LEAD_STAGE.NEW, color: LEAD_COLORS[LEAD_STAGE.NEW], maxDays: 1 }], cfg),
+    // stages of the extra lead pipelines count as open, but are not on this board
+    ...Object.values(cfg).filter((p) => isFunnel(p.id)).flatMap((p) => arrangeStages<StageDef>(p.id, [], cfg).map((x) => ({ ...x, hidden: true }))),
     { name: LEAD_STAGE.NOT_QUALIFIED, color: '#FF3B30', maxDays: 0, final: 'lost' },
     { name: LEAD_STAGE.TO_HIRING, color: PIPE_META.hiring.color, maxDays: 0, final: 'handoff', to: 'hiring', label: 'Move to Hiring' },
   ];
   const hiring: StageDef[] = [
+    ...arrangeStages<StageDef>('hiring', [
     { name: HIRING_STAGE.APPLICATION, color: '#5AC8FA', maxDays: 2 },
     { name: HIRING_STAGE.DOCS, color: '#FF9F0A', maxDays: 5 },
     { name: HIRING_STAGE.OFFER, color: '#5856D6', maxDays: 3 },
     { name: HIRING_STAGE.ORIENTATION, color: '#007AFF', maxDays: 4 },
     { name: HIRING_STAGE.HIRED, color: '#34C759', maxDays: 2 },
+    ], cfg),
     { name: HIRING_STAGE.LOST, color: '#FF3B30', maxDays: 0, final: 'lost' },
     { name: HANDOFF_TO_ACTIVE, color: PIPE_META.active.color, maxDays: 0, final: 'handoff', to: 'active', label: 'Start 90-day onboarding' },
   ];
   const active: StageDef[] = [
+    ...arrangeStages<StageDef>('active', [
     { name: ACTIVE_STAGE.FIRST90, color: '#5AC8FA', maxDays: 90 },
     { name: ACTIVE_STAGE.ACTIVE, color: '#34C759', maxDays: 0 },
     { name: ACTIVE_STAGE.LEAVE, color: '#AF52DE', maxDays: 14 },
     { name: ACTIVE_STAGE.AT_RISK, color: '#FF9F0A', maxDays: 3 },
+    ], cfg),
     { name: ACTIVE_STAGE.QUIT, color: '#FF3B30', maxDays: 0, final: 'handoff', to: 'inactive', label: 'Quit / Terminated' },
   ];
   const inactive: StageDef[] = [
+    ...arrangeStages<StageDef>('inactive', [
     { name: INACTIVE_STAGE.INACTIVE, color: '#8E8E93', maxDays: 30 },
     { name: INACTIVE_STAGE.REENGAGING, color: '#007AFF', maxDays: 14 },
+    ], cfg),
     { name: INACTIVE_STAGE.REAPPLIED, color: PIPE_META.hiring.color, maxDays: 0, final: 'handoff', to: 'hiring', label: 'Re-applied → Hiring' },
     { name: INACTIVE_STAGE.DNR, color: '#FF3B30', maxDays: 0, final: 'lost' },
   ];
-  const mk = (key: PipeKey, stages: StageDef[]): PipeDef => ({ key, ...PIPE_META[key], stages });
+  const mk = (key: PipeKey, stages: StageDef[]): PipeDef => ({ key, id: key, ...PIPE_META[key], ...(cfg[key]?.label ? { label: cfg[key].label! } : {}), stages });
   return { leads: mk('leads', leads), hiring: mk('hiring', hiring), active: mk('active', active), inactive: mk('inactive', inactive) };
 }
 
-export const openStages = (def: PipeDef) => def.stages.filter((s) => !s.final);
+export const openStages = (def: PipeDef) => def.stages.filter((s) => !s.final && !s.hidden);
 export const finalStages = (def: PipeDef) => def.stages.filter((s) => !!s.final);
+export const titleOf = (s?: StageDef | null) => (s ? s.title || s.label || s.name : '');
 export const stageDef = (def: PipeDef, name: string) => def.stages.find((s) => s.name === name);
 
 /* ───────── record accessors ───────── */
@@ -121,7 +136,7 @@ export const SLA_COLORS: Record<SlaLevel, { fg: string; bg: string }> = {
   over: { fg: '#C62820', bg: 'rgba(255,59,48,0.12)' },
 };
 
-export function ownerOf(pipe: PipeKey, r: any): string { return pipe === 'leads' ? (r.ownerId || 'NP') : recruiterId(r.ownerName || 'Nina Patel'); }
+export function ownerOf(pipe: PipeKey, r: any): string { return pipe === 'leads' ? (r.ownerId || MY_ID) : recruiterId(r.ownerName || MY_NAME); }
 
 /* ───────── leads: contact metrics ───────── */
 const isContactAct = (a: any) => !!a && (a.type === 'comm' || a.type === 'anna') && (a.direction === 'outbound' || a.direction === 'inbound');
@@ -269,7 +284,7 @@ export function checklistFor(pipe: PipeKey, stage: string, r: any, now = Date.no
 
 /** Where "Move to next stage" goes from a stage (handoff zones included). */
 export function nextStageOf(def: PipeDef, stage: string): string | null {
-  if (def.key === 'active') return ({ [ACTIVE_STAGE.FIRST90]: ACTIVE_STAGE.ACTIVE, [ACTIVE_STAGE.LEAVE]: ACTIVE_STAGE.ACTIVE, [ACTIVE_STAGE.AT_RISK]: ACTIVE_STAGE.ACTIVE } as Record<string, string>)[stage] || null;
+  if (def.key === 'active') return ({ [ACTIVE_STAGE.FIRST90]: ACTIVE_STAGE.ACTIVE, [ACTIVE_STAGE.LEAVE]: ACTIVE_STAGE.ACTIVE, [ACTIVE_STAGE.AT_RISK]: ACTIVE_STAGE.ACTIVE } as Record<string, string>)[stage] || (stageDef(def, stage)?.custom ? ACTIVE_STAGE.ACTIVE : null);
   const st = stageDef(def, stage);
   if (!st || st.final) return null;
   const open = openStages(def);
@@ -326,7 +341,7 @@ export function planMove(def: PipeDef, r: any, target: string, now = Date.now())
 }
 
 /* ───────── filters ───────── */
-export interface Filters { mine?: boolean; pastSla?: boolean; noNext?: boolean; ready?: boolean; hot?: boolean; recruiter?: string; q?: string }
+export interface Filters { mine?: boolean; pastSla?: boolean; noNext?: boolean; ready?: boolean; hot?: boolean; overdue?: boolean; today?: boolean; recruiter?: string; q?: string; stage?: string; source?: string; added?: number }
 
 export function isHot(pipe: PipeKey, r: any, now = Date.now()): boolean {
   if (pipe === 'leads') return (+r.score || 0) >= 85;
@@ -351,6 +366,10 @@ export function matchesFilters(def: PipeDef, r: any, f: Filters, now = Date.now(
   if (f.pastSla && recordSla(def, r, now) !== 'over') return false;
   if (f.noNext && (!isOpen(def, r) || nextStepOf(pipe, r))) return false;
   if (f.ready && !readyToAdvance(def, r, now)) return false;
+  if (f.stage && f.stage !== 'all' && stageOf(pipe, r) !== f.stage) return false;
+  if (f.source && f.source !== 'all' && r.source !== f.source) return false;
+  if (f.added && daysBetween(r.createdAt || r.appliedAt || r.hireDate || r.inactiveSince, now) >= f.added) return false;
+  if (f.overdue || f.today) { const n = isOpen(def, r) ? nextStepOf(pipe, r) : null; const b = n?.due ? dueBucket(n.due, now) : 'later'; if (!((f.overdue && b === 'overdue') || (f.today && b === 'today'))) return false; }
   if (f.hot && !isHot(pipe, r, now)) return false;
   return true;
 }
@@ -534,3 +553,10 @@ export function fmtShortAgo(iso: string | null | undefined, now = Date.now()): s
   return `${Math.floor(d / 30)}mo ago`;
 }
 export function fmtDay(iso: string | null | undefined) { if (!iso) return '—'; return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+
+/** Overdue is by day: something due at 9:00 today is still "today" at 17:00. */
+export function dueBucket(due: string | null | undefined, now = Date.now()): 'overdue' | 'today' | 'later' {
+  if (!due) return 'later';
+  const d = new Date(due), n = new Date(now); d.setHours(0, 0, 0, 0); n.setHours(0, 0, 0, 0);
+  return d < n ? 'overdue' : +d === +n ? 'today' : 'later';
+}

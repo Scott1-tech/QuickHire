@@ -2,6 +2,7 @@
    goal pacing, root-cause breakdowns, recruiter scorecards, source economics
    and data quality. Every measured value carries `n` (sample size) and `ex`
    (how much of it is example history) so the UI can label it honestly. */
+import { MY_ID, MY_NAME } from '../shell/session';
 import { normalizePhone } from '../phone/number';
 import { buildPipes, isOpen, nextStepOf, recordSla, stageOf, pipeOfDriver, retention90, docsProgress, type PipeDef } from '../pipes/lifecycle';
 import { LEAD_STAGE, RECRUITERS, recruiterId as recruiterIdFromName, type PipeKey } from '../pipes/stages';
@@ -241,12 +242,12 @@ export function openRecordsOf(ds: Pick<Dataset, 'leads' | 'drivers' | 'leadStage
   const out: { pipe: PipeKey; def: PipeDef; r: any; owner: string }[] = [];
   for (const l of ds.leads) {
     if (l.archived || l.convertedTo || l.stageName === LEAD_STAGE.TO_HIRING || l.stageName === LEAD_STAGE.ARCHIVED) continue;
-    if (isOpen(P.leads, l)) out.push({ pipe: 'leads', def: P.leads, r: l, owner: l.ownerId || 'NP' });
+    if (isOpen(P.leads, l)) out.push({ pipe: 'leads', def: P.leads, r: l, owner: l.ownerId || MY_ID });
   }
   for (const d of ds.drivers) {
     if (d.archived) continue;
     const pipe = pipeOfDriver(d);
-    if (isOpen(P[pipe], d)) out.push({ pipe, def: P[pipe], r: d, owner: recruiterIdFromName(d.ownerName || 'Nina Patel') });
+    if (isOpen(P[pipe], d)) out.push({ pipe, def: P[pipe], r: d, owner: recruiterIdFromName(d.ownerName || MY_NAME) });
   }
   return out;
 }
@@ -305,7 +306,7 @@ export function scorecards(ds: Dataset, now: number, days = 7): Scorecard[] {
     const hiresIn = ([a, b]: [number, number]) => f.hires.filter((h) => h.recruiterId === rid && inRange(h.at, a, b));
     const offersIn = ([a, b]: [number, number]) => f.offers.filter((o) => o.recruiterId === rid && inRange(o.at, a, b));
     const hC = hiresIn(cur), hP = hiresIn(prev), oC = offersIn(cur), oP = offersIn(prev), aC = appsIn(cur), aP = appsIn(prev);
-    const ret = retention90(ds.drivers.filter((d) => recruiterIdFromName(d.ownerName || 'Nina Patel') === rid), now);
+    const ret = retention90(ds.drivers.filter((d) => recruiterIdFromName(d.ownerName || MY_NAME) === rid), now);
     const P = pipesFor(ds);
     const pastSla = ownedOpen.filter((o) => recordSla(P[o.pipe], o.r, now) === 'over').length;
     const noNext = ownedOpen.filter((o) => !nextStepOf(o.pipe, o.r)).length;

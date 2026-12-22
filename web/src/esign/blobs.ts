@@ -3,6 +3,7 @@
    envelopes only keep a blob id. Falls back to an in-memory map when IndexedDB
    is unavailable (private mode, tests) so the module never throws. */
 import { uid } from './model';
+import { api, session } from '../shell/session';
 
 const DB = 'qh_esign_blobs';
 const STORE = 'blobs';
@@ -40,15 +41,34 @@ export async function putBlob(bytes: Uint8Array, type = 'application/pdf', id = 
   const copy = bytes.slice();
   mem.set(id, { bytes: copy, type });
   await tx('readwrite', (s) => s.put({ bytes: copy.buffer, type }, id));
+  if (session) uploadBlob(id, copy, type).catch(() => { /* tried again when the envelope is sent */ });
   return id;
 }
+
+const uploads = new Map<string, Promise<void>>();
+/** Copy a document to the shared workspace (once), so teammates and signers can open it. */
+export function uploadBlob(id: string, bytes: Uint8Array, type = 'application/pdf'): Promise<void> {
+  let p = uploads.get(id);
+  if (!p) { p = api('PUT', `/workspace/blobs/${id}`, new Blob([bytes as BlobPart], { type }), { headers: { 'Content-Type': type } }).then(() => {}); uploads.set(id, p); p.catch(() => uploads.delete(id)); }
+  return p;
+}
+type Loader = (id: string) => Promise<Uint8Array | null>;
+/** Where to look for a document this browser does not hold. */
+let remote: Loader | null = session ? async (id) => api<Uint8Array>('GET', `/workspace/blobs/${id}`).catch(() => null) : null;
+export function setRemoteLoader(l: Loader) { remote = l; }
 
 export async function getBlob(id?: string): Promise<{ bytes: Uint8Array; type: string } | null> {
   if (!id) return null;
   const hit = mem.get(id);
   if (hit) return hit;
   const rec: any = await tx('readonly', (s) => s.get(id));
-  if (!rec) return null;
+  if (!rec) {
+    const bytes = await remote?.(id);
+    if (!bytes) return null;
+    const got = { bytes, type: 'application/pdf' }; mem.set(id, got);
+    if (session) await tx('readwrite', (s) => s.put({ bytes: bytes.slice().buffer, type: got.type }, id));
+    return got;
+  }
   const out = { bytes: new Uint8Array(rec.bytes), type: rec.type || 'application/octet-stream' };
   mem.set(id, out);
   return out;

@@ -1,7 +1,7 @@
 import React from 'react';
 import { T, Icon } from '../tasks/lib';
 import { RECRUITERS, recruiterName } from './stages';
-import { PipeDef, stageOf, daysInStage, recordSla, nextStepOf, docsProgress, ownerOf, readyToAdvance, SLA_COLORS, fmtDay } from './lifecycle';
+import { PipeDef, titleOf, stageOf, daysInStage, recordSla, nextStepOf, docsProgress, ownerOf, readyToAdvance, SLA_COLORS, fmtDay } from './lifecycle';
 import { SlaChip, ReadyBadge, PersonAvatar, ExampleTag, SmallBtn, BLUE } from './ui';
 
 export type SortKey = 'name' | 'stage' | 'days' | 'next' | 'docs' | 'score' | 'recruiter';
@@ -63,7 +63,7 @@ export function ListView({ def, rows, sort, onSort, selected, onSelect, onOpen, 
       <span style={{ fontSize: 13, fontWeight: 650, color: '#0066CC', marginRight: 4 }}>{sel} selected</span>
       <select aria-label="Move selected to stage" value="" onChange={(e) => { if (e.target.value) onBulkMove(e.target.value); }} style={selStyle}>
         <option value="">Move to stage…</option>
-        {def.stages.filter((s) => s.final !== 'handoff').map((s) => <option key={s.name} value={s.name}>{s.name}{s.final === 'lost' ? ' (needs reason)' : ''}</option>)}
+        {def.stages.filter((s) => !s.hidden && s.final !== 'handoff').map((s) => <option key={s.name} value={s.name}>{titleOf(s)}{s.final === 'lost' ? ' (needs reason)' : ''}</option>)}
       </select>
       <select aria-label="Reassign selected" value="" onChange={(e) => { if (e.target.value) onBulkAssign(e.target.value); }} style={selStyle}>
         <option value="">Reassign to…</option>
@@ -98,7 +98,7 @@ export function ListView({ def, rows, sort, onSort, selected, onSelect, onOpen, 
                 <span style={{ display: 'block', fontSize: 11.5, color: T.faint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.phone}</span>
               </span>
             </span>
-            <span role="cell" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', minWidth: 0, fontSize: 12.5 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: st?.color || '#8E8E93', flex: 'none' }} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stage}</span>{readyToAdvance(def, r, now) && <ReadyBadge />}</span>
+            <span role="cell" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 10px', minWidth: 0, fontSize: 12.5 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: st?.color || '#8E8E93', flex: 'none' }} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{titleOf(st) || stage}</span>{readyToAdvance(def, r, now) && <ReadyBadge />}</span>
             <span role="cell" style={{ padding: '0 10px' }}>{st?.final ? <span style={{ fontSize: 12, color: T.faint }}>—</span> : <SlaChip days={days} level={sla} />}</span>
             <span role="cell" style={{ padding: '0 10px', minWidth: 0, fontSize: 12.5, color: next ? T.text : '#A05A00', fontWeight: next ? 400 : 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{next ? `${next.title}${next.due ? ' · ' + fmtDay(next.due) : ''}` : st?.final ? '—' : 'No next step'}</span>
             <span role="cell" style={{ padding: '0 10px', fontSize: 12.5, color: docs.total && docs.have === docs.total ? '#248A3D' : T.text }}>{docs.total ? `${docs.have}/${docs.total}` : '—'}</span>
