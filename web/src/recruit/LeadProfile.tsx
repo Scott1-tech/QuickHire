@@ -11,8 +11,10 @@ import { CopyText } from '../shell/CopyText';
 import { useViewportWidth } from '../pipes/ui';
 import { TimeAgo } from '../shell/TimeAgo';
 import { callNumber } from '../phone/store';
+import { QUALITY_META, rateLead } from './quality';
+import { QualityReasons, ReviewBanner } from './LeadReview';
 import {
-  useRecruit, svc, USERS, SOURCES, SCORE_META, INTEREST,
+  useRecruit, svc, USERS, SOURCES, INTEREST,
   isOverdue, daysInStage, stageByName, fmtAgo, fmtDate, dueLabel,
 } from './store';
 import { LEAD_STAGE } from '../pipes/stages';
@@ -33,7 +35,11 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
   const vw = useViewportWidth();
   const narrow = vw < 760;
   const l = svc.lead(id); if (!l) return <div style={{ padding: 40 }}>Lead not found.</div>;
+
+  const q = rateLead(l); const sm = QUALITY_META[q.label]; const st = stageByName(l.stageName);
+
   const q = rateLead(l); const sm = QMETA[q.label]; const st = stageByName(l.stageName);
+
   const linked = l.convertedTo ? hireSvc.driver(l.convertedTo) : null;
   const path = linked ? lifecyclePath(linked, l) : { current: 'leads' as const, reached: ['leads' as const] };
   const toHiring = () => { const r = leadToHiring(id); toast(r.message, r.ok ? 'success' : (r.kind || 'warning')); };
@@ -69,6 +75,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
       {l.previousApplication && <div style={{ marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'rgba(255,159,10,0.12)', fontSize: 12, color: '#A05A00' }}><Icon name="refresh" size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Previous application — closed “{l.previousApplication.closeReason || '—'}” ({fmtDate(l.previousApplication.archivedAt)})</div>}
     </div>
 
+    {l.review && <div style={{ padding: '10px 16px 0' }}><ReviewBanner lead={l} toast={toast} /></div>}
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row', overflowY: narrow ? 'auto' : 'visible' }}>
       {/* LEFT: score / AI / consent / next action */}
       <div style={{ width: narrow ? 'auto' : 300, flex: 'none', order: narrow ? 2 : 0, borderRight: narrow ? 'none' : `1px solid ${T.hair}`, overflowY: narrow ? 'visible' : 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -81,9 +88,14 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
               <div style={{ fontSize: 11.5, color: T.faint, marginTop: 5 }}>Interest: {INTEREST[l.interest]?.label || l.interest}</div>
             </div>
           </div>
+
+          <QualityReasons lead={l} />
+          <div style={{ marginTop: 10, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>{l.annaSummary || 'No Anna conversation summary yet.'}</div>
+
           <div style={{ marginTop: 10 }}>{q.reasons.slice(0, 6).map((x) => <div key={x.text} style={{ display: 'flex', gap: 7, fontSize: 12.5, padding: '2px 0' }}><span style={{ width: 11, fontWeight: 700, color: x.points > 0 ? '#248A3D' : '#C62820' }}>{x.points > 0 ? '+' : '−'}</span>{x.text}</div>)}{q.missing.length > 0 && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 4 }}>Ask about: {q.missing.join(', ')}</div>}</div>
           {canSendApplication(l) && <Hover as="button" onClick={() => { void sendApplication(l).then((r) => toast(r.message, r.ok ? 'success' : 'warning')); }} style={{ ...ghostBtn, width: '100%', height: 34, marginTop: 10, fontSize: 12.5 }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="send" size={14} />Send application</Hover>}
           {l.annaSummary && <div style={{ marginTop: 10, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>{l.annaSummary}</div>}
+
           <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
             <Mini label="Edit summary" onClick={() => setModal({ kind: 'annaSummary', id })} />
             <Mini label="Escalate" onClick={() => { svc.escalate(id, 'Recruiter requested review'); toast('Escalated', 'info'); }} />

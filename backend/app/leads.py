@@ -31,7 +31,12 @@ import httpx
 
 from . import accounts, board
 from .definitions import empty_checklist, now_iso
+
+from . import lead_board
+from .store import add_activity, new_token, new_uuid, read_all, upsert
+
 from .store import add_activity, new_token, new_uuid, norm_phone, read_all, upsert
+
 
 # ── Canonical lead field extraction ──────────────────────────────────────────
 # Apps name the same field a dozen ways. We look leads up by a list of aliases
@@ -294,6 +299,13 @@ def _source_block(lead: dict) -> dict:
             "customFields": lead.get("customFields") or {}, "raw": lead.get("raw")}
 
 
+async def _show_team(candidate: dict, again: bool = False) -> None:
+    try:
+        await lead_board.publish(candidate, again)
+    except Exception as e:  # noqa: BLE001 — the lead itself is saved; the next start puts it on the board
+        print(f"WARNING: lead {candidate['id']} is saved but not on the pipeline yet: {e}")
+
+
 async def ingest_lead(lead: dict) -> dict:
     """Create (or dedupe-merge) a Candidate from one canonical lead.
 
@@ -330,7 +342,10 @@ async def ingest_lead(lead: dict) -> dict:
                      + (f" (campaign: {lead['campaign']})" if lead.get("campaign") else "") + ".",
                      channel=src, campaign=lead.get("campaign"))
         await upsert(existing)
+
+        await _show_team(existing, again=True)
         await board.receive(existing, block)
+
         return {"created": False, "duplicate": True, "candidateId": existing["id"]}
 
     if not (email or phone):
@@ -345,5 +360,9 @@ async def ingest_lead(lead: dict) -> dict:
                  + " — added to Lead Inbox for review.",
                  channel=src, campaign=lead.get("campaign"))
     await upsert(candidate)
+
+    await _show_team(candidate)
+
     await board.receive(candidate, block)
+
     return {"created": True, "duplicate": False, "candidateId": candidate["id"]}

@@ -277,7 +277,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     const navDefs = [
       ['dashboard', 'Dashboard', 'dashboard'], ['pipelines', 'Pipelines', 'funnel'], ['drivers', 'Drivers', 'drivers'],
       ['compliance', 'Compliance', 'compliance'], ['docusign', 'e-Signature', 'docusign'],
-      ['messages', 'Messages', 'messages'], ['anna', 'Anna', 'spark'], ['tasks', 'Tasks', 'tasks'], ['insights', 'Insights', 'insights'], ['reports', 'Reports', 'reports'],
+      ['messages', 'Messages', 'messages'], ['calls', 'Calls', 'phone'], ['anna', 'Anna', 'spark'], ['tasks', 'Tasks', 'tasks'], ['insights', 'Insights', 'insights'], ['reports', 'Reports', 'reports'],
       ['integrations', 'Integrations', 'wand'], ['settings', 'Settings', 'settings'],
     ];
     const pageGroup = ['profile', 'pipeline', 'recruiting'].includes(S.page) ? 'pipelines' : S.page;
@@ -321,8 +321,9 @@ export class QuickHireLogic extends React.Component<any, any> {
     const isAnna = S.page === 'anna';
     const isRecruiting = S.page === 'recruiting';
     const isInsights = S.page === 'insights';
+    const isCalls = S.page === 'calls';
     const isPipelines = ['pipelines', 'pipeline', 'recruiting'].includes(S.page);
-    const titles: Record<string, string> = { dashboard: 'Dashboard', pipelines: 'Pipelines', recruiting: 'Pipelines', pipeline: 'Pipelines', profile: 'Driver Profile', drivers: 'Drivers', carriers: 'Carriers', compliance: 'Compliance', docusign: 'e-Signature', messages: 'Messages', anna: 'Anna', tasks: 'Tasks', insights: 'Insights', reports: 'Reports', settings: 'Settings' };
+    const titles: Record<string, string> = { dashboard: 'Dashboard', pipelines: 'Pipelines', recruiting: 'Pipelines', pipeline: 'Pipelines', profile: 'Driver Profile', drivers: 'Drivers', carriers: 'Carriers', compliance: 'Compliance', docusign: 'e-Signature', messages: 'Messages', calls: 'Calls', anna: 'Anna', tasks: 'Tasks', insights: 'Insights', reports: 'Reports', settings: 'Settings' };
 
     const out: any = {
       expanded, sidebarStyle, sidebarStrong, sidebarFaint, sidebarBorder, nav, carrierSwitchStyle, themeBtnStyle,
@@ -334,7 +335,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       toggleCollapse: () => this.setState((s: any) => ({ collapsed: !s.collapsed })),
       pageTitle: titles[S.page] || 'QuickHire',
       isDashboard, isPipeline, isProfile, isDocusign, isCompliance, isMessages, isSettings,
-      isDrivers, isCarriers, isReports, isIntegrations, isTasks, isAnna, isRecruiting, isPipelines, isInsights,
+      isDrivers, isCarriers, isReports, isIntegrations, isTasks, isAnna, isRecruiting, isPipelines, isInsights, isCalls,
       icChevDown: this.ic('chevD', 15), icChevRight: this.ic('chevR', 15), icCollapse: this.ic('collapse', 18),
       icTaskTop: this.ic('list', 18), icRefresh: this.ic('refresh', 15), icCarrier: this.ic('carriers', 18), icCarrierLg: this.ic('carriers', 26), icBolt: this.ic('bolt', 11),
       openTasks: () => this.setState({ taskDrawerOpen: true }),

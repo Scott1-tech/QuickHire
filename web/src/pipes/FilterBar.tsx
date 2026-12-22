@@ -3,16 +3,17 @@
 import React from 'react';
 import { T } from '../tasks/lib';
 import { SOURCES } from '../recruit/store';
+import { QUALITY } from '../recruit/quality';
 import { RECRUITERS, recruiterName } from './stages';
 import { PipeDef, titleOf } from './lifecycle';
 import { IconButton, SmallBtn, MenuLabel, BLUE } from './ui';
 
-export interface Chips { mine: boolean; overdue: boolean; today: boolean; pastSla: boolean; noNext: boolean; ready: boolean; hot: boolean }
-export const NO_CHIPS: Chips = { mine: false, overdue: false, today: false, pastSla: false, noNext: false, ready: false, hot: false };
-export interface FilterState { chips: Chips; recruiter: string; stage: string; source: string; added: number }
-export const NO_FILTER: FilterState = { chips: NO_CHIPS, recruiter: 'all', stage: 'all', source: 'all', added: 0 };
+export interface Chips { mine: boolean; overdue: boolean; today: boolean; pastSla: boolean; noNext: boolean; ready: boolean; hot: boolean; review: boolean }
+export const NO_CHIPS: Chips = { mine: false, overdue: false, today: false, pastSla: false, noNext: false, ready: false, hot: false, review: false };
+export interface FilterState { chips: Chips; recruiter: string; stage: string; source: string; added: number; quality: string }
+export const NO_FILTER: FilterState = { chips: NO_CHIPS, recruiter: 'all', stage: 'all', source: 'all', added: 0, quality: 'all' };
 export interface Preset { id: string; name: string; f: FilterState }
-export const CHIP_LABEL: Record<keyof Chips, string> = { mine: 'Mine', overdue: 'Overdue', today: 'Due today', noNext: 'Nothing planned', pastSla: 'Too long in stage', ready: 'Ready to move', hot: 'Hot' };
+export const CHIP_LABEL: Record<keyof Chips, string> = { mine: 'Mine', overdue: 'Overdue', today: 'Due today', noNext: 'Nothing planned', pastSla: 'Too long in stage', ready: 'Ready to move', hot: 'Hot', review: 'To review' };
 const ADDED = [[0, 'Any time'], [1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']] as const;
 const READY: { name: string; f: FilterState }[] = [
   { name: 'Everyone in progress', f: NO_FILTER }, { name: 'My people', f: { ...NO_FILTER, chips: { ...NO_CHIPS, mine: true } } },
@@ -34,6 +35,7 @@ export function FilterBar({ def, f, q, onQ, onChange, presets, onPresets, compac
     ...(f.recruiter !== 'all' ? [{ label: recruiterName(f.recruiter), off: () => set({ recruiter: 'all' }) }] : []),
     ...(f.stage !== 'all' ? [{ label: titleOf(def.stages.find((s) => s.name === f.stage)) || f.stage, off: () => set({ stage: 'all' }) }] : []),
     ...(f.source !== 'all' ? [{ label: SOURCES.find((s) => s.key === f.source)?.label || f.source, off: () => set({ source: 'all' }) }] : []),
+    ...(f.quality && f.quality !== 'all' ? [{ label: f.quality, off: () => set({ quality: 'all' }) }] : []),
     ...(f.added ? [{ label: ADDED.find((a) => a[0] === f.added)![1], off: () => set({ added: 0 }) }] : []),
   ];
   const sel: React.CSSProperties = { width: '100%', height: 36, borderRadius: 8, border: '1px solid #C6CDD3', background: '#fff', padding: '0 8px', fontSize: 13, fontFamily: 'inherit', color: T.text };
@@ -48,11 +50,12 @@ export function FilterBar({ def, f, q, onQ, onChange, presets, onPresets, compac
     {open && <div data-testid="filter-panel" style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 60, width: compact ? '100%' : 'max(100%, 560px)', background: '#fff', borderRadius: 14, boxShadow: '0 18px 50px rgba(0,0,0,0.2)', display: 'flex', flexDirection: compact ? 'column' : 'row', overflow: 'hidden' }}>
       <div style={{ flex: compact ? 'none' : '0 0 210px', background: '#F5F8FA', padding: 8 }}><MenuLabel>Filters</MenuLabel>{READY.map((p) => saved(p))}{presets.map((p) => saved(p, <IconButton icon="x" label={`Delete filter ${p.name}`} size={24} onClick={() => onPresets(presets.filter((x) => x.id !== p.id))} />))}</div>
       <div style={{ flex: 1, padding: 14, minWidth: 0 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>{(Object.keys(CHIP_LABEL) as (keyof Chips)[]).map((k) => <button key={k} type="button" aria-pressed={f.chips[k]} onClick={() => chip(k)} style={{ height: 30, padding: '0 11px', borderRadius: 99, border: `1px solid ${f.chips[k] ? BLUE : '#D5DAE0'}`, background: f.chips[k] ? '#DDF0FF' : '#fff', color: f.chips[k] ? '#0B4F91' : T.text, fontSize: 12.5, fontWeight: 550, cursor: 'pointer', fontFamily: 'inherit' }}>{CHIP_LABEL[k]}</button>)}</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>{(Object.keys(CHIP_LABEL) as (keyof Chips)[]).filter((k) => k !== 'review' || def.key === 'leads').map((k) => <button key={k} type="button" aria-pressed={f.chips[k]} onClick={() => chip(k)} style={{ height: 30, padding: '0 11px', borderRadius: 99, border: `1px solid ${f.chips[k] ? BLUE : '#D5DAE0'}`, background: f.chips[k] ? '#DDF0FF' : '#fff', color: f.chips[k] ? '#0B4F91' : T.text, fontSize: 12.5, fontWeight: 550, cursor: 'pointer', fontFamily: 'inherit' }}>{CHIP_LABEL[k]}</button>)}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 }}>
           <label style={lab}>Responsible<select aria-label="Recruiter" value={f.recruiter} onChange={(e) => set({ recruiter: e.target.value })} style={sel}><option value="all">Anyone</option>{RECRUITERS.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
           <label style={lab}>Stage<select value={f.stage} onChange={(e) => set({ stage: e.target.value })} style={sel}><option value="all">Any stage</option>{def.stages.filter((s) => !s.hidden && s.final !== 'handoff').map((s) => <option key={s.name} value={s.name}>{titleOf(s)}</option>)}</select></label>
           {def.key === 'leads' && <label style={lab}>Source<select value={f.source} onChange={(e) => set({ source: e.target.value })} style={sel}><option value="all">Any source</option>{SOURCES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>}
+          {def.key === 'leads' && <label style={lab}>Quality<select value={f.quality || 'all'} onChange={(e) => set({ quality: e.target.value })} style={sel}><option value="all">Any quality</option>{QUALITY.map((x) => <option key={x} value={x}>{x}</option>)}</select></label>}
           <label style={lab}>Added<select value={f.added} onChange={(e) => set({ added: +e.target.value })} style={sel}>{ADDED.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 14, alignItems: 'center' }}>

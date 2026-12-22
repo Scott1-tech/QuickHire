@@ -15,6 +15,8 @@
    Local-first like the other stores: module-level state, listeners, a
    usePhone() hook and localStorage persistence (config, last 200 calls, pending
    wrap-ups, drafts). Config is also synced to the backend when one exists. */
+import { fromScreening } from '../recruit/quality';
+import { screeningNotes } from '../recruit/screening';
 import React from 'react';
 import { MY_ID, MY_NAME } from '../shell/session';
 import { store as hireStore, svc as hireSvc } from '../hire/store';
@@ -74,8 +76,9 @@ export type Call = {
   matches?: number;
   remoteName?: string;
   followUp?: { at: string; taskId: string } | null;
+  answers?: Record<string, string>; // screening questions
 };
-export type CallCtx = { name?: string; recordId?: string; kind?: RecordKind; force?: boolean };
+export type CallCtx = { name?: string; recordId?: string; kind?: RecordKind };
 type Config = { clientId: string; mode: rc.RcMode; callerId: string; updatedAt: string | null };
 type Toast = { id: string; title: string; kind: string };
 type Snack = { id: string; text: string; actionLabel?: string; onAction?: () => void };
@@ -93,7 +96,11 @@ export const store = {
   wrapQueue: [] as Call[],  // ended, waiting for wrap-up (oldest first)
   history: [] as Call[],    // newest first, finished calls
   missedUnseen: 0,
+
+  ui: { open: false, tab: 'dialer' as 'dialer' | 'recent' | 'rc', collapsed: false, dial: '', dnc: null as null | { name: string }, missedFocus: false },
+
   ui: { open: false, tab: 'dialer' as 'dialer' | 'recent' | 'voicemail' | 'rc', collapsed: false, dial: '', dnc: null as null | { phone: string; ctx: CallCtx; name: string }, missedFocus: false },
+
   toasts: [] as Toast[],
   snack: null as Snack | null,
 };
@@ -219,6 +226,9 @@ function resolve(number: string, ctx: CallCtx = {}): Pick<Call, 'recordKind' | '
   return { recordKind: null, recordId: null, name: ctx.name || null, matches: 0 };
 }
 
+/** The lead that opted out with this number, if any. Such numbers are never called or texted. */
+export const blockedLead = (number: string): any => recruitStore.leads.find((l: any) => l.consent?.doNotContact && samePhone(l.phone, number));
+
 /** The recruit stage a connected call would advance this lead to, if any. */
 export function stageAdvanceFor(kind: RecordKind | null, id: string | null): { from: string; to: string } | null {
   if (kind !== 'lead' || !id) return null;
@@ -264,10 +274,9 @@ export function callNumber(phone: string, ctx: CallCtx = {}): Call | null {
   if (busy()) { store.ui = { ...store.ui, open: true, collapsed: false }; emit(); toast('Finish your current call first', 'warning'); return null; }
   const dial = n.e164 || n.digits;
   const who = resolve(dial, ctx);
-  const info = recordInfo(who.recordKind, who.recordId);
-  if (info?.dnc && !ctx.force) {
-    // Do-Not-Contact: ask once instead of silently calling an opted-out lead.
-    store.ui = { ...store.ui, open: true, tab: 'dialer', collapsed: false, dial: formatPhone(dial), dnc: { phone: dial, ctx: { ...ctx, recordId: who.recordId || undefined, kind: who.recordKind || undefined }, name: info.name } };
+  const optedOut = blockedLead(dial) || (recordInfo(who.recordKind, who.recordId)?.dnc ? { name: who.name || '' } : null);
+  if (optedOut) {
+    store.ui = { ...store.ui, open: true, tab: 'dialer', collapsed: false, dial: formatPhone(dial), dnc: { name: optedOut.name } };
     emit(); return null;
   }
   store.ui = { ...store.ui, dnc: null };
@@ -275,7 +284,7 @@ export function callNumber(phone: string, ctx: CallCtx = {}): Call | null {
   if (isRcMode()) {
     if (store.rc.status === 'error') { toast(store.rc.error || 'RingCentral is unavailable — check Settings', 'danger'); return null; }
     if (!store.rc.loggedIn) {
-      pendingDial = { phone: dial, ctx: { ...ctx, force: true } };
+      pendingDial = { phone: dial, ctx };
       showRcWidget(true);
       toast('Sign in to RingCentral — your call starts right after', 'info');
       return null;
@@ -304,6 +313,8 @@ export function callNumber(phone: string, ctx: CallCtx = {}): Call | null {
   openSurface(); emit(); return c;
 }
 
+export function dismissDnc() { store.ui = { ...store.ui, dnc: null }; emit(); }
+
 /** Place a call through the server and follow it until it ends. */
 async function ringThrough(c: Call, force: boolean) {
   const gone = () => !store.calls.includes(c); const drop = (m: string) => { if (gone()) return; clearTimers(c.id); store.calls = store.calls.filter((x) => x !== c); emit(); toast(m, 'warning'); };
@@ -329,6 +340,7 @@ async function ringThrough(c: Call, force: boolean) {
 /** Ask-once override for Do-Not-Contact leads. */
 export function confirmDncCall() { const d = store.ui.dnc; if (!d) return null; store.ui = { ...store.ui, dnc: null }; return callNumber(d.phone, { ...d.ctx, force: true }); }
 export function cancelDnc() { store.ui = { ...store.ui, dnc: null }; emit(); }
+
 
 function openSurface() { store.ui = { ...store.ui, open: true, collapsed: false }; }
 
@@ -405,6 +417,12 @@ export function transfer(id: string, to: string): boolean {
 
 /** Notes typed during the call / wrap-up — autosaved as a draft. */
 export function setNotes(id: string, notes: string) { const c = findCall(id); if (!c) return; c.notes = notes; emit(); }
+
+/** Pick or clear a screening answer; it reaches the lead when the call is saved. */
+export function setAnswer(id: string, key: string, value: string) {
+  const c = findCall(id); if (!c) return;
+  const { [key]: was, ...rest } = c.answers || {}; c.answers = was === value ? rest : { ...rest, [key]: value }; emit();
+}
 
 /* ───────────────────────── ending calls ───────────────────────── */
 function finishCall(c: Call, o: { missed?: boolean; declined?: boolean; duration?: number | null }) {
@@ -486,7 +504,9 @@ export type WrapUp = { outcome: Outcome; notes: string; followUp: boolean; follo
 export function saveWrapUp(id: string, w: WrapUp): { ok: boolean; taskId?: string; movedTo?: string } {
   const c = store.wrapQueue.find((x) => x.id === id);
   if (!c) return { ok: false };
-  c.outcome = w.outcome; c.notes = (w.notes || '').trim();
+  c.outcome = w.outcome; c.notes = [(w.notes || '').trim(), screeningNotes(c.answers || {})].filter(Boolean).join('\n');
+  const screened = c.recordKind === 'lead' && c.answers ? recruitSvc.lead(c.recordId!) : null;
+  if (screened) recruitSvc.update(screened.id, fromScreening(screened, c.answers!));
   const label = outcomeLabel(w.outcome);
   const dir = c.direction === 'inbound' ? 'Inbound' : 'Outbound';
   const title = `${dir} call — ${label}${c.duration ? ' · ' + fmtDuration(c.duration) : ''}`;
@@ -524,6 +544,7 @@ export function saveWrapUp(id: string, w: WrapUp): { ok: boolean; taskId?: strin
   const where = linked ? `${c.name}'s timeline` : 'the activity log';
   if (linked && c.recordKind && c.recordId) { const k = c.recordKind, rid = c.recordId; snack(`Call saved to ${where}${taskId ? ' · follow-up task added' : ''}`, 'Open', () => openRecordFor(k, rid)); }
   else snack(`Call saved to ${where}${taskId ? ' · follow-up task added' : ''}`);
+  afterCall?.();
   return { ok: true, taskId, movedTo };
 }
 
@@ -578,6 +599,12 @@ export function openPanel(tab?: 'dialer' | 'recent' | 'rc') {
   if (store.ui.tab === 'recent') store.missedUnseen = 0;
   emit();
 }
+/** Open the dial pad with a number ready to call. */
+export function openDialer(number: string) { store.ui = { ...store.ui, open: true, collapsed: false, tab: 'dialer', dial: formatPhone(number), dnc: null }; emit(); }
+let afterCall: (() => void) | null = null;
+/** Runs after a call is wrapped up; the call list uses it to line up the next lead. */
+export function setAfterCall(fn: (() => void) | null) { afterCall = fn; }
+export function updateHistory(id: string, patch: { outcome?: string; notes?: string }) { const h = store.history.find((x) => x.id === id); if (!h) return; patchHistory({ ...h, ...patch } as Call); emit(); }
 export function closePanel() { store.ui = { ...store.ui, open: false, dnc: null }; emit(); }
 export function togglePanel() {
   hideRcWidget();

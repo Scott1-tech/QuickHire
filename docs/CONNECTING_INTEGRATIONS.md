@@ -94,6 +94,20 @@ Without a Client ID the phone runs in **demo mode** (simulated calls, a "Demo
 mode — connect RingCentral in Settings" label, and a *Simulate incoming call*
 action) so the whole flow can be tried and trained on with no credentials.
 
+### The Calls page
+- **History, voicemail, recordings and texts** come from the server-side JWT app in
+  section 1, and cover the last 30 days for the RingCentral user who created the
+  JWT. It needs **Read Call Log**, **Read Call Recording**, **Read Messages**,
+  **Edit Messages** and **SMS**. Everyone signed in to QuickHire sees them.
+- Recordings appear only if RingCentral recorded the call. Many states require you
+  to tell the driver first.
+- **Texts** sends real SMS from `RINGCENTRAL_FROM`. Numbers whose last reply was
+  STOP are refused.
+- **Call list** lines up your own and unassigned leads one at a time. It never
+  dials by itself.
+- **Do-Not-Contact** numbers can't be called or texted from QuickHire. The
+  RingCentral widget's own dial pad doesn't know about them.
+
 ### Create the app (once, RingCentral admin)
 1. <https://developers.ringcentral.com> → **Console → Apps → Create App**.
 2. Choose a **client-side web app** (browser-based; "3-legged OAuth flow
@@ -242,16 +256,27 @@ about which employer is being contacted.
 ## 5. Connect your lead sources (Meta, Indeed, Zapier, CSV…)
 
 QuickHire has **one universal intake** that turns leads from any app into
+
+leads on the team's **Leads pipeline**, tagged **Needs review**. The same leads are
+listed under **Settings → Lead Sources**.
+
 cards on the **Leads** pipeline, and lists them in the **Lead Inbox**. New leads
 belong to no one until someone contacts or assigns them.
+
 Each source posts to the same URL shape:
 
 ```
 https://YOUR-DOMAIN/api/leads/intake/<source>      # source = generic | meta | indeed
 ```
 
+
+> **Leads are never auto-contacted.** A recruiter
+> reviews each one; the application link is sent only when they press **Accept**
+> (**Convert** in Settings). Do-Not-Contact people can't be accepted. This
+
 > **Leads are never auto-contacted.** They land in the inbox for a recruiter to
 > review; the application link is sent only when you press **Send application**. This
+
 > keeps cold-lead SMS on the right side of TCPA. Junk can be **Dismissed**
 > without ever contacting the person. Duplicates (same email/phone/lead-id) are
 > merged into the existing candidate, not created twice.

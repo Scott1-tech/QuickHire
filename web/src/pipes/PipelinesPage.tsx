@@ -95,7 +95,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   const canEdit = isManager;
 
   const set = (patch: Partial<Prefs>) => setPrefs((p) => ({ ...p, ...patch }));
-  const switchPipe = (p: PipeKey, stat?: string | null, fn: string | null = null) => { setPrefs((x) => ({ ...x, pipe: p, funnel: fn, f: x.pipe === p && x.funnel === fn ? x.f : { ...x.f, stage: 'all', source: 'all' }, stat: stat !== undefined ? { ...x.stat, [p]: stat } : x.stat })); setPeekId(null); setSelected(new Set()); setSubView(null); };
+  const switchPipe = (p: PipeKey, stat?: string | null, fn: string | null = null) => { setPrefs((x) => ({ ...x, pipe: p, funnel: fn, f: x.pipe === p && x.funnel === fn ? x.f : { ...x.f, stage: 'all', source: 'all', quality: 'all', chips: { ...x.f.chips, review: false } }, stat: stat !== undefined ? { ...x.stat, [p]: stat } : x.stat })); setPeekId(null); setSelected(new Set()); setSubView(null); };
   const toggleChip = (k: keyof Chips) => set({ f: { ...prefs.f, chips: { ...prefs.f.chips, [k]: !prefs.f.chips[k] } } });
   const clearFilters = () => { set({ f: NO_FILTER, stat: { ...prefs.stat, [pipe]: null } }); setQ(''); };
   // deep links from the command palette / Get started / My day, and the global C shortcut
@@ -192,7 +192,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
 
   const pad = compact ? 12 : 20;
   const count = (k: keyof Chips) => all.filter((r) => matchesFilters(def, r, { ...prefs.f, ...NO_CHIPS, mine: prefs.f.chips.mine, [k]: true, q } as Filters, now)).length;
-  const COUNTERS: { key: keyof Chips; label: string; color: string }[] = [{ key: 'overdue', label: 'overdue', color: '#FF5752' }, { key: 'today', label: 'due today', color: '#6FBF00' }, { key: 'noNext', label: 'nothing planned', color: '#E89A00' }, { key: 'pastSla', label: 'too long in stage', color: '#FF5752' }, { key: 'ready', label: 'ready to move', color: '#007AFF' }];
+  const COUNTERS: { key: keyof Chips; label: string; color: string }[] = [...(pipe === 'leads' ? [{ key: 'review' as const, label: 'to review', color: '#AF52DE' }] : []), { key: 'overdue', label: 'overdue', color: '#FF5752' }, { key: 'today', label: 'due today', color: '#6FBF00' }, { key: 'noNext', label: 'nothing planned', color: '#E89A00' }, { key: 'pastSla', label: 'too long in stage', color: '#FF5752' }, { key: 'ready', label: 'ready to move', color: '#007AFF' }];
   const bulkBar = selIds.length > 0 && prefs.view === 'board' && <BulkBar n={selIds.length} def={def} onMove={bulkMove} onAssign={(o) => { commit(S.bulkAssign(pipe, selIds, o)); setSelected(new Set()); }} onTask={() => setModal({ kind: 'task', ids: selIds })} onAll={() => setSelected(new Set(visible.map((r) => r.id)))} onClear={() => setSelected(new Set())} />;
   return <div data-testid="pipelines" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#E9EEF2', padding: `${compact ? 12 : 16}px ${pad}px 0`, minWidth: 0 }}>
     <PipeTabs pipe={pipe} funnel={funnel} counts={flow.counts} canEdit={canEdit} onPick={(p, fn) => switchPipe(p, undefined, fn)} onAdd={() => setCustomize('pipelines')}
@@ -253,7 +253,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
     </>}
 
     {peekRec && !subView && <RecordCard def={def} r={peekRec} compact={compact} h={{
-      onClose: () => setPeekId(null),
+      onClose: () => setPeekId(null), toast,
       onCall: () => commit(S.call(pipe, peekRec.id)),
       onText: () => setModal({ kind: 'text', id: peekRec.id }),
       onTask: () => setModal({ kind: 'task', id: peekRec.id }),

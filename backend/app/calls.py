@@ -4,6 +4,10 @@ from datetime import datetime
 
 from .store import norm_phone
 
+
+OUTCOMES = {"connected", "left_voicemail", "no_answer", "wrong_number", "not_interested"}
+_CONNECTED = {"Call connected", "Accepted", "Received", "Answered Elsewhere"}
+
 _CONNECTED = {"Call connected", "Accepted", "Received", "Answered Elsewhere"}
 _FAILED = {
     "Busy": "The line is busy.", "NoAnswer": "No answer.", "Rejected": "The call was declined.",
@@ -11,6 +15,7 @@ _FAILED = {
     "NotEnoughFunds": "There isn't enough RingCentral credit.",
     "RingOutFromThisNumberIsNotSupported": "RingCentral can't ring that phone. Check your phone number.",
 }
+
 
 
 def us_number(raw) -> str | None:
@@ -22,6 +27,8 @@ def us_number(raw) -> str | None:
     if not re.fullmatch(r"[2-9]\d{2}[2-9]\d{6}", digits) or digits[:3] in {"900", "976"}:
         return None
     return f"+1{digits}"
+
+
 
 
 def phase_of(status: dict) -> dict:
@@ -40,6 +47,7 @@ def phase_of(status: dict) -> dict:
     return {"phase": "ringing_them" if me == "Success" else "ringing_me", "message": ""}
 
 
+
 def from_log(r: dict) -> dict:
     """One RingCentral call-log record."""
     inbound = r.get("direction") == "Inbound"
@@ -56,7 +64,11 @@ def from_log(r: dict) -> dict:
     return {"id": f"rc-{r.get('id')}", "direction": "inbound" if inbound else "outbound",
             "number": other.get("phoneNumber") or other.get("extensionNumber") or "", "name": other.get("name") or "",
             "location": other.get("location") or "", "startedAt": r.get("startTime"), "durationSec": int(r.get("duration") or 0),
+
+            "result": result, "recordingId": (r.get("recording") or {}).get("id"), "outcome": None, "notes": "", "leadId": None}
+
             "result": result, "recordingId": (r.get("recording") or {}).get("id")}
+
 
 
 def from_voicemail(m: dict) -> dict:

@@ -41,7 +41,7 @@ export interface Cmd {
 }
 
 const settingsKey = (label: string) => label.toLowerCase().replace(/[^a-z]/g, '');
-const PAGE_ICON: Record<string, string> = { dashboard: 'layout', pipelines: 'filter', drivers: 'truck', compliance: 'shield', docusign: 'sign', messages: 'message', anna: 'sparkles', tasks: 'listChecks', reports: 'barChart', integrations: 'zap', settings: 'settings', insights: 'trendingUp', carriers: 'building' };
+const PAGE_ICON: Record<string, string> = { dashboard: 'layout', pipelines: 'filter', drivers: 'truck', compliance: 'shield', docusign: 'sign', messages: 'message', calls: 'phone', anna: 'sparkles', tasks: 'listChecks', reports: 'barChart', integrations: 'zap', settings: 'settings', insights: 'trendingUp', carriers: 'building' };
 
 /** Remember what was opened so it shows under "Recent" next time. */
 export function remember(c: Cmd) { if (c.recentAs) pushRecent({ id: c.id, title: c.recentAs.title, subtitle: c.recentAs.subtitle, icon: c.recentAs.icon || c.icon }); }

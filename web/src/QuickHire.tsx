@@ -1,3 +1,4 @@
+import CallsPage from './phone/CallsPage';
 import React from 'react';
 import { MY_ID, MY_NAME, MY_ROLE, session } from './shell/session';
 import { css, Hover as H } from './lib/dc';
@@ -128,6 +129,7 @@ export default class QuickHire extends QuickHireLogic {
             {v.isReports && this.renderReports(v)}
             {v.isIntegrations && this.renderIntegrationsPage(v)}
             {v.isTasks && <TasksWorkspace />}
+            {v.isCalls && <CallsPage />}
             {v.isAnna && <AnnaWorkspace go={(page: string, payload?: any) => this.annaGo(page, payload)} />}
             {v.isInsights && <InsightsPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }} openSettings={(section: string) => this.setState({ page: 'settings', settingsSection: section, paletteOpen: false })} />}
           </main>

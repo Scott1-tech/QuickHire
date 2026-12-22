@@ -2,6 +2,7 @@
    Inactive). No store access and no side effects: every function takes plain
    records (+ an optional `now`) so it can be unit-tested and reused by the board,
    list, peek panel and profiles. */
+import { rateLead } from '../recruit/quality';
 import {
   PipeKey, LEAD_STAGE, HIRING_STAGE, ACTIVE_STAGE, INACTIVE_STAGE, ME, recruiterId, recruiterName,
 } from './stages';
@@ -136,10 +137,13 @@ export const SLA_COLORS: Record<SlaLevel, { fg: string; bg: string }> = {
   over: { fg: '#C62820', bg: 'rgba(255,59,48,0.12)' },
 };
 
+export function ownerOf(pipe: PipeKey, r: any): string { return pipe === 'leads' ? (r.ownerId ?? MY_ID) : recruiterId(r.ownerName || MY_NAME); }
+
 export function ownerOf(pipe: PipeKey, r: any): string { return pipe === 'leads' ? (r.ownerId || MY_ID) : recruiterId(r.ownerName || MY_NAME); }
 export const NO_OWNER = 'No one yet';
 /** Whose name to show. ownerOf treats an unassigned lead as everyone's own, so it is never overlooked. */
 export const ownerLabel = (pipe: PipeKey, r: any): string => pipe === 'leads' && !r.ownerId ? NO_OWNER : recruiterName(ownerOf(pipe, r));
+
 
 /* ───────── leads: contact metrics ───────── */
 const isContactAct = (a: any) => !!a && (a.type === 'comm' || a.type === 'anna') && (a.direction === 'outbound' || a.direction === 'inbound');
@@ -344,17 +348,17 @@ export function planMove(def: PipeDef, r: any, target: string, now = Date.now())
 }
 
 /* ───────── filters ───────── */
-export interface Filters { mine?: boolean; pastSla?: boolean; noNext?: boolean; ready?: boolean; hot?: boolean; overdue?: boolean; today?: boolean; recruiter?: string; q?: string; stage?: string; source?: string; added?: number }
+export interface Filters { mine?: boolean; pastSla?: boolean; noNext?: boolean; ready?: boolean; hot?: boolean; overdue?: boolean; today?: boolean; recruiter?: string; q?: string; stage?: string; source?: string; added?: number; review?: boolean; quality?: string }
 
 export function isHot(pipe: PipeKey, r: any, now = Date.now()): boolean {
-  if (pipe === 'leads') return (+r.score || 0) >= 85;
+  if (pipe === 'leads') return rateLead(r).label === 'High quality';
   if (pipe === 'hiring') return (+r.score || 0) >= 85 && r.risk !== 'High';
   if (pipe === 'active') return r.activeStage === ACTIVE_STAGE.AT_RISK || !!r.riskReason;
   const lc = driverLastContact(r);
   return r.rehireEligible === true && !!lc && daysBetween(lc, now) <= 30 && r.inactiveStage !== INACTIVE_STAGE.DNR;
 }
 export const HOT_HINT: Record<PipeKey, string> = {
-  leads: 'Lead score 85+', hiring: 'Fit score 85+ with low risk', active: 'Flagged at risk — needs a retention touch', inactive: 'Rehire-eligible and in touch within 30 days',
+  leads: 'High-quality lead', hiring: 'Fit score 85+ with low risk', active: 'Flagged at risk — needs a retention touch', inactive: 'Rehire-eligible and in touch within 30 days',
 };
 export function isOpen(def: PipeDef, r: any) { const st = stageDef(def, stageOf(def.key, r)); return !!st && !st.final; }
 
@@ -373,6 +377,8 @@ export function matchesFilters(def: PipeDef, r: any, f: Filters, now = Date.now(
   if (f.source && f.source !== 'all' && r.source !== f.source) return false;
   if (f.added && daysBetween(r.createdAt || r.appliedAt || r.hireDate || r.inactiveSince, now) >= f.added) return false;
   if (f.overdue || f.today) { const n = isOpen(def, r) ? nextStepOf(pipe, r) : null; const b = n?.due ? dueBucket(n.due, now) : 'later'; if (!((f.overdue && b === 'overdue') || (f.today && b === 'today'))) return false; }
+  if (f.review && !r.review) return false;
+  if (f.quality && f.quality !== 'all' && (pipe !== 'leads' || rateLead(r).label !== f.quality)) return false;
   if (f.hot && !isHot(pipe, r, now)) return false;
   return true;
 }

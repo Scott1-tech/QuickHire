@@ -8,6 +8,7 @@ import { svc as shellSvc } from '../shell/store';
 import { customLeadStages, pipeCfg, stageTitle } from '../pipes/config';
 import { rateLead } from './quality';
 import { COMPANY, TEAM, MY_ID, MY_NAME, session } from '../shell/session';
+import { rateLead } from './quality';
 import { LEAD_STAGE, LEAD_DEFAULT_STAGES, LEGACY_LEAD_STAGE } from '../pipes/stages';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
@@ -22,12 +23,21 @@ if (!session) TEAM.forEach((u: any) => Object.assign(u, u.id === 'SP' ? { carrie
 export const SOURCES = [
   { key: 'anna', label: 'Anna AI', icon: 'sparkles' }, { key: 'manual', label: 'Manual entry', icon: 'pencil' },
   { key: 'website', label: 'Website form', icon: 'externalLink' }, { key: 'referral', label: 'Referral', icon: 'users' },
+
+  { key: 'ad', label: 'Ad campaign', icon: 'zap' },
+  { key: 'meta', label: 'Facebook & Instagram', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'externalLink' }, { key: 'generic', label: 'Zapier', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
+
   { key: 'meta', label: 'Facebook / Instagram', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'briefcase' }, { key: 'generic', label: 'Connected app', icon: 'zap' },
   { key: 'csv', label: 'CSV import', icon: 'download' }, { key: 'ad', label: 'Ad campaign', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
+
 ];
 export const DECISIONS = ['acceptable', 'not_acceptable', 'refused', 'hired', 'needs_review', 'archived'];
 export const CLOSE_REASONS = ['Not interested', 'Pay not acceptable', 'Location not acceptable', 'Schedule not acceptable', 'No required license', 'Failed screening', 'Missing documents', 'No response', 'Chose another company', 'Refused offer', 'Not a good fit', 'Other'];
 export const INTEREST = { high: { label: 'High interest', color: '#248A3D' }, medium: { label: 'Medium', color: '#A05A00' }, low: { label: 'Low', color: '#8E8E93' }, unknown: { label: 'Unknown', color: '#8E8E93' } } as Record<string, any>;
+
+
+/* ── lead quality ── */
+const rescore = (l: any) => { const q = rateLead(l); l.score = q.score; l.scoreLabel = q.label; };
 
 /* ── score labels ── */
 export function scoreLabel(score: number) {
@@ -42,6 +52,7 @@ export const SCORE_META: Record<string, { color: string; bg: string }> = {
 };
 /** 0 to 100, from facts about the job only (see quality.ts for the reasons). */
 export const computeScore = (l: any): number => rateLead(l).score;
+
 
 /* ── default stages (editable) — schema v2 = the Leads lifecycle pipeline ── */
 const defaultStages = () => LEAD_DEFAULT_STAGES.map(([name, maxDays, outcome], i) => ({ id: uid('stg'), name, order: i, maxDays, disabled: false, terminal: !!outcome, outcome }));
@@ -76,7 +87,7 @@ function migrateToV2() {
 const DEFAULT_AUTOMATIONS = [
   { id: 'sla_flag', name: 'Flag SLA breaches', desc: 'Flag leads past their stage SLA as no-response.', enabled: true },
   { id: 'escalate_stale', name: 'Escalate stalled leads', desc: 'Escalate leads over 2× their stage SLA to the owner.', enabled: true },
-  { id: 'rescore', name: 'Recompute driver scores', desc: 'Refresh every lead score from the latest activity.', enabled: true },
+  { id: 'rescore', name: 'Refresh lead quality', desc: 'Rate every lead again from the latest activity.', enabled: true },
   { id: 'autoadvance', name: 'Auto-qualify when documents are received', desc: 'Move "Contacted" leads whose documents are all received to "Qualified".', enabled: false },
 ];
 
@@ -97,7 +108,7 @@ function mkLead(p: any) {
     example: !!p.example, convertedTo: null, convertedAt: null, lostFrom: p.lostFrom || null, lane: p.lane || '', ...(p.funnel ? { funnel: p.funnel } : {}),
   } as any;
   if (p.closeReason) { l.closeReason = p.closeReason; l.decision = 'not_acceptable'; }
-  l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
+  rescore(l);
   return l;
 }
 function seedLeads() {
@@ -216,7 +227,7 @@ export const svc = {
     return { lead: l };
   },
 
-  update(id: string, patch: any) { const l = this.lead(id); if (!l) return; Object.assign(l, patch); l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); emit(); },
+  update(id: string, patch: any) { const l = this.lead(id); if (!l) return; Object.assign(l, patch); rescore(l); emit(); },
   /** Replace a lead wholesale (restoring an undo snapshot). */
   replace(rec: any) { const i = store.leads.findIndex((l: any) => l.id === rec.id); if (i >= 0) store.leads[i] = rec; else store.leads.unshift(rec); emit(); },
   remove(id: string) { store.leads = store.leads.filter((l: any) => l.id !== id); emit(); },
@@ -243,7 +254,7 @@ export const svc = {
     const label = `${comm.direction === 'inbound' ? 'Inbound' : 'Outbound'} ${comm.channel}${comm.outcome ? ' — ' + comm.outcome : ''}`;
     if (!l.ownerId && comm.direction === 'outbound') l.ownerId = MY_ID; // whoever reaches out first takes the lead
     log(l, 'comm', label, comm.note || '', { channel: comm.channel, direction: comm.direction, outcome: comm.outcome, duration: comm.duration || 0 });
-    if (comm.direction === 'inbound') { l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); }
+    if (comm.direction === 'inbound') { rescore(l); }
     emit(); return { ok: true };
   },
 
@@ -258,7 +269,7 @@ export const svc = {
 
   /* Anna AI */
   annaIntake(p: any) { return this.addLead({ ...p, source: 'anna', interest: p.interest || 'medium' }, { force: p.force }); },
-  annaSummarize(id: string, summary: string, interest?: string) { const l = this.lead(id); if (!l) return; l.annaSummary = summary; if (interest) l.interest = interest; l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); log(l, 'anna', 'Anna summarized conversation', summary, { user: 'Anna' }); emit(); },
+  annaSummarize(id: string, summary: string, interest?: string) { const l = this.lead(id); if (!l) return; l.annaSummary = summary; if (interest) l.interest = interest; rescore(l); log(l, 'anna', 'Anna summarized conversation', summary, { user: 'Anna' }); emit(); },
   escalate(id: string, reason: string) {
     const l = this.lead(id); if (!l) return;
     l.flags = [...new Set([...(l.flags || []), 'escalated'])];
@@ -327,7 +338,7 @@ export const svc = {
       if (on('sla_flag') && st?.maxDays && d > st.maxDays && !(l.flags || []).includes('no_response')) { this.flagNoResponse(l.id); res.flagged++; }
       if (on('escalate_stale') && st?.maxDays && d > st.maxDays * 2 && !(l.flags || []).includes('escalated')) { this.escalate(l.id, `Stalled ${d}d in ${l.stageName} (2× SLA)`); res.escalated++; }
       if (on('autoadvance') && l.stageName === LEAD_STAGE.CONTACTED && (l.documents || []).length && l.documents.every((d: any) => d.status === 'received')) { this.moveStage(l.id, LEAD_STAGE.QUALIFIED, { detail: 'Auto-qualified by automation (documents received)' }); res.advanced++; }
-      if (on('rescore')) { const before = l.score; l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); if (before !== l.score) res.rescored++; }
+      if (on('rescore')) { const before = l.score; rescore(l); if (before !== l.score) res.rescored++; }
     }
     emit();
     return res;
@@ -339,7 +350,7 @@ export const svc = {
     for (const l of leads) {
       if (l.consent?.doNotContact) continue;
       if (stageByName(l.stageName)?.terminal) continue;
-      if (l.scoreLabel === 'Hot Lead' && l.stageName !== LEAD_STAGE.QUALIFIED) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} is a Hot Lead — fast-track: finish screening and qualify.` });
+      if (rateLead(l).label === 'High quality' && l.stageName !== LEAD_STAGE.QUALIFIED) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} is a high-quality lead — fast-track: finish screening and qualify.` });
       else if (isOverdue(l)) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} is overdue in ${l.stageName} (${daysInStage(l)}d) — follow up today.` });
       else if (l.stageName === LEAD_STAGE.QUALIFIED) recs.push({ leadId: l.id, name: l.name, priority: 'normal', text: `${l.name} is qualified — move to Hiring.` });
       else if ((l.flags || []).includes('escalated')) recs.push({ leadId: l.id, name: l.name, priority: 'high', text: `${l.name} was escalated and needs attention.` });

@@ -2,6 +2,7 @@
    pipeline handoffs, checklist one-click actions, next steps, tasks, calls,
    bulk actions and the e-sign completion listener. Every change is logged on
    the record timeline (and mirrored to the global activity log by the stores). */
+import { rateLead } from '../recruit/quality';
 import { store as rStore, svc as rSvc, norm } from '../recruit/store';
 import { COMPANY, MY_ID, session } from '../shell/session';
 import { getStore as commsStore, svc as commsSvc } from '../comms/store';
@@ -152,7 +153,7 @@ export function leadToHiring(leadId: string): ActionResult {
     const d = hSvc.addDriver({
       name: l.name, phone: l.phone, email: l.email || '', carrier: l.carrier || COMPANY, position: 'Company Driver',
       cdlClass: l.licenseType ? cdlClassOf(l.licenseType) : '', ownerName: recruiterName(l.ownerId), experienceYears: l.experienceYears ?? null, location: l.location || '', source: l.source, lane: l.lane || '',
-      leadId: l.id, lifecycle: 'hiring', example: !!l.example, score: l.score || 70,
+      leadId: l.id, lifecycle: 'hiring', example: !!l.example, score: rateLead(l).score,
       nextStep: { title: suggestedNextStep(HIRING_STAGE.APPLICATION), due: new Date(Date.now() + DAY).toISOString(), status: 'open' },
     }, HIRING_STAGE.APPLICATION);
     driverId = d.id; created = true;

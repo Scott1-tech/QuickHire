@@ -100,7 +100,7 @@ export const DNR_REASONS = ['Failed drug test', 'Accident/safety', 'Abandoned tr
 /* ── recruiters (owner ids used across stores) ── */
 export const RECRUITERS = TEAM;
 export const ME = MY_ID;
-export const recruiterName = (id: string) => RECRUITERS.find((r) => r.id === id)?.name || memberName(id) || id;
+export const recruiterName = (id: string) => !id ? 'Unassigned' : RECRUITERS.find((r) => r.id === id)?.name || memberName(id) || id;
 export const recruiterId = (name: string) => EVERYONE.find((r) => r.name === name)?.code || (name || MY_NAME).split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase();
 
 /** Check-in schedule (days after hire) for the 90-day onboarding cadence. */

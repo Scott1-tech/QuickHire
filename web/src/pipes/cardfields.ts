@@ -2,7 +2,11 @@
    order, under Customize → Card fields. */
 import { T } from '../tasks/lib';
 import { SOURCES } from '../recruit/store';
+
+import { QUALITY_META, rateLead } from '../recruit/quality';
+
 import { rateLead } from '../recruit/quality';
+
 import { ACTIVE_STAGE, HIRING_STAGE, PipeKey, recruiterName } from './stages';
 import {
   docsProgress, daysBetween, esignStatus, fmtDay, fmtDuration, fmtShortAgo, lastContactOf, leadAttempts, nextCheckIn, ownerOf, speedToLeadMin, tenureDays,
@@ -33,6 +37,7 @@ const BUILT_IN: Record<PipeKey, CardField[]> = {
     }),
     f('quality', 'Lead quality', (r) => { const q = rateLead(r); return v(q.label === 'Not enough info' ? 'Not enough info' : q.label.replace(' quality', ''), q.label === 'High quality' ? GREEN : q.label === 'Low quality' ? RED : q.label === 'Medium quality' ? undefined : T.faint); }),
     f('attempts', 'Attempts', (r) => v(leadAttempts(r))),
+    f('quality', 'Quality', (r) => { const q = rateLead(r); return v(q.label, QUALITY_META[q.label].color); }),
     f('license', 'License', (r) => v(r.licenseType)),
   ],
   hiring: [
@@ -60,7 +65,11 @@ const BUILT_IN: Record<PipeKey, CardField[]> = {
   ],
 };
 const DEFAULTS: Record<PipeKey, string[]> = {
+
+  leads: ['source', 'quality', 'speed', 'attempts', 'location'],
+
   leads: ['source', 'quality', 'speed', 'location'],
+
   hiring: ['docs', 'missing', 'esign', 'carrier'],
   active: ['truck', 'tenure', 'checkin', 'risk'],
   inactive: ['reason', 'since', 'eligible', 'contact'],

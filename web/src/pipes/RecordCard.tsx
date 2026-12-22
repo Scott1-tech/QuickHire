@@ -4,8 +4,12 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { SOURCES } from '../recruit/store';
+
+import { QualityBadge, QualityReasons, ReviewBanner } from '../recruit/LeadReview';
+
 import { canSendApplication } from '../recruit/intake';
 import { rateLead } from '../recruit/quality';
+
 import { PipeKey, RECRUITERS } from './stages';
 import {
   PipeDef, CheckAction, stageOf, daysInStage, recordSla, checklistFor, nextStageOf, nextStepOf, readyToAdvance, ownerOf, NO_OWNER, fmtShortAgo, fmtDay, suggestedNextStep, stageDef, titleOf, openStages, finalStages, dueBucket,
@@ -21,7 +25,11 @@ export interface PeekHandlers {
   onClose: () => void; onCall: () => void; onText: () => void; onTask: () => void; onOpenProfile: () => void;
   onMove: (stage: string) => void; onAction: (a: CheckAction) => void; onPlan: (title: string, due: Date) => void;
   onCompleteNext: () => void; onCompleteTask: (taskId: string) => void; onUpdate: (patch: any) => void; onAssign: (owner: string) => void;
+
+  onNote: (t: string) => void; onSms: (t: string) => void; onFunnel: (f: string | null) => void; onDelete: () => void; onCustomize?: () => void; toast: (text: string, kind?: string) => void;
+
   onNote: (t: string) => void; onSms: (t: string) => void; onFunnel: (f: string | null) => void; onDelete: () => void; onSendApplication: () => void; onCustomize?: () => void;
+
 }
 export type Editable = { key: string; label: string; type?: CustomField['type'] | 'tel' | 'email'; options?: { value: string; label: string }[]; get: (r: any) => string; show?: (r: any) => string; set: (v: string) => any };
 export const plain = (key: string, label: string, type?: Editable['type']): Editable => ({ key, label, type, get: (r) => String(r[key] ?? ''), set: (v) => ({ [key]: type === 'number' ? (v === '' ? null : +v) : v }) });
@@ -98,6 +106,7 @@ export function RecordCard({ def, r, h, compact }: { def: PipeDef; r: any; h: Pe
             {own.map((f) => <EditRow key={f.key} f={f} r={r} onSave={h.onUpdate} />)}{extra.map((f) => <EditRow key={f.key} f={f} r={r} onSave={h.onUpdate} />)}
             <EditRow f={{ key: 'owner', label: 'Responsible', type: 'select', options: [...(pipe === 'leads' && !r.ownerId ? [{ value: '', label: NO_OWNER }] : []), ...RECRUITERS.map((u) => ({ value: u.id, label: u.name }))], get: (x) => (pipe === 'leads' && !x.ownerId ? '' : ownerOf(pipe, x)), set: (v) => ({ owner: v }) }} r={r} onSave={(p) => p.owner && h.onAssign(p.owner)} />
           </section>
+          {pipe === 'leads' && <section style={panel}><SectionLabel right={<QualityBadge lead={r} />}>Lead quality</SectionLabel><QualityReasons lead={r} /></section>}
           {facts.length > 0 && <section style={panel}><SectionLabel>At a glance</SectionLabel><dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '110px minmax(0,1fr)', gap: '7px 10px', fontSize: 13 }}>{facts.map((f) => <React.Fragment key={f.key}><dt style={{ color: '#8A95A1' }}>{f.label}</dt><dd style={{ margin: 0, color: f.color || T.text }}>{f.text}</dd></React.Fragment>)}</dl></section>}
           {pipe === 'leads' && (() => { const q = rateLead(r); return <section style={panel} data-testid="lead-quality"><SectionLabel right={<span style={{ fontSize: 12.5, fontWeight: 650, color: q.label === 'High quality' ? '#248A3D' : q.label === 'Low quality' ? '#C62820' : '#525C69' }}>{q.label}</span>}>Lead quality</SectionLabel>{q.reasons.slice(0, 5).map((x) => <div key={x.text} style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13 }}><span style={{ width: 12, fontWeight: 700, color: x.points > 0 ? '#248A3D' : '#C62820' }}>{x.points > 0 ? '+' : '−'}</span>{x.text}</div>)}{q.missing.length > 0 && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 5 }}>Ask about: {q.missing.join(', ')}</div>}</section>; })()}
           {items.length > 0 && <section style={panel}><SectionLabel right={<span style={{ fontSize: 12, color: T.faint }}>{items.length - left} of {items.length}</span>}>Before moving on</SectionLabel>
@@ -105,6 +114,7 @@ export function RecordCard({ def, r, h, compact }: { def: PipeDef; r: any; h: Pe
             {!isFinal && nextDef && <SmallBtn tone={ready ? 'primary' : 'default'} icon="arrowRight" label={nextDef.label || `Move to ${titleOf(nextDef)}`} onClick={() => h.onMove(nextKey!)} style={{ width: '100%', height: 34, marginTop: 8 }} />}</section>}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+          {pipe === 'leads' && r.review && <ReviewBanner lead={r} toast={h.toast} />}
           <Composer def={def} r={r} h={h} />
           {next ? <TimeRow color={dueBucket(next.due, now) === 'overdue' ? '#FF5752' : '#7BD500'} icon="clock"><div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 13.5 }}>{next.title}</b><div style={{ fontSize: 12, color: dueBucket(next.due, now) === 'overdue' ? '#C62820' : T.muted }}>{next.due ? `${new Date(next.due).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${dueBucket(next.due, now) === 'overdue' ? ' · overdue' : ''}` : 'No date'}</div></div><SmallBtn icon="check" label="Done" onClick={h.onCompleteNext} /></TimeRow>
             : !isFinal && <TimeRow color="#FFA900" icon="alert"><span style={{ flex: 1, fontSize: 13 }}>Nothing is planned. Add an activity so {String(r.name).split(' ')[0]} isn’t forgotten.</span></TimeRow>}
