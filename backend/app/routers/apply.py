@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from .. import config
+from .. import board, config
 from ..definitions import now_iso
 from ..deps import require_admin
 from ..errors import error
@@ -84,6 +84,7 @@ async def submit_apply(token: str, request: Request):
     c["consentCompletedAt"] = c["submittedAt"] if (application.get("consentPsp") and application.get("consentMvr") and application.get("consentEmployment")) else None
     add_activity(c, "application_submitted", "Driver", "Driver submitted their application.")
     await upsert(c)
+    await board.note(c, "Application submitted", "The driver finished the online application.", c.get("name") or "Driver", nextAction={"title": "Review the application", "assignee": "", "due": now_iso(), "priority": "high", "status": "open"})
 
     if config.NOTIFY_EMAIL:
         try:

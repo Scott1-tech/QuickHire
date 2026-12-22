@@ -92,7 +92,7 @@ export const METRICS: { key: MetricKey; label: string; kind: 'count' | 'rate'; p
   { key: 'qualified', label: 'Qualified %', kind: 'rate', period: 'Leads created in the last 14 days vs the 14 days before' },
   { key: 'connect', label: 'Connect rate', kind: 'rate', period: 'Outbound calls in the last 7 days vs the 7 days before' },
 ];
-export const SOURCE_LABELS: Record<string, string> = { anna: 'Anna AI', manual: 'Manual entry', website: 'Website form', referral: 'Referral', ad: 'Ad campaign', import: 'Import', other: 'Other', unknown: 'Unknown' };
+export const SOURCE_LABELS: Record<string, string> = { anna: 'Anna AI', manual: 'Manual entry', website: 'Website form', referral: 'Referral', ad: 'Ad campaign', meta: 'Facebook / Instagram', indeed: 'Indeed', generic: 'Connected app', csv: 'CSV import', import: 'Import', other: 'Other', unknown: 'Unknown' };
 export function segmentLabel(dim: DimKey, key: string) {
   if (dim === 'source') return SOURCE_LABELS[key] || key;
   if (dim === 'recruiterId') return RECRUITERS.find((r) => r.id === key)?.name || (key ? key : 'Anna / system');

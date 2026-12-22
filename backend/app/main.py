@@ -13,11 +13,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import config
+from . import board
 from .db import init_db
 from .esign.service import housekeeping_loop
 from .routers import anna as anna_router
 from .routers import apply as apply_router
 from .routers import auth as auth_router
+from .routers import calls as calls_router
 from .routers import candidates as candidates_router
 from .routers import carriers as carriers_router
 from .routers import config as config_router
@@ -44,6 +46,8 @@ async def _init_db_with_retry() -> None:
         try:
             await asyncio.wait_for(init_db(), timeout=15)
             print("Database initialized.")
+            if n := await board.backfill():
+                print(f"Moved {n} waiting leads onto the board.")
             return
         except Exception as e:  # noqa: BLE001
             delay = min(2 ** attempt, 30)
@@ -97,6 +101,7 @@ app.include_router(workspace_router.router)
 app.include_router(esign_router.router)
 app.include_router(config_router.router)
 app.include_router(candidates_router.router)
+app.include_router(calls_router.router)
 app.include_router(apply_router.router)
 app.include_router(carriers_router.router)
 app.include_router(misc_router.router)

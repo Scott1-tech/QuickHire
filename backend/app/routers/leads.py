@@ -12,11 +12,12 @@ import os
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
 
-from ..deps import base_url, require_admin
+from .. import board
+from ..deps import base_url, current_user, require_admin
 from ..errors import error
 from ..leads import get_adapter, ingest_lead, sources_status, to_canonical
 from ..messaging import dispatch_link
-from ..store import add_activity, find_by_id, read_all, upsert
+from ..store import add_activity, find_by_id, is_opted_out, read_all, upsert
 
 router = APIRouter()
 
@@ -50,6 +51,8 @@ async def intake(source: str, request: Request):
 
     raw = await request.body()
     if not await adapter.verify(request, raw):
+        if not adapter.configured():
+            raise error(401, f"Set {adapter.env_keys[0]} on the server before connecting this source.")
         raise error(401, "Signature/secret verification failed.")
 
     try:
@@ -89,7 +92,7 @@ async def lead_inbox():
 
 
 @router.post("/api/leads/{cid}/convert", dependencies=[Depends(require_admin)])
-async def convert_lead(cid: str, request: Request):
+async def convert_lead(cid: str, request: Request, user=Depends(current_user)):
     """Recruiter accepts a lead → send the application link.
 
     This is the ONLY place a lead gets contacted, satisfying review-first / TCPA:
@@ -103,7 +106,9 @@ async def convert_lead(cid: str, request: Request):
         body = await request.json()
     except Exception:  # noqa: BLE001
         pass
-    recruiter = body.get("recruiter")
+    if await is_opted_out(c.get("phone")) or await board.do_not_contact(c.get("phone")):
+        raise error(409, "This driver is marked Do-Not-Contact.")
+    recruiter = body.get("recruiter") or (user.name if user else None)
     if recruiter:
         c["recruiter"] = recruiter
     if c.get("subStatus") == "new_unreviewed":
@@ -112,12 +117,14 @@ async def convert_lead(cid: str, request: Request):
     c["subStatus"] = "in_progress"
     dispatch = await dispatch_link(c, base_url(request), regenerate=False)
     await upsert(c)
+    sent = [n for n, d in (("email", dispatch["email"]), ("text", dispatch["sms"])) if d.get("sent")]
+    await board.note(c, "Application link sent" if sent else "Application link could not be sent", f"By {' and '.join(sent)}" if sent else "Email and texting are not connected.", user.name if user else "System")
     return {"ok": True, "id": c["id"], "link": dispatch["link"],
             "email": dispatch["email"], "sms": dispatch["sms"], "anySuccess": dispatch["anySuccess"]}
 
 
 @router.post("/api/leads/{cid}/dismiss", dependencies=[Depends(require_admin)])
-async def dismiss_lead(cid: str, request: Request):
+async def dismiss_lead(cid: str, request: Request, user=Depends(current_user)):
     """Reject a junk/duplicate lead without contacting it."""
     c = await find_by_id(cid)
     if not c:
@@ -130,6 +137,7 @@ async def dismiss_lead(cid: str, request: Request):
     c["subStatus"] = "dismissed"
     add_activity(c, "lead_dismissed", "Admin", body.get("reason") or "Lead dismissed from inbox (not pursued).")
     await upsert(c)
+    await board.note(c, "Lead dismissed", body.get("reason") or "", user.name if user else "System", archived=True, closeReason=body.get("reason") or "Not pursued")
     return {"ok": True}
 
 

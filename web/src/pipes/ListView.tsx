@@ -1,7 +1,7 @@
 import React from 'react';
 import { T, Icon } from '../tasks/lib';
-import { RECRUITERS, recruiterName } from './stages';
-import { PipeDef, titleOf, stageOf, daysInStage, recordSla, nextStepOf, docsProgress, ownerOf, readyToAdvance, SLA_COLORS, fmtDay } from './lifecycle';
+import { RECRUITERS } from './stages';
+import { PipeDef, titleOf, stageOf, daysInStage, recordSla, nextStepOf, docsProgress, ownerLabel, readyToAdvance, SLA_COLORS, fmtDay } from './lifecycle';
 import { SlaChip, ReadyBadge, PersonAvatar, ExampleTag, SmallBtn, BLUE } from './ui';
 
 export type SortKey = 'name' | 'stage' | 'days' | 'next' | 'docs' | 'score' | 'recruiter';
@@ -22,7 +22,7 @@ export function sortRecords(def: PipeDef, rows: any[], sort: SortState, now = Da
       case 'next': return nextStepOf(def.key, r)?.title?.toLowerCase() || '￿';
       case 'docs': { const d = docsOf(def.key, r); return d.total ? d.have / d.total : 0; }
       case 'score': return +r.score || 0;
-      case 'recruiter': return recruiterName(ownerOf(def.key, r));
+      case 'recruiter': return ownerLabel(def.key, r);
     }
   };
   return rows.slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || String(a.name).localeCompare(String(b.name)); });
@@ -87,7 +87,7 @@ export function ListView({ def, rows, sort, onSort, selected, onSelect, onOpen, 
         {sorted.map((r) => {
           const stage = stageOf(def.key, r); const st = def.stages.find((s) => s.name === stage);
           const days = daysInStage(def.key, r, now); const sla = recordSla(def, r, now);
-          const next = nextStepOf(def.key, r); const docs = docsOf(def.key, r); const owner = recruiterName(ownerOf(def.key, r));
+          const next = nextStepOf(def.key, r); const docs = docsOf(def.key, r); const owner = ownerLabel(def.key, r);
           const on = selected.has(r.id);
           return <div key={r.id} role="row" data-row={r.id} onClick={() => onOpen(r.id)} style={{ display: 'grid', gridTemplateColumns: grid, alignItems: 'center', minHeight: 'var(--qh-row-h-sm, 48px)', borderBottom: `1px solid ${T.hair}`, cursor: 'pointer', background: peekId === r.id ? 'rgba(0,122,255,0.05)' : on ? 'rgba(0,122,255,0.03)' : '#fff' }}>
             <span role="cell" style={{ display: 'flex', justifyContent: 'center' }} onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} checked={on} onChange={(e) => onSelect([r.id], e.target.checked)} /></span>

@@ -6,6 +6,7 @@
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { customLeadStages, pipeCfg, stageTitle } from '../pipes/config';
+import { rateLead } from './quality';
 import { COMPANY, TEAM, MY_ID, MY_NAME, session } from '../shell/session';
 import { LEAD_STAGE, LEAD_DEFAULT_STAGES, LEGACY_LEAD_STAGE } from '../pipes/stages';
 
@@ -21,7 +22,8 @@ if (!session) TEAM.forEach((u: any) => Object.assign(u, u.id === 'SP' ? { carrie
 export const SOURCES = [
   { key: 'anna', label: 'Anna AI', icon: 'sparkles' }, { key: 'manual', label: 'Manual entry', icon: 'pencil' },
   { key: 'website', label: 'Website form', icon: 'externalLink' }, { key: 'referral', label: 'Referral', icon: 'users' },
-  { key: 'ad', label: 'Ad campaign', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
+  { key: 'meta', label: 'Facebook / Instagram', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'briefcase' }, { key: 'generic', label: 'Connected app', icon: 'zap' },
+  { key: 'csv', label: 'CSV import', icon: 'download' }, { key: 'ad', label: 'Ad campaign', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
 ];
 export const DECISIONS = ['acceptable', 'not_acceptable', 'refused', 'hired', 'needs_review', 'archived'];
 export const CLOSE_REASONS = ['Not interested', 'Pay not acceptable', 'Location not acceptable', 'Schedule not acceptable', 'No required license', 'Failed screening', 'Missing documents', 'No response', 'Chose another company', 'Refused offer', 'Not a good fit', 'Other'];
@@ -38,18 +40,8 @@ export const SCORE_META: Record<string, { color: string; bg: string }> = {
   'Low Fit': { color: '#6E6E73', bg: '#F2F2F7' },
   'Do Not Proceed': { color: '#C62820', bg: 'rgba(255,69,58,0.12)' },
 };
-export function computeScore(l: any) {
-  let s = 40;
-  s += Math.min(20, (l.experienceYears || 0) * 4);
-  if (l.licenseType && /A/i.test(l.licenseType)) s += 12; else if (l.licenseType) s += 6;
-  if (l.availability === 'immediate') s += 10; else if (l.availability === '2weeks') s += 6;
-  if (l.interest === 'high') s += 14; else if (l.interest === 'medium') s += 6; else if (l.interest === 'low') s -= 6;
-  if ((l.location || '').match(/TX|Dallas|Houston/i)) s += 6;
-  if (l.consent?.doNotContact) s -= 20;
-  const replied = (l.activities || []).some((a: any) => a.direction === 'inbound');
-  if (replied) s += 8;
-  return Math.max(0, Math.min(100, Math.round(s)));
-}
+/** 0 to 100, from facts about the job only (see quality.ts for the reasons). */
+export const computeScore = (l: any): number => rateLead(l).score;
 
 /* ── default stages (editable) — schema v2 = the Leads lifecycle pipeline ── */
 const defaultStages = () => LEAD_DEFAULT_STAGES.map(([name, maxDays, outcome], i) => ({ id: uid('stg'), name, order: i, maxDays, disabled: false, terminal: !!outcome, outcome }));
@@ -249,6 +241,7 @@ export const svc = {
     const l = this.lead(id); if (!l) return;
     if (l.consent?.doNotContact && comm.direction === 'outbound') return { blocked: true };
     const label = `${comm.direction === 'inbound' ? 'Inbound' : 'Outbound'} ${comm.channel}${comm.outcome ? ' — ' + comm.outcome : ''}`;
+    if (!l.ownerId && comm.direction === 'outbound') l.ownerId = MY_ID; // whoever reaches out first takes the lead
     log(l, 'comm', label, comm.note || '', { channel: comm.channel, direction: comm.direction, outcome: comm.outcome, duration: comm.duration || 0 });
     if (comm.direction === 'inbound') { l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); }
     emit(); return { ok: true };

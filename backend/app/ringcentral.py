@@ -125,3 +125,99 @@ async def list_phone_numbers() -> list:
             "assignedUser": ext.get("name") or "",
         })
     return out
+
+
+# ── Voice: RingOut, call history, voicemail, recordings ──────────────────────
+class RingCentralError(Exception):
+    """A RingCentral request failed; the message is safe to show to a recruiter."""
+
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
+
+
+_EXT = f"/restapi/v1.0/account/{ACCOUNT_ID}/extension/~"
+
+
+async def _api(method: str, path: str, **kwargs) -> dict:
+    try:
+        token = await _get_access_token()
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.request(method, f"{SERVER}{path}", headers={"Authorization": f"Bearer {token}"}, **kwargs)
+    except httpx.HTTPStatusError as e:
+        raise RingCentralError("RingCentral didn't accept the app's sign-in. Check the RINGCENTRAL_* settings.", e.response.status_code) from e
+    except httpx.HTTPError as e:
+        raise RingCentralError("RingCentral can't be reached right now.") from e
+    if r.status_code == 403:
+        raise RingCentralError("The RingCentral app is missing a permission (RingOut, Read Call Log, Read Messages or Read Call Recording).", 403)
+    if r.status_code == 429:
+        raise RingCentralError("RingCentral is limiting requests. Try again in a minute.", 429)
+    if r.is_error:
+        try:
+            detail = str(r.json().get("message") or "")[:200]
+        except (ValueError, AttributeError):
+            detail = ""
+        raise RingCentralError(detail or f"RingCentral returned an error ({r.status_code}).", r.status_code)
+    return r.json() if r.content else {}
+
+
+async def ring_out(my_phone: str, to: str) -> dict:
+    """Ring ``my_phone``; once it's answered, RingCentral dials ``to`` and connects the two."""
+    return await _api("POST", f"{_EXT}/ring-out", json={
+        "from": {"phoneNumber": my_phone}, "to": {"phoneNumber": to},
+        "callerId": {"phoneNumber": RC_FROM}, "playPrompt": False})
+
+
+async def ring_out_status(ring_out_id: str) -> dict:
+    return (await _api("GET", f"{_EXT}/ring-out/{ring_out_id}")).get("status") or {}
+
+
+async def cancel_ring_out(ring_out_id: str) -> None:
+    await _api("DELETE", f"{_EXT}/ring-out/{ring_out_id}")
+
+
+async def call_log(date_from: str) -> list[dict]:
+    data = await _api("GET", f"{_EXT}/call-log", params={"type": "Voice", "dateFrom": date_from, "perPage": 250})
+    return data.get("records") or []
+
+
+async def voicemails(date_from: str) -> list[dict]:
+    data = await _api("GET", f"{_EXT}/message-store", params={"messageType": "VoiceMail", "dateFrom": date_from, "perPage": 100})
+    return data.get("records") or []
+
+
+async def text_messages(date_from: str) -> list[dict]:
+    data = await _api("GET", f"{_EXT}/message-store", params={"messageType": "SMS", "dateFrom": date_from, "perPage": 500})
+    return data.get("records") or []
+
+
+async def send_text(to: str, text: str) -> dict:
+    return await _api("POST", f"{_EXT}/sms", json={"from": {"phoneNumber": RC_FROM}, "to": [{"phoneNumber": to}], "text": text})
+
+
+async def mark_message_read(message_id: str) -> None:
+    await _api("PUT", f"{_EXT}/message-store/{message_id}", json={"readStatus": "Read"})
+
+
+async def recording_uri(recording_id: str) -> str:
+    return (await _api("GET", f"/restapi/v1.0/account/{ACCOUNT_ID}/recording/{recording_id}")).get("contentUri") or ""
+
+
+async def voicemail_uri(message_id: str) -> str:
+    message = await _api("GET", f"{_EXT}/message-store/{message_id}")
+    return next((a.get("uri") or "" for a in message.get("attachments") or [] if a.get("type") == "AudioRecording"), "")
+
+
+async def fetch_audio(uri: str) -> tuple[bytes, str]:
+    """Download audio, only ever sending our token to RingCentral itself."""
+    host = httpx.URL(uri).host if uri else ""
+    if not host or not (host == httpx.URL(SERVER).host or host.endswith(".ringcentral.com")):
+        raise RingCentralError("That audio isn't available.", 404)
+    try:
+        token = await _get_access_token()
+        async with httpx.AsyncClient(timeout=60) as client:
+            r = await client.get(uri, headers={"Authorization": f"Bearer {token}"})
+            r.raise_for_status()
+    except httpx.HTTPError as e:
+        raise RingCentralError("The audio couldn't be downloaded from RingCentral.") from e
+    return r.content, r.headers.get("content-type") or "audio/mpeg"

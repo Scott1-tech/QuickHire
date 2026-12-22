@@ -3,7 +3,7 @@
    records (+ an optional `now`) so it can be unit-tested and reused by the board,
    list, peek panel and profiles. */
 import {
-  PipeKey, LEAD_STAGE, HIRING_STAGE, ACTIVE_STAGE, INACTIVE_STAGE, ME, recruiterId,
+  PipeKey, LEAD_STAGE, HIRING_STAGE, ACTIVE_STAGE, INACTIVE_STAGE, ME, recruiterId, recruiterName,
 } from './stages';
 import { MY_ID, MY_NAME } from '../shell/session';
 import { arrangeStages, getConfig, isFunnel, PipesConfig } from './config';
@@ -137,6 +137,9 @@ export const SLA_COLORS: Record<SlaLevel, { fg: string; bg: string }> = {
 };
 
 export function ownerOf(pipe: PipeKey, r: any): string { return pipe === 'leads' ? (r.ownerId || MY_ID) : recruiterId(r.ownerName || MY_NAME); }
+export const NO_OWNER = 'No one yet';
+/** Whose name to show. ownerOf treats an unassigned lead as everyone's own, so it is never overlooked. */
+export const ownerLabel = (pipe: PipeKey, r: any): string => pipe === 'leads' && !r.ownerId ? NO_OWNER : recruiterName(ownerOf(pipe, r));
 
 /* ───────── leads: contact metrics ───────── */
 const isContactAct = (a: any) => !!a && (a.type === 'comm' || a.type === 'anna') && (a.direction === 'outbound' || a.direction === 'inbound');

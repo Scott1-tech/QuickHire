@@ -2,6 +2,8 @@
    Client ID (enables RingCentral Embeddable), calling mode, default caller ID,
    live connection status, and quick actions to open/test the phone. */
 import React from 'react';
+import { session } from '../shell/session';
+import { hasLine } from './server';
 import { Hover } from '../lib/dc';
 import { T, Icon, SegTabs } from '../tasks/lib';
 import { usePhone, setConfig, syncFromBackend, openPanel, simulateIncoming, showRcWidget, isRcMode, callerIdOptions, effectiveCallerId } from './store';
@@ -28,6 +30,8 @@ export function PhoneCallingSettings() {
   const callerOpts = callerIdOptions();
 
   let dot = '#FF9500', status = 'Demo mode — no Client ID yet', detail = 'Calls, the screen pop and wrap-up work with a simulated phone until you connect RingCentral.';
+  if (session) { status = 'Not connected'; detail = 'Add a Client ID here to talk in the browser, or set the RINGCENTRAL_ values on the server so RingCentral rings your own phone.'; }
+  if (!rcOn && hasLine()) { dot = '#34C759'; status = 'Connected through the server'; detail = 'RingCentral rings your own phone, then connects the driver. Call history and voicemail are in the phone panel.'; }
   if (rcOn) {
     if (s.rc.status === 'loading') { dot = '#C7C7CC'; status = 'Loading RingCentral…'; detail = 'Fetching the RingCentral phone.'; }
     else if (s.rc.status === 'error') { dot = '#FF3B30'; status = 'Couldn’t load RingCentral'; detail = s.rc.error || 'Check your network or the Client ID.'; }
@@ -48,7 +52,7 @@ export function PhoneCallingSettings() {
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
         <Btn onClick={() => { if (rcOn) showRcWidget(true); else openPanel('dialer'); }} icon="phone">Open phone</Btn>
-        <Btn onClick={() => simulateIncoming()} icon="phoneIncoming">Simulate incoming call</Btn>
+        {!session && <Btn onClick={() => simulateIncoming()} icon="phoneIncoming">Simulate incoming call</Btn>}
       </div>
     </div>
 

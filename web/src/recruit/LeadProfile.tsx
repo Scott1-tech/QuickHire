@@ -1,4 +1,6 @@
 import React from 'react';
+import { rateLead } from './quality';
+import { canSendApplication, sendApplication } from './intake';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { Card, Select, primaryBtn, ghostBtn } from '../esign/ui';
@@ -25,12 +27,13 @@ const ACT_ICON: Record<string, string> = { lead: 'plus', anna: 'sparkles', comm:
 const initials = (n: string) => (n || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase();
 
 /* Full-page recruiting lead profile — activity in the middle, like the hiring profile. */
+const QMETA: Record<string, { color: string; bg: string }> = { 'High quality': { color: '#248A3D', bg: 'rgba(52,199,89,0.14)' }, 'Medium quality': { color: '#0066CC', bg: 'rgba(0,122,255,0.11)' }, 'Low quality': { color: '#C62820', bg: 'rgba(255,59,48,0.12)' }, 'Not enough info': { color: '#6E6E73', bg: '#F2F2F7' } };
 export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, backLabel = 'Pipelines' }: any) {
   const store = useRecruit(); void store;
   const vw = useViewportWidth();
   const narrow = vw < 760;
   const l = svc.lead(id); if (!l) return <div style={{ padding: 40 }}>Lead not found.</div>;
-  const sm = SCORE_META[l.scoreLabel]; const st = stageByName(l.stageName);
+  const q = rateLead(l); const sm = QMETA[q.label]; const st = stageByName(l.stageName);
   const linked = l.convertedTo ? hireSvc.driver(l.convertedTo) : null;
   const path = linked ? lifecyclePath(linked, l) : { current: 'leads' as const, reached: ['leads' as const] };
   const toHiring = () => { const r = leadToHiring(id); toast(r.message, r.ok ? 'success' : (r.kind || 'warning')); };
@@ -50,12 +53,12 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>{l.name}</h1>
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel} · {l.score}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: sm.bg, color: sm.color }}>{q.label}</span>
             {l.consent?.doNotContact && <span style={{ fontSize: 11, fontWeight: 600, color: '#C62820', background: 'rgba(255,69,58,0.1)', borderRadius: 999, padding: '3px 9px' }}>Do-Not-Contact</span>}
             <button onClick={() => setModal({ kind: 'editLead', id })} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="pencil" size={13} /></button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: narrow ? '6px 12px' : 14, marginTop: 6, fontSize: 12.5, color: T.muted }}>
-            <Meta icon="phone" v={<PhoneLink phone={l.phone} name={l.name} recordId={l.id} kind="lead" />} />{l.email && <Meta icon="mail" v={<CopyText text={l.email} href={`mailto:${l.email}`} label="email" />} />}<Meta icon="mapPin" v={l.location} /><Meta icon="sign" v={l.licenseType} /><Meta icon="briefcase" v={`${l.experienceYears} yrs`} /><Meta icon={sourceMeta(l.source).icon} v={sourceMeta(l.source).label} /><Meta icon="arrowRight" v={`${l.stageName} · ${daysInStage(l)}d`} />
+            <Meta icon="phone" v={<PhoneLink phone={l.phone} name={l.name} recordId={l.id} kind="lead" />} />{l.email && <Meta icon="mail" v={<CopyText text={l.email} href={`mailto:${l.email}`} label="email" />} />}<Meta icon="mapPin" v={l.location} />{l.licenseType && <Meta icon="sign" v={l.licenseType} />}{l.experienceYears > 0 && <Meta icon="briefcase" v={`${l.experienceYears} yrs`} />}<Meta icon={sourceMeta(l.source).icon} v={sourceMeta(l.source).label} /><Meta icon="arrowRight" v={`${l.stageName} · ${daysInStage(l)}d`} />
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6, flex: narrow ? '1 1 100%' : 'none' }}>
@@ -70,15 +73,17 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
       {/* LEFT: score / AI / consent / next action */}
       <div style={{ width: narrow ? 'auto' : 300, flex: 'none', order: narrow ? 2 : 0, borderRight: narrow ? 'none' : `1px solid ${T.hair}`, overflowY: narrow ? 'visible' : 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Card style={{ padding: 16, borderColor: 'rgba(0,122,255,0.18)', background: 'linear-gradient(180deg,#F7FAFF,#FFFFFF)' }}>
-          <Label>Driver score</Label>
+          <Label>Lead quality</Label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Ring score={l.score} color={sm.color} />
+            <Ring score={q.score} color={sm.color} />
             <div style={{ flex: 1 }}>
-              <span style={{ fontSize: 11.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel}</span>
+              <span style={{ fontSize: 11.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: sm.bg, color: sm.color }}>{q.label}</span>
               <div style={{ fontSize: 11.5, color: T.faint, marginTop: 5 }}>Interest: {INTEREST[l.interest]?.label || l.interest}</div>
             </div>
           </div>
-          <div style={{ marginTop: 10, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>{l.annaSummary || 'No Anna conversation summary yet.'}</div>
+          <div style={{ marginTop: 10 }}>{q.reasons.slice(0, 6).map((x) => <div key={x.text} style={{ display: 'flex', gap: 7, fontSize: 12.5, padding: '2px 0' }}><span style={{ width: 11, fontWeight: 700, color: x.points > 0 ? '#248A3D' : '#C62820' }}>{x.points > 0 ? '+' : '−'}</span>{x.text}</div>)}{q.missing.length > 0 && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 4 }}>Ask about: {q.missing.join(', ')}</div>}</div>
+          {canSendApplication(l) && <Hover as="button" onClick={() => { void sendApplication(l).then((r) => toast(r.message, r.ok ? 'success' : 'warning')); }} style={{ ...ghostBtn, width: '100%', height: 34, marginTop: 10, fontSize: 12.5 }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="send" size={14} />Send application</Hover>}
+          {l.annaSummary && <div style={{ marginTop: 10, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>{l.annaSummary}</div>}
           <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
             <Mini label="Edit summary" onClick={() => setModal({ kind: 'annaSummary', id })} />
             <Mini label="Escalate" onClick={() => { svc.escalate(id, 'Recruiter requested review'); toast('Escalated', 'info'); }} />
@@ -96,7 +101,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
           <Label right={<button onClick={() => setModal({ kind: 'nextAction', id })} style={linkBtn}>Set</button>}>Next action</Label>
           {l.nextAction && l.nextAction.status !== 'done' ? <div style={{ padding: '10px 12px', borderRadius: 10, background: isOverdue(l) ? 'rgba(255,69,58,0.07)' : '#F2F2F7' }}>
             <div style={{ fontSize: 13.5, fontWeight: 600 }}>{l.nextAction.title}</div>
-            <div style={{ fontSize: 11.5, color: isOverdue(l) ? '#C62820' : T.faint, marginTop: 2 }}>{owner(l.nextAction.assignee)?.name} · {dueLabel(l.nextAction.due)} · {l.nextAction.priority}</div>
+            <div style={{ fontSize: 11.5, color: isOverdue(l) ? '#C62820' : T.faint, marginTop: 2 }}>{owner(l.nextAction.assignee)?.name || 'No one yet'} · {dueLabel(l.nextAction.due)} · {l.nextAction.priority}</div>
             <Hover as="button" onClick={() => { svc.completeNextAction(id); toast('Done', 'success'); }} style={{ ...ghostBtn, height: 30, padding: '0 11px', fontSize: 12, marginTop: 8 }} hover={{ background: 'rgba(0,0,0,0.04)' }}>Mark done</Hover>
           </div> : <div style={{ fontSize: 12.5, color: T.faint }}>No open next action.</div>}
         </Card>
@@ -112,7 +117,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
         <div>
           <Label>Source & assignment</Label>
           <KV k="Source" v={sourceMeta(l.source).label} />
-          <RowSel k="Owner" value={l.ownerId} onChange={(v: string) => { svc.assign(id, v); toast('Reassigned', 'success'); }} options={USERS.map((u) => ({ value: u.id, label: u.name }))} />
+          <RowSel k="Owner" value={l.ownerId} onChange={(v: string) => { svc.assign(id, v); toast('Reassigned', 'success'); }} options={[...(l.ownerId ? [] : [{ value: '', label: 'No one yet' }]), ...USERS.map((u) => ({ value: u.id, label: u.name }))]} />
           <RowSel k="Interest" value={l.interest} onChange={(v: string) => svc.update(id, { interest: v })} options={Object.keys(INTEREST).map((key) => ({ value: key, label: INTEREST[key].label }))} />
           <KV k="Stage" v={`${l.stageName}${st?.maxDays ? ` · ${daysInStage(l)}/${st.maxDays}d` : ''}`} />
         </div>

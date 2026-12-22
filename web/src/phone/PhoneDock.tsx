@@ -8,6 +8,8 @@
    A floating round button (bottom-right, safe-area aware) toggles it and shows a
    missed-call badge; while a call is minimised it becomes a timer pill. */
 import React from 'react';
+import { session } from '../shell/session';
+import { LogCall, hasLine, heard, myPhone, notListed, setMyPhone, useLine } from './server';
 import { Hover } from '../lib/dc';
 import { T, Icon, SegTabs, Avatar, ToastHost } from '../tasks/lib';
 import {
@@ -160,7 +162,8 @@ export function PhoneTopButton() {
 /* ───────────────────────── shared bits ───────────────────────── */
 function EngineBadge() {
   const s = phoneStore;
-  let dot = ORANGE, text = 'Demo mode';
+  let dot = ORANGE, text = session ? 'Not connected' : 'Demo mode';
+  if (!isRcMode() && hasLine()) { dot = GREEN; text = 'RingCentral'; }
   if (isRcMode()) {
     if (s.rc.status === 'loading') { dot = '#C7C7CC'; text = 'Connecting…'; }
     else if (s.rc.status === 'error') { dot = RED; text = 'RingCentral unavailable'; }
@@ -173,10 +176,10 @@ function EngineBadge() {
 }
 
 function DemoNote() {
-  if (isRcMode()) return null;
+  if (isRcMode() || hasLine()) return null;
   return <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 16px 12px', padding: '8px 11px', borderRadius: 10, background: 'rgba(255,149,0,0.10)', color: '#8A4B00', fontSize: 12 }}>
     <Icon name="alert" size={13} style={{ flex: 'none' }} />
-    <span style={{ flex: 1 }}>Demo mode — connect RingCentral in Settings</span>
+    <span style={{ flex: 1 }}>{session ? 'Calling isn’t connected yet' : 'Demo mode — connect RingCentral in Settings'}</span>
     <button onClick={() => openPhoneSettings()} style={{ border: 'none', background: 'transparent', color: '#8A4B00', fontWeight: 650, fontSize: 12, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}>Settings</button>
   </div>;
 }
@@ -281,7 +284,7 @@ function LiveCall({ c }: { c: Call }) {
   const [xfer, setXfer] = React.useState(false);
   const [xferTo, setXferTo] = React.useState('');
   const live = c.state === 'live';
-  const status = !live ? (c.direction === 'outbound' ? 'Calling…' : 'Connecting…') : c.held ? `On hold · ${fmtDuration(elapsed(c))}` : fmtDuration(elapsed(c));
+  const status = !live ? (c.source === 'line' ? (c.phase === 'ringing_them' ? 'Ringing the driver…' : 'Ringing your phone. Pick up…') : c.direction === 'outbound' ? 'Calling…' : 'Connecting…') : c.held ? `On hold · ${fmtDuration(elapsed(c))}` : fmtDuration(elapsed(c));
   const info = recordInfo(c.recordKind, c.recordId);
   return <div data-qh-live="" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
     <div style={headerRow}>
@@ -303,18 +306,18 @@ function LiveCall({ c }: { c: Call }) {
       <div style={sectionLabel}>Call notes</div>
       <NotesBox c={c} rows={4} placeholder="Type while you talk — saved automatically" />
     </div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, padding: '12px 16px 0' }}>
+    {c.source === 'line' ? <div style={{ padding: '12px 16px 0', fontSize: 12.5, color: T.muted, lineHeight: 1.45 }}>{live ? 'You are talking on your own phone. Hang up there to end the call.' : 'RingCentral calls your phone first, then connects the driver.'}</div> : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, padding: '12px 16px 0' }}>
       <IconAction icon={c.muted ? 'micOff' : 'mic'} label={c.muted ? 'Unmute' : 'Mute'} active={c.muted} onClick={() => toggleMute(c.id)} disabled={!live} />
       <IconAction icon={c.held ? 'phone' : 'pause'} label={c.held ? 'Resume' : 'Hold'} active={c.held} onClick={() => toggleHold(c.id)} disabled={!live} />
       <IconAction icon="record" label={c.recording?.active ? 'Stop rec' : 'Record'} active={c.recording?.active} tone="red" onClick={() => toggleRecord(c.id)} disabled={!live} />
       <IconAction icon="transfer" label="Transfer" active={xfer} onClick={() => setXfer((x) => !x)} disabled={!live} />
-    </div>
+    </div>}
     {xfer && <div style={{ display: 'flex', gap: 6, padding: '10px 16px 0' }}>
       <input autoFocus value={xferTo} onChange={(e) => setXferTo(formatAsTyped(e.target.value))} onKeyDown={(e) => { if (e.key === 'Enter' && transfer(c.id, xferTo)) setXfer(false); }} placeholder="Transfer to number" aria-label="Transfer to number" inputMode="tel" style={{ ...textInput, flex: 1 }} />
       <button onClick={() => { if (transfer(c.id, xferTo)) setXfer(false); }} style={{ height: 36, padding: '0 13px', borderRadius: 10, border: 'none', background: BLUE, color: '#fff', fontSize: 13, fontWeight: 650, cursor: 'pointer' }}>Transfer</button>
     </div>}
     <div style={{ padding: 16 }}>
-      <button onClick={() => hangup(c.id)} data-qh-end="" style={{ ...bigBtn(RED), width: '100%' }}><PIcon name="phoneOff" size={18} />{live ? 'End call' : 'Cancel'}</button>
+      <button onClick={() => hangup(c.id)} data-qh-end="" style={{ ...bigBtn(RED), width: '100%' }}><PIcon name="phoneOff" size={18} />{live ? (c.source === 'line' ? 'Finish and write notes' : 'End call') : 'Cancel'}</button>
     </div>
   </div>;
 }
@@ -398,9 +401,9 @@ function WrapUpPanel({ c, queued }: { c: Call; queued: number }) {
 
 /* ───────────────────────── tabs: dialer · recent · ringcentral ───────────────────────── */
 function PhoneTabs() {
-  const s = usePhone();
+  const s = usePhone(); const unread = useLine().voicemails.filter((v) => v.unread).length;
   const [menu, setMenu] = React.useState(false);
-  const tabs = [{ key: 'dialer', label: 'Dialer' }, { key: 'recent', label: s.missedUnseen ? `Recent (${s.missedUnseen})` : 'Recent' }, ...(isRcMode() ? [{ key: 'rc', label: 'RingCentral' }] : [])];
+  const tabs = [{ key: 'dialer', label: 'Dialer' }, { key: 'recent', label: s.missedUnseen ? `Recent (${s.missedUnseen})` : 'Recent' }, ...(hasLine() ? [{ key: 'voicemail', label: unread ? `Voicemail (${unread})` : 'Voicemail' }] : []), ...(isRcMode() ? [{ key: 'rc', label: 'RingCentral' }] : [])];
   return <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
     <div style={headerRow}>
       <span style={{ fontSize: 15, fontWeight: 700 }}>Phone</span>
@@ -410,9 +413,9 @@ function PhoneTabs() {
         <button onClick={() => setMenu((m) => !m)} aria-label="Phone menu" aria-expanded={menu} style={roundIconBtn}><Icon name="more" size={17} /></button>
         {menu && <><div onClick={() => setMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 1 }} />
           <div role="menu" style={{ position: 'absolute', right: 0, top: 34, zIndex: 2, width: 230, background: '#fff', border: `1px solid ${T.border}`, borderRadius: 12, boxShadow: '0 12px 30px rgba(0,0,0,0.16)', padding: 6 }}>
-            <MenuRow icon="phoneIncoming" label="Simulate incoming call" onClick={() => { setMenu(false); simulateIncoming(); }} />
+            {!session && <><MenuRow icon="phoneIncoming" label="Simulate incoming call" onClick={() => { setMenu(false); simulateIncoming(); }} />
             <MenuRow icon="user" label="Simulate unknown caller" onClick={() => { setMenu(false); simulateIncoming({ unknown: true }); }} />
-            <div style={{ height: 1, background: T.hair, margin: '5px 4px' }} />
+            <div style={{ height: 1, background: T.hair, margin: '5px 4px' }} /></>}
             <MenuRow icon="settings" label="Phone settings" onClick={() => { setMenu(false); closePanel(); openPhoneSettings(); }} />
           </div></>}
       </div>
@@ -423,6 +426,7 @@ function PhoneTabs() {
     <div style={{ overflowY: 'auto', minHeight: 0 }}>
       {s.ui.tab === 'dialer' && <Dialer />}
       {s.ui.tab === 'recent' && <Recent />}
+      {s.ui.tab === 'voicemail' && <Voicemails />}
       {s.ui.tab === 'rc' && <RcTab />}
     </div>
   </div>;
@@ -485,6 +489,9 @@ function Dialer() {
         {callerOpts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
     </label>}
+    {hasLine() && !isRcMode() && <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 12.5, color: T.muted }}>Ring me at
+      <input type="tel" defaultValue={myPhone()} onChange={(e) => setMyPhone(e.target.value)} placeholder="Your phone number" aria-label="Your phone number" style={{ flex: 1, minWidth: 0, height: 34, borderRadius: 8, border: `1px solid ${T.border}`, padding: '0 10px', fontSize: 13, fontFamily: 'inherit', color: T.text }} />
+    </label>}
     <button onClick={go} disabled={!n.dialable} data-qh-call="" style={{ ...bigBtn(n.dialable ? GREEN : '#B8E6C3'), width: '100%', marginTop: 12, cursor: n.dialable ? 'pointer' : 'default' }}>
       <Icon name="phone" size={18} />{info ? `Call ${info.name.split(' ')[0]}` : 'Call'}
     </button>
@@ -511,12 +518,14 @@ function Recent() {
   const s = usePhone();
   const [filter, setFilter] = React.useState<'all' | 'missed'>(s.ui.missedFocus ? 'missed' : 'all');
   const [limit, setLimit] = React.useState(40);
-  const rows = s.history.filter((h) => filter === 'all' || h.state === 'missed');
+  const l = useLine();
+  const rows = [...s.history, ...notListed(l.calls, s.history).map(fromLog)].filter((h) => filter === 'all' || h.state === 'missed').sort((a, b) => +new Date(b.startedAt) - +new Date(a.startedAt));
   return <div style={{ padding: '0 8px 12px' }}>
     <div style={{ display: 'flex', gap: 6, padding: '0 8px 8px' }}>
       <button onClick={() => setFilter('all')} style={{ ...chipBtn(filter === 'all'), height: 26, fontSize: 12 }}>All</button>
       <button onClick={() => setFilter('missed')} style={{ ...chipBtn(filter === 'missed', RED_D), height: 26, fontSize: 12 }}>Missed</button>
     </div>
+    {l.error && <div role="status" style={{ margin: '0 8px 8px', fontSize: 12.5, color: '#8A4B00' }}>{l.error}</div>}
     {rows.length === 0 && <div style={{ textAlign: 'center', padding: '28px 16px', color: T.faint, fontSize: 13 }}>
       <Icon name="phone" size={24} style={{ color: '#C7C7CC' }} />
       <div style={{ marginTop: 8, fontWeight: 600, color: T.muted }}>{filter === 'missed' ? 'No missed calls' : 'No calls yet'}</div>
@@ -532,7 +541,7 @@ function RecentRow({ h }: { h: Call }) {
   const info = recordInfo(h.recordKind, h.recordId);
   const icon = missed ? 'phoneMissed' : h.direction === 'inbound' ? 'phoneIncoming' : 'phoneOutgoing';
   const when = fmtWhen(h.startedAt);
-  const meta = missed ? (h.declined ? 'Declined' : 'Missed') : h.discarded ? 'Not logged' : h.wrapped ? outcomeLabel(h.outcome) : 'Needs wrap-up';
+  const meta = h.source === 'line' && !h.wrapped && h.id.startsWith('rc-') ? (missed ? 'Missed' : h.outcome === 'left_voicemail' ? 'Voicemail' : h.answeredAt ? 'Answered' : 'No answer') : missed ? (h.declined ? 'Declined' : 'Missed') : h.discarded ? 'Not logged' : h.wrapped ? outcomeLabel(h.outcome) : 'Needs wrap-up';
   const open = () => { if (info) openRecordFor(info.kind, info.id); else { setDial(formatPhone(h.number)); setTab('dialer'); } };
   return <div data-qh-recent-row="" style={{ padding: '8px 8px', borderRadius: 10 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -547,6 +556,7 @@ function RecentRow({ h }: { h: Call }) {
       style={{ width: 32, height: 32, flex: 'none', borderRadius: 999, border: 'none', background: 'rgba(52,199,89,0.12)', color: GREEN_D, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
       hover={{ background: 'rgba(52,199,89,0.2)' }}><Icon name="phone" size={14} /></Hover>
     </div>
+    {h.recording?.id && <audio controls preload="none" src={`/api/calls/audio/recording/${h.recording.id}`} aria-label="Recording" style={{ width: 'calc(100% - 42px)', height: 34, margin: '6px 0 0 42px' }} />}
     {creating && !info && <div style={{ padding: '8px 0 2px 42px' }}><CreateLeadInline c={h} startOpen onDone={() => setCreating(false)} /></div>}
   </div>;
 }
@@ -556,6 +566,21 @@ function fmtWhen(iso: string) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   if (d >= today) return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+/** A row from RingCentral's own log, in the shape the list uses. */
+function fromLog(c: LogCall): Call {
+  const hit = findRecords(c.number)[0]; const on = c.result === 'connected';
+  return { id: c.id, direction: c.direction, number: c.number, recordKind: hit?.kind || null, recordId: hit?.id || null, name: hit?.name || null, remoteName: c.name, state: c.result === 'missed' ? 'missed' : 'ended', startedAt: c.startedAt, answeredAt: on ? c.startedAt : null, endedAt: c.startedAt, duration: c.durationSec,
+    notes: '', outcome: c.result === 'voicemail' ? 'left_voicemail' : on ? 'connected' : 'no_answer', recording: c.recordingId ? { active: false, id: c.recordingId } : null, muted: false, held: false, source: 'line', rcIds: [], rcControlId: null } as Call;
+}
+function Voicemails() {
+  const l = useLine();
+  return <div style={{ padding: '0 16px 16px' }}>{l.error && <div role="status" style={{ marginBottom: 8, fontSize: 12.5, color: '#8A4B00' }}>{l.error}</div>}
+    {!l.voicemails.length ? <div style={{ textAlign: 'center', padding: '28px 0', color: T.faint, fontSize: 13 }}>No voicemail in the last 30 days.</div> : l.voicemails.map((v) => { const hit = findRecords(v.number)[0]; return <div key={v.id} style={{ padding: '10px 0', borderTop: `1px solid ${T.hair}` }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><button type="button" onClick={() => hit && openRecordFor(hit.kind, hit.id)} style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'none', padding: 0, fontFamily: 'inherit', color: T.text, cursor: hit ? 'pointer' : 'default' }}><span style={{ display: 'block', fontSize: 13.5, fontWeight: v.unread ? 700 : 500 }}>{hit?.name || v.name || formatPhone(v.number)}</span><span style={{ fontSize: 12, color: T.faint }}>{v.unread ? 'New, ' : ''}{fmtDuration(v.durationSec)}, {fmtWhen(v.startedAt)}</span></button>
+        <button type="button" aria-label={`Call ${hit?.name || v.number}`} onClick={() => callNumber(v.number, hit ? { recordId: hit.id, kind: hit.kind, name: hit.name } : {})} style={{ width: 34, height: 34, borderRadius: 99, border: 0, background: 'rgba(52,199,89,0.12)', color: GREEN_D, cursor: 'pointer' }}><Icon name="phone" size={14} /></button></div>
+      <audio controls preload="none" src={`/api/calls/audio/voicemail/${v.id}`} onPlay={() => heard(v.id)} aria-label="Voicemail" style={{ width: '100%', height: 36, marginTop: 6 }} /></div>; })}</div>;
 }
 
 function RcTab() {

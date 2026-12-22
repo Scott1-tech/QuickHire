@@ -25,7 +25,7 @@ export function Boot() {
 
   const open = React.useCallback(async (me: any) => {
     if (me) {
-      (window as any).__QH_SESSION = { user: me.user, team: me.team, company: me.company, email: me.email, sms: me.sms };
+      (window as any).__QH_SESSION = { user: me.user, team: me.team, company: me.company, email: me.email, sms: me.sms, calls: me.calls };
       const sync = await import('./sync');
       await sync.loadWorkspace();
       sync.startSync();
@@ -152,7 +152,7 @@ function FirstRun({ me, onReady }: { me: any; onReady: () => void }) {
   const go = async (kind: 'empty' | 'examples' | 'keep') => {
     setBusy(kind); setErr('');
     try {
-      (window as any).__QH_SESSION = { user: me.user, team: me.team, company: me.company };
+      (window as any).__QH_SESSION = { user: me.user, team: me.team, company: me.company, email: me.email, sms: me.sms, calls: me.calls };
       await (await import('./firstRun')).prepareWorkspace(kind);
       onReady();
     } catch (e) { setErr(isSetupError(e)); setBusy(''); }

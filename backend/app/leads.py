@@ -29,8 +29,9 @@ import re
 
 import httpx
 
+from . import accounts, board
 from .definitions import empty_checklist, now_iso
-from .store import add_activity, new_token, new_uuid, read_all, upsert
+from .store import add_activity, new_token, new_uuid, norm_phone, read_all, upsert
 
 # ── Canonical lead field extraction ──────────────────────────────────────────
 # Apps name the same field a dozen ways. We look leads up by a list of aliases
@@ -116,6 +117,12 @@ def to_canonical(payload: dict, *, source: str, source_id: str | None = None) ->
     }
 
 
+async def _open_for_tests() -> bool:
+    """Unsigned leads are fine while trying things out, but once a team has
+    accounts anybody could fill its board, so a secret is required."""
+    return not await accounts.has_users()
+
+
 # ── Source adapters ──────────────────────────────────────────────────────────
 class Adapter:
     """Base adapter. Subclasses override verify()/normalize() as needed.
@@ -145,7 +152,7 @@ class Adapter:
         """
         secret = self._secret()
         if not secret:
-            return True  # demo mode
+            return await _open_for_tests()
         provided = request.headers.get("x-quickhire-secret") or request.query_params.get("secret") or ""
         return hmac.compare_digest(provided, secret)
 
@@ -180,7 +187,7 @@ class MetaAdapter(Adapter):
     async def verify(self, request, raw: bytes) -> bool:
         app_secret = os.environ.get("META_APP_SECRET", "")
         if not app_secret:
-            return True  # demo mode
+            return await _open_for_tests()
         sig = request.headers.get("x-hub-signature-256", "")
         if not sig.startswith("sha256="):
             return False
@@ -306,7 +313,7 @@ async def ingest_lead(lead: dict) -> dict:
             return True
         if email and (c.get("email") or "").lower() == email:
             return True
-        if phone and c.get("phone") and c.get("phone") == phone:
+        if norm_phone(phone) and norm_phone(c.get("phone")) == norm_phone(phone):
             return True
         return False
 
@@ -323,6 +330,7 @@ async def ingest_lead(lead: dict) -> dict:
                      + (f" (campaign: {lead['campaign']})" if lead.get("campaign") else "") + ".",
                      channel=src, campaign=lead.get("campaign"))
         await upsert(existing)
+        await board.receive(existing, block)
         return {"created": False, "duplicate": True, "candidateId": existing["id"]}
 
     if not (email or phone):
@@ -337,4 +345,5 @@ async def ingest_lead(lead: dict) -> dict:
                  + " — added to Lead Inbox for review.",
                  channel=src, campaign=lead.get("campaign"))
     await upsert(candidate)
+    await board.receive(candidate, block)
     return {"created": True, "duplicate": False, "candidateId": candidate["id"]}
