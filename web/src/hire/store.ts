@@ -256,7 +256,7 @@ export function computeAIReview(d: any) {
   else if (d.mvr.violations > 0) { risks.push(`${d.mvr.violations} moving violation${d.mvr.violations > 1 ? 's' : ''} (within ${d.carrier} policy)`); score -= 4 * d.mvr.violations; }
   if (d.mvr.dui > pol.maxDUI) { conflicts.push('DUI on record exceeds carrier policy'); failed.push('MVR'); score -= 30; }
   if (d.psp.oos > 0) { risks.push(`${d.psp.oos} out-of-service inspection${d.psp.oos > 1 ? 's' : ''} on PSP`); score -= 5 * d.psp.oos; }
-  if (d.experienceYears < pol.minExperienceYears) { conflicts.push(`Experience ${d.experienceYears}y below ${pol.minExperienceYears}y minimum`); score -= 16; }
+  if (d.experienceYears != null && d.experienceYears < pol.minExperienceYears) { conflicts.push(`Experience ${d.experienceYears}y below ${pol.minExperienceYears}y minimum`); score -= 16; }
 
   // carrier insurance must be active for a driver to be cleared under it
   const activeIns = (carrier?.insurance || []).filter((i: any) => i.active);
@@ -363,7 +363,7 @@ export const svc = {
   },
   requestDocs(id: string, names: string[]) { const d = this.driver(id); if (!d) return; names.forEach((n) => { const doc = d.documents.find((x: any) => x.name === n); if (doc && doc.status === 'missing') doc.status = 'pending'; }); this.log(id, 'request', `Requested ${names.length} document${names.length > 1 ? 's' : ''} from driver`, names.join(', ')); },
 
-  assignTruck(id: string, truckId: string) { const d = this.driver(id); if (!d) return; d.assignedTruckId = truckId; const t = store.trucks.find((x: any) => x.id === truckId); if (t) t.status = 'Assigned'; this.log(id, 'truck', `Assigned truck — Unit ${t?.unit || ''}`); },
+  assignTruck(id: string, truckId: string) { const d = this.driver(id); if (!d) return; const old = store.trucks.find((x: any) => x.id === d.assignedTruckId); if (old && old.id !== truckId) old.status = 'Available'; d.assignedTruckId = truckId; const t = store.trucks.find((x: any) => x.id === truckId); if (t) t.status = 'Assigned'; this.log(id, 'truck', `Assigned truck — Unit ${t?.unit || ''}`); },
   changeCarrier(id: string, carrier: string) { const d = this.driver(id); if (!d) return; d.carrier = carrier; d.assignedTruckId = null; this.log(id, 'carrier', `Hiring carrier changed to ${carrier}`); },
 
   moveStage(id: string, stage: string, detail = '') { const d = this.driver(id); if (!d) return; stage = normalizeHiringStage(stage); if (d.stage === stage) return; const from = d.stage; d.stage = stage; d.stageSince = nowIso(); this.log(id, 'stage', `Moved: ${stageTitle(from)} → ${stageTitle(stage)}`, detail); },
@@ -380,10 +380,11 @@ export const svc = {
     Object.assign(d, {
       cdlClass: fields.cdlClass || '', cdlState: fields.cdlState || '', endorsements: [], experienceYears: null, location: '', score: null, risk: '', missing: '',
       medicalCard: 'missing', mvr: { violations: 0, accidents: 0, dui: 0 }, psp: { crashes: 0, oos: 0 }, drugTest: 'missing', backgroundCheck: 'pending', clearinghouse: 'pending',
-      steps: d.steps.map((s: any) => ({ ...s, status: 'not_started' })), documents: d.documents.map((x: any) => ({ ...x, status: x.required ? 'missing' : 'pending', exp: null })),
+      steps: d.steps.map((s: any) => ({ ...s, status: 'not_started' })), documents: d.documents.map((x: any) => ({ ...x, status: 'missing', exp: null })),
       application: { submitted: false, startDate: '', payRate: '', emergencyContact: '' },
     });
     Object.assign(d, extra);
+    if (!d.carrier) d.carrier = COMPANY;
     d.stageSince = nowIso();
     if (!fields.appliedAt) d.appliedAt = nowIso();
     d.activities = [];

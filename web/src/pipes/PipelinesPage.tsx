@@ -99,6 +99,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   const clearFilters = () => { set({ f: NO_FILTER, stat: { ...prefs.stat, [pipe]: null } }); setQ(''); };
   // deep links from the command palette / Get started / My day, and the global C shortcut
   useIntent('newLead', () => { setOpenLeadId(null); if (pipe !== 'leads') switchPipe('leads'); setRecruitModal({ kind: 'new' }); });
+  useIntent('openPipe', (p: PipeKey) => { setOpenLeadId(null); switchPipe(p, null); });
   useIntent('create', () => { setOpenLeadId(null); if (pipe === 'leads') setRecruitModal({ kind: 'new', funnel, stageName: openStages(def)[0]?.name }); else setModal({ kind: 'add' }); });
 
   /* ───────── results → toast / undo bar ───────── */

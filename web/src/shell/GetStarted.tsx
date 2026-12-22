@@ -63,12 +63,19 @@ function StepRow({ s, isDone, next, compact, onRun }: { s: typeof STEPS[number];
   </div>;
 }
 
+const plainBtn: React.CSSProperties = { border: 0, background: 'none', color: T.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: '6px 4px' };
 /** Dashboard / My day card. */
 export function GetStartedCard() {
   const { dismissed, done, progress } = useOnboarding();
   const narrow = useViewportWidth() < 760;
+  const [open, setOpen] = React.useState(false);
   if (dismissed) return null;
-  const nextKey = STEPS.find((s) => !done[s.key])?.key;
+  const nextKey = STEPS.find((s) => !done[s.key])?.key; const nextStep = STEPS.find((s) => s.key === nextKey);
+  if (!open && nextStep) return <section data-get-started style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14, padding: '10px 14px', marginBottom: 18 }}>
+    <ProgressRing done={progress.done} total={progress.total} size={34} label={false} /><div style={{ flex: '1 1 200px', minWidth: 0, fontSize: 13.5 }}><b style={{ fontWeight: 650 }}>Setup, {progress.done} of {progress.total}.</b> Next: {nextStep.title}</div>
+    <button type="button" onClick={() => runStep(nextStep.key)} style={{ height: 32, padding: '0 13px', borderRadius: 9, border: 0, background: '#007AFF', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>{nextStep.cta}</button>
+    <button type="button" onClick={() => setOpen(true)} style={plainBtn}>All steps</button><button type="button" onClick={hide} style={plainBtn}>Hide</button>
+  </section>;
   return <section data-get-started style={{ background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14, padding: 18, marginBottom: 20, boxShadow: '0 1px 2px rgba(0,0,0,0.03)' }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: progress.complete ? 0 : 14 }}>
       <ProgressRing done={progress.done} total={progress.total} size={44} />

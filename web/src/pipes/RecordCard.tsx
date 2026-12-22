@@ -21,16 +21,16 @@ export interface PeekHandlers {
   onCompleteNext: () => void; onCompleteTask: (taskId: string) => void; onUpdate: (patch: any) => void; onAssign: (owner: string) => void;
   onNote: (t: string) => void; onSms: (t: string) => void; onFunnel: (f: string | null) => void; onDelete: () => void; onCustomize?: () => void;
 }
-type Editable = { key: string; label: string; type?: CustomField['type'] | 'tel' | 'email'; options?: { value: string; label: string }[]; get: (r: any) => string; show?: (r: any) => string; set: (v: string) => any };
-const plain = (key: string, label: string, type?: Editable['type']): Editable => ({ key, label, type, get: (r) => String(r[key] ?? ''), set: (v) => ({ [key]: type === 'number' ? (v === '' ? null : +v) : v }) });
+export type Editable = { key: string; label: string; type?: CustomField['type'] | 'tel' | 'email'; options?: { value: string; label: string }[]; get: (r: any) => string; show?: (r: any) => string; set: (v: string) => any };
+export const plain = (key: string, label: string, type?: Editable['type']): Editable => ({ key, label, type, get: (r) => String(r[key] ?? ''), set: (v) => ({ [key]: type === 'number' ? (v === '' ? null : +v) : v }) });
 function editables(pipe: PipeKey): Editable[] {
   const base = [plain('phone', 'Phone', 'tel'), plain('email', 'Email', 'email')];
   if (pipe === 'leads') return [...base, plain('location', 'Location'), plain('licenseType', 'License'), plain('experienceYears', 'Experience, years', 'number'), plain('lane', 'Lane'), { ...plain('source', 'Source', 'select'), options: SOURCES.map((s) => ({ value: s.key, label: s.label })) }];
   return [...base, plain('carrier', 'Carrier'), plain('position', 'Position'), plain('experienceYears', 'Experience, years', 'number'), plain('lane', 'Lane'), ...(pipe === 'active' || pipe === 'hiring' ? [plain('truckNo', 'Truck')] : [])];
 }
-const customEditable = (c: CustomField): Editable => ({ key: c.id, label: c.label, type: c.type, options: c.type === 'select' ? (c.options || []).map((o) => ({ value: o, label: o })) : c.type === 'yesno' ? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] : undefined, get: (r) => String(r.custom?.[c.id] ?? ''), show: (r) => customValue(c, r), set: (v) => (r: any) => ({ custom: { ...(r.custom || {}), [c.id]: v } }) });
+export const customEditable = (c: CustomField): Editable => ({ key: c.id, label: c.label, type: c.type, options: c.type === 'select' ? (c.options || []).map((o) => ({ value: o, label: o })) : c.type === 'yesno' ? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] : undefined, get: (r) => String(r.custom?.[c.id] ?? ''), show: (r) => customValue(c, r), set: (v) => (r: any) => ({ custom: { ...(r.custom || {}), [c.id]: v } }) });
 
-function EditRow({ f, r, onSave }: { f: Editable; r: any; onSave: (patch: any) => void }) {
+export function EditRow({ f, r, onSave }: { f: Editable; r: any; onSave: (patch: any) => void }) {
   const [on, setOn] = React.useState(false); const [v, setV] = React.useState(''); const value = f.get(r);
   const save = (x: string) => { setOn(false); if (x !== value) { const p = f.set(x); onSave(typeof p === 'function' ? p(r) : p); } };
   const box: React.CSSProperties = { width: '100%', height: 34, border: `1.5px solid ${BLUE}`, borderRadius: 8, padding: '0 9px', fontSize: 13.5, fontFamily: 'inherit', background: '#fff', color: T.text, outline: 'none' };

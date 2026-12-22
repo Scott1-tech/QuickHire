@@ -21,4 +21,6 @@ let nav: AppNav = {
 };
 
 export function setAppNav(n: AppNav) { nav = n; }
-export const appNav = () => nav;
+/** Always the current navigator, even for components that rendered before it was registered. */
+const live = new Proxy({} as typeof nav, { get: (_t, k) => (nav as any)[k] });
+export const appNav = () => live;

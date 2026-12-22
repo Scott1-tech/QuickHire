@@ -44,6 +44,7 @@ export default function EsignWorkspace({ drivers = [], go }: { drivers?: any[]; 
   // deep links: palette "Send for signature" / Get started, and opening an envelope from search
   useIntent('sendEnvelope', () => sendEnvelope());
   useIntent('create', () => sendEnvelope());
+  useIntent('prepareEnvelope', (id: string) => { if (svc.envelope(id)) setFlow({ kind: 'envelope', id, startAt: 'prepare' }); });
   useIntent('openEnvelope', (id: string) => { if (svc.envelope(id)) { setTab('manage'); setDrawer(id); } });
 
   const openAny = (s: SessionReq) => { if (remote.usesServer(s.envId)) remote.openSigning(s.envId, s.rid).catch((e) => toast(e.message, 'error')); else setSession(s); };

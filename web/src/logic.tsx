@@ -352,51 +352,6 @@ export class QuickHireLogic extends React.Component<any, any> {
       toasts: S.toasts.map((t: any) => ({ ...t, icon: this.ic(t.iconName, 14), hasBody: !!t.body, onClose: () => this.setState((s: any) => ({ toasts: s.toasts.filter((x: any) => x.id !== t.id) })) })),
     };
 
-    if (isDashboard) {
-      const hr = new Date().getHours();
-      out.greeting = hr < 12 ? 'Good morning.' : hr < 18 ? 'Good afternoon.' : 'Good evening.';
-      out.metrics = [
-        { value: '7', label: 'Need Review', trend: '+2 today', icon: this.ic('eye', 18), iconBg: 'rgba(0,122,255,0.12)', iconFg: '#007AFF', page: 'pipeline' },
-        { value: '4', label: 'Expiring Documents', trend: '2 this week', icon: this.ic('clock', 18), iconBg: 'rgba(255,159,10,0.14)', iconFg: '#FF9F0A', page: 'compliance' },
-        { value: '5', label: 'Signatures Waiting', trend: '3 overdue', icon: this.ic('docusign', 18), iconBg: 'rgba(88,86,214,0.12)', iconFg: '#5856D6', page: 'docusign' },
-        { value: '2', label: 'Carriers Incomplete', trend: 'Action needed', icon: this.ic('carriers', 18), iconBg: 'rgba(0,122,255,0.08)', iconFg: '#007AFF', page: 'carriers' },
-      ].map((m: any) => ({ ...m, trendStyle: { fontSize: '11.5px', fontWeight: 600, color: '#8E8E93' }, onClick: () => this.go(m.page) }));
-      out.priorities = [
-        { title: 'Robert Johnson — verify CDL', sub: 'Screening · GRAND ONE LLC', age: '2h', action: 'Review', dot: '#FF9F0A', id: 'p1' },
-        { title: 'Sarah Chen — review drug test results', sub: 'Offer · GRAND ONE LLC', age: '3h', action: 'Open', dot: '#FF3B30', id: 'p4' },
-        { title: 'Derek Hill — PSP report ready', sub: 'Background Check · GRAND ONE LLC', age: '5h', action: 'View', dot: '#007AFF', id: 'p3' },
-        { title: 'Mike Okafor — assign truck', sub: 'Onboarding · GRAND ONE LLC', age: '1d', action: 'Assign', dot: '#34C759', id: 'p5' },
-        { title: 'Tracy Bowman — stale 8 days', sub: 'Lead · DT NATIONAL', age: '8d', action: 'Contact', dot: '#8E8E93', id: 'p6' },
-      ].map((p: any) => ({ ...p, onClick: () => this.openCand(p.id) }));
-      out.complianceAlerts = [
-        { name: 'Robert Johnson', doc: 'Medical Card missing', chip: 'Missing', id: 'p1' },
-        { name: 'Carlos Mendez', doc: 'CDL expires in 12 days', chip: 'Pending', id: 'p3' },
-        { name: 'Kevin Brooks', doc: 'Medical Card missing', chip: 'Missing', id: 'p7' },
-      ].map((a: any) => { const c = this.chip(a.chip); return { ...a, chipStyle: c.style, chipDot: c.dot, onClick: () => this.go('compliance') }; });
-      out.docusignWaiting = [
-        { doc: 'Offer Letter', who: 'Sarah Chen', age: '2h' },
-        { doc: 'Company Driver Agreement', who: 'Mike Okafor', age: '5h' },
-        { doc: 'Clearinghouse Consent', who: 'Aisha Bello', age: '2d' },
-      ].map((d: any) => ({ ...d, onClick: () => this.toast('Reminder sent', d.who + ' · ' + d.doc, 'success'), onOpen: () => this.go('docusign') }));
-      out.recentApps = this.CANDS.slice(0, 4).map((c: any) => { const ch = this.stageChip(c.stage); return { name: c.name, carrier: c.carrier, stage: c.stage, initials: this.initials(c.name), avatarBg: this.avatarColor(c.name), chipStyle: { ...ch.style }, onClick: () => this.openCand(c.id) }; });
-      out.messagesReply = this.THREADS.slice(0, 3).map((t: any) => ({ name: t.name, channel: t.channel, preview: t.preview, age: t.age, initials: this.initials(t.name), avatarBg: this.avatarColor(t.name), chanStyle: this.channelChip(t.channel), onClick: () => this.setState({ page: 'messages', threadId: t.id }) }));
-    }
-
-    if (isDashboard && session) {
-      const d = live.dashboard(); const n = (x: number, one: string, many = one + 's') => `${x} ${x === 1 ? one : many}`;
-      out.metrics = [
-        { value: String(d.todo.length), label: 'Due now', trend: d.todo.length ? 'Calls and follow-ups' : 'You’re caught up', icon: this.ic('eye', 18), iconBg: 'rgba(0,122,255,0.12)', iconFg: '#007AFF', page: 'pipelines' },
-        { value: String(d.c.missing), label: 'Missing Documents', trend: d.c.expiring ? n(d.c.expiring, 'expires', 'expire') + ' soon' : 'None expiring soon', icon: this.ic('clock', 18), iconBg: 'rgba(255,159,10,0.14)', iconFg: '#FF9F0A', page: 'compliance' },
-        { value: String(d.waiting.length), label: 'Signatures Waiting', trend: 'e-Signature', icon: this.ic('docusign', 18), iconBg: 'rgba(88,86,214,0.12)', iconFg: '#5856D6', page: 'docusign' },
-        { value: String(d.newLeads), label: 'New Leads', trend: 'Last 7 days', icon: this.ic('funnel', 18), iconBg: 'rgba(0,122,255,0.08)', iconFg: '#007AFF', page: 'pipelines' },
-      ].map((m: any) => ({ ...m, trendStyle: { fontSize: '11.5px', fontWeight: 600, color: '#6E6E73' }, onClick: () => this.go(m.page) }));
-      out.priorities = d.todo.slice(0, 6).map((t) => ({ title: `${t.name} — ${t.title}`, sub: t.sub, age: fmtDay(t.due), action: 'Open', dot: +new Date(t.due) < new Date().setHours(0, 0, 0, 0) ? '#FF3B30' : '#34C759', id: t.id, onClick: () => (t.kind === 'lead' ? this.openLeadProfile(t.id) : this.openCand(t.id)) }));
-      out.complianceAlerts = d.alerts.map((a) => { const c = this.chip(a.status); return { name: a.driver, doc: a.left != null && a.left < 0 ? `${a.doc} expired` : a.status === 'Missing' ? `${a.doc} missing` : `${a.doc} expires in ${a.days}`, chip: a.status, chipStyle: c.style, chipDot: c.dot, onClick: () => this.go('compliance') }; });
-      out.docusignWaiting = d.signers.map((x) => ({ ...x, onOpen: () => this.go('docusign'), onClick: async () => { const r = await remindSigner(x.id); this.toast(r.ok ? missedNote(r) || 'Reminder sent' : r.errors[0], x.who, r.ok && !r.undelivered?.length ? 'success' : 'warning'); } }));
-      out.recentApps = d.recent.map((c: any) => { const ch = this.stageChip(c.stage); return { name: c.name, carrier: c.carrier || '—', stage: stageTitle(c.stage), initials: this.initials(c.name), avatarBg: this.avatarColor(c.name), chipStyle: { ...ch.style }, onClick: () => this.openCand(c.id) }; });
-      out.messagesReply = [];
-    }
-
     if (isPipeline) {
       const filt = S.pipelineFilter;
       const matches = (c: any) => {

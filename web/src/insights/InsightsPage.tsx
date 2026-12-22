@@ -3,6 +3,7 @@
    history is labelled wherever it is used); every issue shows its evidence and
    one suggested fix that runs only after the user confirms it. */
 import React from 'react';
+import { useIntent } from '../shell/intents';
 import { Toggle, ToastHost, useEToasts, Segmented } from '../esign/ui';
 import { svc as esignSvc } from '../esign/store';
 import { requestLeadOpen } from '../phone/nav';
@@ -92,6 +93,7 @@ export default function InsightsPage({ go, openDriver, openLead, openSettings }:
     setTab('issues'); setSevFocus('all');
     setTimeout(() => { const el = document.querySelector(`[data-issue="${CSS.escape(id)}"]`) as HTMLElement | null; if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.animate?.([{ boxShadow: '0 0 0 3px rgba(0,122,255,0.35)' }, { boxShadow: '0 0 0 0 rgba(0,122,255,0)' }], { duration: 1400 }); } }, 60);
   };
+  useIntent('openIssue', focusIssue);
 
   const pad = narrow ? 16 : 28;
   return <div ref={ref} style={{ minHeight: '100%', background: BG, padding: `${narrow ? 18 : 24}px ${pad}px 112px`, boxSizing: 'border-box' }} data-testid="insights-page">

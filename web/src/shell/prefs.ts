@@ -4,7 +4,7 @@ import React from 'react';
 
 export type Role = 'recruiter' | 'manager';
 export type Density = 'comfortable' | 'compact';
-export interface Prefs { role: Role; density: Density }
+export interface Prefs { role: Role; density: Density; home?: Record<string, { order: string[]; hidden: string[] } | undefined> }
 
 const LS = 'qh_prefs_v1';
 const DEFAULTS: Prefs = { role: 'recruiter', density: 'comfortable' };
@@ -13,7 +13,7 @@ function load(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(LS) || 'null');
     if (!raw || typeof raw !== 'object') return { ...DEFAULTS };
-    return { role: raw.role === 'manager' ? 'manager' : 'recruiter', density: raw.density === 'compact' ? 'compact' : 'comfortable' };
+    return { role: raw.role === 'manager' ? 'manager' : 'recruiter', density: raw.density === 'compact' ? 'compact' : 'comfortable', home: raw.home && typeof raw.home === 'object' ? raw.home : undefined };
   } catch { return { ...DEFAULTS }; }
 }
 

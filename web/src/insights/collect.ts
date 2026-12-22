@@ -2,6 +2,7 @@
    the rules, reconcile workflow state and raise notifications for critical new
    issues. Also seeds a handful of clearly-flagged example records (once) so the
    Issues center has something to show in a fresh demo workspace. */
+import { session } from '../shell/session';
 import { store as rStore, svc as rSvc } from '../recruit/store';
 import { store as hStore, svc as hSvc } from '../hire/store';
 import { store as phoneStore, isRcMode } from '../phone/store';
@@ -77,9 +78,10 @@ export const lastEvaluation = () => last;
     raises notifications. */
 export function evaluate(now = Date.now(), opts: { commit?: boolean } = {}): EvalResult {
   const commit = opts.commit !== false;
-  const ds = makeDataset(rawFromStores(), { now, exampleHistory: currentState.settings.exampleHistory });
+  const example = !session && currentState.settings.exampleHistory; // a live workspace never mixes in examples
+  const ds = makeDataset(rawFromStores(), { now, exampleHistory: example });
   const all = runRules(ds, undefined, (id, e) => { console.warn('[insights] rule failed', id, e); });
-  const { state: next, opened, changed } = reconcile(currentState, all, new Date(now).toISOString(), { exampleHistory: currentState.settings.exampleHistory });
+  const { state: next, opened, changed } = reconcile(currentState, all, new Date(now).toISOString(), { exampleHistory: example });
   if (commit && changed) setState(next);
   if (commit) notifyCritical(opened, next);
   last = { ds, all, at: now, issues: join(all, next) };

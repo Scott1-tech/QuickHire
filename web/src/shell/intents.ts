@@ -5,7 +5,7 @@
    now, otherwise the request waits (briefly) for the page to mount. */
 import React from 'react';
 
-export type IntentName = 'newTask' | 'newLead' | 'sendEnvelope' | 'invite' | 'create' | 'openTask' | 'openEnvelope';
+export type IntentName = 'newTask' | 'newLead' | 'sendEnvelope' | 'invite' | 'create' | 'openTask' | 'openEnvelope' | 'prepareEnvelope' | 'openPipe' | 'openIssue';
 type Handler = (payload?: any) => void;
 
 const PENDING_TTL = 5000;

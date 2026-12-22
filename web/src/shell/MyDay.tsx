@@ -4,23 +4,30 @@
    SLA. Every row has its one obvious action. The Manager home stays the
    existing Dashboard. */
 import React from 'react';
-import { MY_ID, MY_NAME } from './session';
-import { Hover } from '../lib/dc';
-import { T, Icon, CheckCircle, dueInfo, Avatar } from '../tasks/lib';
+import { MY_ID, MY_NAME, MY_EMAIL } from './session';
+import { T, Icon, dueInfo, Avatar } from '../tasks/lib';
 import { loadTasks, patchTask, subscribeTaskList } from '../tasks/persist';
 import { syncTaskCompletion } from '../tasks/sync';
 import { usePhone, store as phoneStore, callNumber, displayName } from '../phone/store';
-import { normalizePhone, formatPhone } from '../phone/number';
+import { normalizePhone } from '../phone/number';
 import { useRecruit, svc as rSvc } from '../recruit/store';
 import { useHire, svc as hSvc } from '../hire/store';
+import { useComms, getStore } from '../comms/store';
+import { useEsign } from '../esign/store';
+import { Envelope, activeRecipients } from '../esign/model';
+import * as remote from '../esign/remote';
+import { Btn, IconButton } from '../esign/ui';
 import * as S from '../pipes/service';
-import { ownerOf, isOpen, nextStepOf, recordSla, daysInStage, stageOf, stageDef, suggestedNextStep } from '../pipes/lifecycle';
+import { stageOf } from '../pipes/lifecycle';
+import { stageTitle } from '../pipes/config';
 import { ME as PIPE_ME, PipeKey } from '../pipes/stages';
 import { appNav } from './nav';
 import { requestIntent } from './intents';
-import { showUndo } from './undo';
+import { showSnack, showUndo } from './undo';
 import { TimeAgo } from './TimeAgo';
 import { GetStartedCard } from './GetStarted';
+import { dueSteps, planFor, stuck, waitingReplies } from './home';
+import { CardGrid, HomeCard, HomeHead, HomeLink, HomeRow, Nothing, Tick, page, useLayout } from './homeUi';
 
 const ME = MY_ID;
 
@@ -48,27 +55,8 @@ export function callsToReturn(history: any[], tasks: any[] = []) {
   return out;
 }
 
-function Section({ title, count, icon, tone = '#007AFF', action, children }: any) {
-  return <section style={{ background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14, overflow: 'hidden', boxShadow: '0 1px 2px rgba(0,0,0,0.03)' }}>
-    <header style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px 12px' }}>
-      <span style={{ width: 28, height: 28, flex: 'none', borderRadius: 8, background: tone + '1A', color: tone, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={15} /></span>
-      <h2 style={{ margin: 0, flex: 1, minWidth: 0, fontSize: 15, fontWeight: 650, letterSpacing: '-0.01em' }}>{title}</h2>
-      {count != null && <span style={{ fontSize: 12, fontWeight: 600, color: T.faint }}>{count}</span>}
-      {action}
-    </header>
-    {children}
-  </section>;
-}
-
-function Empty({ icon, text }: { icon: string; text: string }) {
-  return <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px 18px', color: T.faint, fontSize: 13 }}><Icon name={icon} size={16} style={{ color: '#34C759' }} />{text}</div>;
-}
-
-const rowStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 11, padding: 'var(--qh-row-py, 11px) 16px', borderTop: `1px solid ${T.hair}` };
-const smallBtn = (primary = false): React.CSSProperties => ({ flex: 'none', height: 30, padding: '0 11px', borderRadius: 8, border: primary ? 'none' : '1px solid rgba(0,0,0,0.12)', background: primary ? '#007AFF' : '#fff', color: primary ? '#fff' : T.text, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: 'inherit' });
-
 export function MyDay({ headerRight }: { headerRight?: React.ReactNode }) {
-  useRecruit(); useHire(); usePhone();
+  useRecruit(); useHire(); usePhone(); useComms(); const es = useEsign();
   const tasks = useTaskList();
   const nav = appNav();
   const hr = new Date().getHours();
@@ -87,94 +75,40 @@ export function MyDay({ headerRight }: { headerRight?: React.ReactNode }) {
   /* calls to return */
   const calls = callsToReturn(phoneStore.history, tasks);
 
-  /* my records with no next step / past SLA */
-  const P = S.pipes();
-  const attention: { pipe: PipeKey; r: any; noNext: boolean; late: boolean; days: number; stage: string }[] = [];
-  (['leads', 'hiring'] as PipeKey[]).forEach((pipe) => {
-    S.records(pipe).forEach((r: any) => {
-      if (ownerOf(pipe, r) !== PIPE_ME || !isOpen(P[pipe], r)) return;
-      const noNext = !nextStepOf(pipe, r); const late = recordSla(P[pipe], r) === 'over';
-      if (noNext || late) attention.push({ pipe, r, noNext, late, days: daysInStage(pipe, r), stage: stageOf(pipe, r) });
-    });
-  });
-  attention.sort((a, b) => Number(b.late) - Number(a.late) || b.days - a.days);
+  /* follow-ups planned on people, and people without a plan */
+  const defs = S.pipes(); const due = dueSteps(defs, S.records, PIPE_ME); const slow = stuck(defs, S.records, PIPE_ME); const replies = waitingReplies(getStore().messages, getStore().contacts, MY_NAME);
   const openRec = (pipe: PipeKey, id: string) => (pipe === 'leads' ? nav.openLead(id) : nav.openDriver(id));
-  const planNext = (pipe: PipeKey, r: any, stage: string) => {
-    const snap = JSON.parse(JSON.stringify(r));
-    const title = suggestedNextStep(stage);
-    S.setNextStep(pipe, r.id, title);
-    if (pipe === 'leads') rSvc.touch(); else hSvc.touch();
-    showUndo(`Next step for ${r.name}: ${title}`, () => (pipe === 'leads' ? rSvc.replace(snap) : hSvc.replace(snap)));
-  };
+  const undoable = (r: any, pipe: PipeKey, text: string, run: () => void) => { const snap = JSON.parse(JSON.stringify(r)); run(); if (pipe === 'leads') rSvc.touch(); else hSvc.touch(); showUndo(text, () => (pipe === 'leads' ? rSvc.replace(snap) : hSvc.replace(snap))); };
+  const signing = es.envelopes.filter((e) => ['sent', 'viewed', 'partially_signed'].includes(e.status) && !e.deletedAt && (!e.sender?.email || e.sender.email === MY_EMAIL)).sort((a, b) => +new Date(a.sentAt || 0) - +new Date(b.sentAt || 0));
+  const dayOf = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+  const today = [...mine.map((t) => ({ key: 't' + t.id, late: dueInfo(t).group === 'overdue', at: String(t.due), row: <HomeRow key={t.id} data-myday-task={t.id} lead={<Tick label={`Complete ${t.title}`} onClick={() => complete(t)} />} title={t.title} sub={t.related || 'Task'} onClick={() => { nav.go('tasks'); requestIntent('openTask', t.id); }} right={<When late={dueInfo(t).group === 'overdue'} text={dayOf(`${String(t.due).slice(0, 10)}T12:00:00`)} />} /> })),
+    ...due.map(({ pipe, r, title, due: at, when }) => ({ key: pipe + r.id, late: when === 'overdue', at: String(at), row: <HomeRow key={pipe + r.id} data-myday-due={r.id} lead={<Tick label={`Complete ${title}`} onClick={() => undoable(r, pipe, `Done: ${title}`, () => S.completeNextStep(pipe, r.id))} />} title={title} sub={`${r.name}, ${stageTitle(stageOf(pipe, r))}`} onClick={() => openRec(pipe, r.id)} right={<><When late={when === 'overdue'} text={dayOf(at)} />{r.phone && <IconButton icon="phone" title={`Call ${r.name}`} onClick={() => callNumber(r.phone, { name: r.name, recordId: r.id, kind: pipe === 'leads' ? 'lead' : 'driver' })} />}</>} /> }))]
+    .sort((a, b) => Number(b.late) - Number(a.late) || a.at.localeCompare(b.at));
+  const total = today.length + calls.length + replies.length;
+  const [all, setAll] = React.useState(false);
 
-  const quick = [
-    { icon: 'userPlus', label: 'New lead', run: () => { nav.go('recruiting'); requestIntent('newLead'); } },
-    { icon: 'listChecks', label: 'New task', run: () => { nav.go('tasks'); requestIntent('newTask'); } },
-    { icon: 'sign', label: 'Send for signature', run: () => { nav.go('docusign'); requestIntent('sendEnvelope'); } },
-    { icon: 'message', label: 'Open inbox', run: () => nav.go('messages') },
-  ];
+  const { menu, shown } = useLayout('myday', [
+    { key: 'today', title: 'To do today', render: () => <HomeCard id="today" title="To do today" count={today.length} action={<HomeLink onClick={() => nav.go('tasks')}>All tasks</HomeLink>}>{!today.length ? <Nothing>Nothing is due. New follow-ups will show up here.</Nothing> : <>{today.slice(0, all ? 99 : 9).map((x) => <React.Fragment key={x.key}>{x.row}</React.Fragment>)}{today.length > 9 && !all && <div style={{ padding: '6px 16px 12px', borderTop: `1px solid ${T.hair}` }}><HomeLink onClick={() => setAll(true)}>Show {today.length - 9} more</HomeLink></div>}</>}</HomeCard> },
+    { key: 'reach', title: 'Waiting for your answer', render: () => <HomeCard id="reach" title="Waiting for your answer" count={calls.length + replies.length} action={<HomeLink onClick={() => nav.go('messages')}>Inbox</HomeLink>}>{!calls.length && !replies.length ? <Nothing>No missed calls or unanswered messages.</Nothing> : <>
+      {calls.slice(0, 6).map((c: any) => <HomeRow key={c.id} data-myday-call={c.id} lead={<Icon name="phoneMissed" size={17} style={{ color: '#D92D20' }} />} title={displayName(c)} sub={<>Missed call, <TimeAgo iso={c.startedAt} /></>} onClick={() => (c.recordId ? openRec(c.recordKind === 'lead' ? 'leads' : 'hiring', c.recordId) : nav.go('messages'))} right={<Btn size="sm" icon="phone" onClick={() => callNumber(c.number, { name: c.name || undefined, recordId: c.recordId || undefined, kind: c.recordKind || undefined })}>Call back</Btn>} />)}
+      {replies.slice(0, 6).map((m) => <HomeRow key={m.id} data-myday-reply={m.id} lead={<Icon name="message" size={17} style={{ color: '#0066CC' }} />} title={m.name} sub={m.body} onClick={() => nav.go('messages')} right={<span style={{ fontSize: 12.5, color: T.faint, whiteSpace: 'nowrap' }}><TimeAgo iso={m.at} /></span>} />)}</>}</HomeCard> },
+    { key: 'plan', title: 'Needs a plan', render: () => <HomeCard id="plan" title="Needs a plan" count={slow.length} action={<HomeLink onClick={() => nav.go('pipelines')}>Pipelines</HomeLink>}>{!slow.length ? <Nothing>Everyone has a next step.</Nothing> : slow.slice(0, 7).map((s) => <HomeRow key={s.pipe + s.r.id} data-myday-record={s.r.id} lead={<Avatar name={s.r.name} size={30} />} title={s.r.name} sub={<>{stageTitle(s.stage)}{s.late ? <b style={{ color: '#C62820', fontWeight: 600 }}>, {s.days} days there</b> : ', nothing planned'}</>} onClick={() => openRec(s.pipe, s.r.id)} right={s.noNext ? <Btn size="sm" title={`Plan “${planFor(s)}” for tomorrow`} onClick={() => undoable(s.r, s.pipe, `Planned for ${s.r.name}: ${planFor(s)}`, () => S.setNextStep(s.pipe, s.r.id, planFor(s)))}>Plan</Btn> : null} />)}</HomeCard> },
+    { key: 'sign', title: 'Out for signature', render: () => <SigningCard list={signing} /> },
+  ]);
 
-  return <div data-my-day style={{ maxWidth: 1180, margin: '0 auto', padding: 'clamp(18px, 4vw, 32px) clamp(16px, 4vw, 32px) 88px' }}>
-    <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
-      <div style={{ minWidth: 0 }}>
-        <h1 style={{ margin: 0, fontSize: 'clamp(24px, 5vw, 28px)', fontWeight: 700, letterSpacing: '-0.02em' }}>{greeting}, {MY_NAME.split(' ')[0]}.</h1>
-        <p style={{ margin: '6px 0 0', fontSize: 14.5, color: T.muted }}>
-          {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })} · <b style={{ color: T.text, fontWeight: 600 }}>{mine.length + calls.length + attention.length}</b> thing{mine.length + calls.length + attention.length === 1 ? '' : 's'} need you today
-        </p>
-      </div>
-      {headerRight}
-    </div>
-
+  return <div data-my-day style={page}>
+    <HomeHead title={`${greeting}, ${MY_NAME.split(' ')[0]}`} sub={<>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}. {total ? `${total} thing${total === 1 ? ' needs' : 's need'} you today.` : 'You are caught up.'}</>} right={<>{menu}{headerRight}</>} />
     <GetStartedCard />
-
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: 10, marginBottom: 20 }}>
-      {quick.map((q) => <Hover key={q.label} as="button" onClick={q.run} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 48, padding: '0 14px', background: '#fff', border: `1px solid ${T.border}`, borderRadius: 12, cursor: 'pointer', fontSize: 13.5, fontWeight: 600, color: T.text, fontFamily: 'inherit', textAlign: 'left' }} hover={{ borderColor: 'rgba(0,122,255,0.35)', background: 'rgba(0,122,255,0.03)' }}>
-        <span style={{ width: 28, height: 28, flex: 'none', borderRadius: 8, background: 'rgba(0,122,255,0.10)', color: '#007AFF', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={q.icon} size={15} /></span>{q.label}
-      </Hover>)}
-    </div>
-
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
-      <div style={{ flex: '1.4 1 420px', minWidth: 0 }}>
-        <Section title="My tasks — today & overdue" count={mine.length} icon="listChecks" action={<button onClick={() => nav.go('tasks')} style={{ border: 'none', background: 'transparent', color: '#007AFF', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>All tasks</button>}>
-          {mine.length === 0 ? <Empty icon="checkCircle" text="Nothing due today. You’re clear." /> : mine.map((t) => { const di = dueInfo(t); return <div key={t.id} data-myday-task={t.id} style={rowStyle}>
-            <CheckCircle done={false} onClick={() => complete(t)} size={20} />
-            <button onClick={() => { nav.go('tasks'); requestIntent('openTask', t.id); }} style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</div>
-              <div style={{ fontSize: 12, color: T.faint, marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.related || 'No related record'}</div>
-            </button>
-            <span style={{ flex: 'none', fontSize: 12, fontWeight: 600, color: di.color }}>{di.overdue ? `Overdue · ${di.label}` : di.label}</span>
-          </div>; })}
-        </Section>
-      </div>
-
-      <div style={{ flex: '1 1 320px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <Section title="Calls to return" count={calls.length} icon="phoneMissed" tone="#FF3B30">
-          {calls.length === 0 ? <Empty icon="checkCircle" text="No missed calls waiting." /> : calls.slice(0, 6).map((c) => <div key={c.id} data-myday-call={c.id} style={rowStyle}>
-            <Avatar name={c.name || 'Unknown'} size={30} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName(c)}</div>
-              <div style={{ fontSize: 12, color: T.faint }}>{c.name ? formatPhone(c.number) + ' · ' : ''}<TimeAgo iso={c.startedAt} /></div>
-            </div>
-            <button onClick={() => callNumber(c.number, { name: c.name || undefined, recordId: c.recordId || undefined, kind: c.recordKind || undefined })} style={smallBtn(true)}><Icon name="phone" size={13} />Call back</button>
-          </div>)}
-        </Section>
-
-        <Section title="Needs a next step" count={attention.length} icon="alert" tone="#FF9F0A" action={<button onClick={() => nav.go('pipelines')} style={{ border: 'none', background: 'transparent', color: '#007AFF', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Pipelines</button>}>
-          {attention.length === 0 ? <Empty icon="checkCircle" text="Every lead and candidate has a plan." /> : attention.slice(0, 8).map(({ pipe, r, noNext, late, days, stage }) => <div key={pipe + r.id} data-myday-record={r.id} style={rowStyle}>
-            <Avatar name={r.name} size={30} />
-            <button onClick={() => openRec(pipe, r.id)} style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: T.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</div>
-              <div style={{ fontSize: 12, color: T.faint, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pipe === 'leads' ? 'Lead' : 'Hiring'} · {stage}{' · '}
-                {late && <span style={{ color: '#C62820', fontWeight: 600 }}>Past SLA · {days}d</span>}{late && noNext ? ' · ' : ''}{noNext && <span style={{ color: '#A05A00', fontWeight: 600 }}>No next step</span>}
-              </div>
-            </button>
-            {noNext && stageDef(P[pipe], stage) ? <button onClick={() => planNext(pipe, r, stage)} title={`Set “${suggestedNextStep(stage)}” as the next step`} style={smallBtn()}>Plan next step</button>
-              : <button onClick={() => openRec(pipe, r.id)} style={smallBtn()}>Open</button>}
-          </div>)}
-        </Section>
-      </div>
-    </div>
+    <CardGrid cards={shown} />
   </div>;
+}
+const When = ({ late, text }: { late: boolean; text: string }) => <span style={{ fontSize: 12.5, fontWeight: 600, color: late ? '#C62820' : T.faint, whiteSpace: 'nowrap' }}>{late ? `Late, ${text}` : 'Today'}</span>;
+
+/** Envelopes still waiting on someone, oldest first. */
+export function SigningCard({ list }: { list: Envelope[] }) {
+  const nav = appNav(); const [busy, setBusy] = React.useState('');
+  const remind = async (e: Envelope) => { setBusy(e.id); const r = await remote.remind(e.id); setBusy(''); showSnack(r.ok ? remote.missedNote(r) || `Reminder sent for ${e.title}` : r.errors[0]); };
+  return <HomeCard id="sign" title="Out for signature" count={list.length} action={<HomeLink onClick={() => nav.go('docusign')}>e-Signature</HomeLink>}>{!list.length ? <Nothing>Nothing is waiting for a signature.</Nothing> : list.slice(0, 6).map((e) => <HomeRow key={e.id} title={e.title} sub={<>Waiting for {activeRecipients(e).map((r) => r.name).join(', ') || 'the next signer'}{e.sentAt && <>, sent <TimeAgo iso={e.sentAt} /></>}</>} onClick={() => { nav.go('docusign'); requestIntent('openEnvelope', e.id); }} right={<Btn size="sm" disabled={busy === e.id} onClick={() => remind(e)}>Remind</Btn>} />)}</HomeCard>;
 }
 
 export default MyDay;

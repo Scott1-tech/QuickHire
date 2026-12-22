@@ -10,6 +10,7 @@ import { EmploymentVerification } from './comms/pev';
 import AnnaWorkspace from './anna/AnnaWorkspace';
 import { AnnaSettings } from './anna/settings';
 import EsignWorkspace from './esign/EsignWorkspace';
+import { TeamHome } from './shell/TeamHome';
 import DriverProfile from './hire/DriverProfile';
 import CarrierFolders from './hire/CarrierFolders';
 import PipelinesPage from './pipes/PipelinesPage';
@@ -142,7 +143,7 @@ export default class QuickHire extends QuickHireLogic {
         {this.renderToasts(v)}
         <UndoHost />
         {/* In-app calling: floating phone, screen pop, live call + wrap-up (mounted once) */}
-        <PhoneDock bottomOffset={v.isProfile ? 118 : 0}
+        <PhoneDock bottomOffset={0}
           openDriver={(id: string) => this.openCand(id)}
           openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }}
           openSettings={() => this.setState({ page: 'settings', settingsSection: 'ringcentral', paletteOpen: false })} />
@@ -170,127 +171,7 @@ export default class QuickHire extends QuickHireLogic {
     const role = getPrefs().role;
     const view = this.state.homeView || (role === 'recruiter' ? 'myday' : 'overview');
     const switcher = <div data-home-switch style={{ maxWidth: '100%', overflowX: 'auto' }}><SegTabs value={view} onChange={(k: string) => this.setState({ homeView: k })} tabs={[{ key: 'myday', label: 'My day', icon: 'user' }, { key: 'overview', label: 'Team overview', icon: 'layout' }]} /></div>;
-    return view === 'myday' ? <MyDay headerRight={switcher} /> : this.renderDashboard(v, switcher);
-  }
-
-  // ===================== DASHBOARD =====================
-  renderDashboard(v: any, headerRight?: React.ReactNode) {
-    return (
-      <div style={{ maxWidth: 1180, margin: '0 auto', padding: pagePad }}>
-        <div style={css('display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:24px;')}>
-          <div style={css('min-width:0;')}>
-            <h1 style={css('margin:0; font-size:28px; font-weight:700; letter-spacing:-0.02em;')}>{v.greeting}</h1>
-            <p style={css('margin:6px 0 0; font-size:15px; color:#6E6E73;')}>Team overview · <span style={css('color:#1D1D1F; font-weight:600;')}>18 items</span> need attention.</p>
-          </div>
-          {headerRight}
-        </div>
-
-        <GetStartedCard />
-
-        <div style={{ ...autoGrid(200), marginBottom: 28 }}>
-          {v.metrics.map((m: any, i: number) => (
-            <H as="button" key={i} onClick={m.onClick} style={css('text-align:left; cursor:pointer; background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; padding:16px 18px; display:flex; flex-direction:column; gap:10px; transition:box-shadow .18s, transform .18s;')} hover={css('box-shadow:0 8px 24px rgba(0,0,0,0.08); transform:translateY(-1px);')}>
-              <div style={css('display:flex; align-items:center; justify-content:space-between;')}>
-                <span style={{ ...css('width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center;'), background: m.iconBg, color: m.iconFg }}>{m.icon}</span>
-                <span style={m.trendStyle}>{m.trend}</span>
-              </div>
-              <div style={css('font-size:30px; font-weight:700; letter-spacing:-0.02em; line-height:1;')}>{m.value}</div>
-              <div style={css('font-size:13px; color:#6E6E73;')}>{m.label}</div>
-            </H>
-          ))}
-        </div>
-
-        <div style={css('display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start;')}>
-          <section style={{ ...css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden; min-width:0;'), flex: '1.5 1 420px' }}>
-            <div style={css('display:flex; align-items:center; justify-content:space-between; padding:16px 18px 12px;')}>
-              <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Today's Priorities</h2>
-              <span style={css('font-size:12px; color:#8E8E93;')}>{v.priorities.length} items</span>
-            </div>
-            {v.priorities.map((p: any, i: number) => (
-              <H key={i} style={css('display:flex; align-items:center; gap:13px; padding:12px 18px; border-top:1px solid rgba(0,0,0,0.06);')} hover={css('background:rgba(0,0,0,0.018);')}>
-                <span style={{ ...css('width:9px; height:9px; border-radius:999px; flex:none;'), background: p.dot }}></span>
-                <div style={css('flex:1; min-width:0;')}>
-                  <div style={css('font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{p.title}</div>
-                  <div style={css('font-size:12.5px; color:#6E6E73; margin-top:1px;')}>{p.sub}</div>
-                </div>
-                <span style={css('font-size:12px; color:#8E8E93; white-space:nowrap;')}>{p.age}</span>
-                <H as="button" onClick={p.onClick} style={css('height:30px; padding:0 12px; font-size:12.5px; font-weight:600; color:#1D1D1F; background:#fff; border:1px solid rgba(0,0,0,0.12); border-radius:9px; cursor:pointer; white-space:nowrap;')} hover={css('background:rgba(0,0,0,0.04);')}>{p.action}</H>
-              </H>
-            ))}
-          </section>
-
-          <div style={{ ...css('display:flex; flex-direction:column; gap:20px; min-width:0;'), flex: '1 1 320px' }}>
-            <section style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden;')}>
-              <div style={css('display:flex; align-items:center; gap:9px; padding:16px 18px 12px;')}>
-                <span style={css('color:#FF9F0A; display:flex;')}>{v.icAlert}</span>
-                <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Compliance Alerts</h2>
-              </div>
-              {v.complianceAlerts.map((a: any, i: number) => (
-                <H as="button" key={i} onClick={a.onClick} style={css('width:100%; text-align:left; display:flex; align-items:center; gap:11px; padding:11px 18px; border-top:1px solid rgba(0,0,0,0.06); background:transparent; border-left:none; border-right:none; border-bottom:none; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
-                  <div style={css('flex:1; min-width:0;')}>
-                    <div style={css('font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{a.name}</div>
-                    <div style={css('font-size:12px; color:#6E6E73;')}>{a.doc}</div>
-                  </div>
-                  <span style={a.chipStyle}><span style={{ ...css('width:6px; height:6px; border-radius:999px;'), background: a.chipDot }}></span>{a.chip}</span>
-                </H>
-              ))}
-            </section>
-
-            <section style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden;')}>
-              <div style={css('display:flex; align-items:center; gap:9px; padding:16px 18px 12px;')}>
-                <span style={css('color:#007AFF; display:flex;')}>{v.icDoc}</span>
-                <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Waiting for signature</h2>
-              </div>
-              {v.docusignWaiting.map((d: any, i: number) => (
-                <H key={i} onClick={d.onOpen} style={css('display:flex; align-items:center; gap:11px; padding:11px 18px; border-top:1px solid rgba(0,0,0,0.06); cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
-                  <div style={css('flex:1; min-width:0;')}>
-                    <div style={css('font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{d.doc}</div>
-                    <div style={css('font-size:12px; color:#6E6E73;')}>{d.who} · {d.age}</div>
-                  </div>
-                  <H as="button" onClick={(e: any) => { e.stopPropagation(); d.onClick(); }} style={css('height:28px; padding:0 11px; font-size:12px; font-weight:600; color:#0066CC; background:rgba(0,122,255,0.10); border:none; border-radius:8px; cursor:pointer;')} hover={css('background:rgba(0,122,255,0.18);')}>Remind</H>
-                </H>
-              ))}
-            </section>
-          </div>
-        </div>
-
-        <div style={{ ...autoGrid(340, 20), marginTop: 20, alignItems: 'start' }}>
-          <section style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden;')}>
-            <div style={css('display:flex; align-items:center; justify-content:space-between; padding:16px 18px 12px;')}>
-              <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Recent Applications</h2>
-              <button onClick={v.goPipeline} style={css('font-size:12.5px; font-weight:600; color:#007AFF; background:none; border:none; cursor:pointer;')}>View pipeline</button>
-            </div>
-            {v.recentApps.map((r: any, i: number) => (
-              <H as="button" key={i} onClick={r.onClick} style={css('width:100%; text-align:left; display:flex; align-items:center; gap:12px; padding:11px 18px; border-top:1px solid rgba(0,0,0,0.06); background:transparent; border-left:none; border-right:none; border-bottom:none; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
-                <div style={{ ...css('width:34px; height:34px; border-radius:999px; flex:none; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; color:#fff;'), background: r.avatarBg }}>{r.initials}</div>
-                <div style={css('flex:1; min-width:0;')}>
-                  <div style={css('font-size:13.5px; font-weight:600;')}>{r.name}</div>
-                  <div style={css('font-size:12px; color:#6E6E73;')}>{r.carrier}</div>
-                </div>
-                <span style={r.chipStyle}>{r.stage}</span>
-              </H>
-            ))}
-          </section>
-
-          <section style={css('background:#fff; border:1px solid rgba(0,0,0,0.08); border-radius:14px; overflow:hidden;')}>
-            <div style={css('display:flex; align-items:center; justify-content:space-between; padding:16px 18px 12px;')}>
-              <h2 style={css('margin:0; font-size:16px; font-weight:650; letter-spacing:-0.01em;')}>Messages Needing Reply</h2>
-              <button onClick={v.goMessages} style={css('font-size:12.5px; font-weight:600; color:#007AFF; background:none; border:none; cursor:pointer;')}>Open inbox</button>
-            </div>
-            {v.messagesReply.map((m: any, i: number) => (
-              <H as="button" key={i} onClick={m.onClick} style={css('width:100%; text-align:left; display:flex; align-items:flex-start; gap:12px; padding:12px 18px; border-top:1px solid rgba(0,0,0,0.06); background:transparent; border-left:none; border-right:none; border-bottom:none; cursor:pointer;')} hover={css('background:rgba(0,0,0,0.018);')}>
-                <div style={{ ...css('width:34px; height:34px; border-radius:999px; flex:none; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:650; color:#fff;'), background: m.avatarBg }}>{m.initials}</div>
-                <div style={css('flex:1; min-width:0;')}>
-                  <div style={css('display:flex; align-items:center; gap:8px;')}><span style={css('font-size:13.5px; font-weight:600;')}>{m.name}</span><span style={m.chanStyle}>{m.channel}</span></div>
-                  <div style={css('font-size:12.5px; color:#6E6E73; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;')}>{m.preview}</div>
-                </div>
-                <span style={css('font-size:11.5px; color:#8E8E93; white-space:nowrap;')}>{m.age}</span>
-              </H>
-            ))}
-          </section>
-        </div>
-      </div>
-    );
+    return view === 'myday' ? <MyDay headerRight={switcher} /> : <TeamHome headerRight={switcher} />;
   }
 
   // ===================== HIRING PIPELINE (legacy design port, unused) =====================

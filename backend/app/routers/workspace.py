@@ -99,7 +99,7 @@ async def send_email(request: Request, user=Depends(require_user)):
         raise error(400, "Send an address, a subject and a message")
     if not EMAIL.match(to) or not body:
         raise error(400, "This person has no email address" if not to else "Write a message to a valid address")
-    res = await messaging.deliver_email(to, subject[:300] or "(no subject)", f'<div style="font-family:Arial,sans-serif;white-space:pre-wrap">{escape(body[:20000])}</div>', body[:20000])
+    res = await messaging.deliver_email(to, subject[:300] or "(no subject)", f'<div style="font-family:Arial,sans-serif;white-space:pre-wrap">{escape(body[:20000])}</div>', body[:20000], reply_to=user.email)
     if not res.get("sent"):
         raise error(502, res.get("reason") or "The email could not be sent")
     return {"sent": True}
