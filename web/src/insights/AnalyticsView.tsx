@@ -2,8 +2,13 @@
    carrier, position, state — the segment explaining most of the change is
    highlighted), weekly hires (real vs example), source economics and the
    current funnel. */
+import { Btn } from '../esign/ui';
 import React from 'react';
-import { rootCause, weeklyHires, sourceTable, stageCounts, METRICS, DIMENSIONS, fmtValue, type MetricKey, type DimKey } from './metrics';
+import { recruiterName } from '../pipes/stages';
+import { fmtDuration } from '../pipes/lifecycle';
+import { svc as recruitSvc } from '../recruit/store';
+import { callNumber } from '../phone/store';
+import { goodLeadsWaiting, segmentLabel, rootCause, weeklyHires, sourceTable, stageCounts, METRICS, DIMENSIONS, fmtValue, type MetricKey, type DimKey } from './metrics';
 import { PairedBars, Columns, CUR } from './charts';
 import { Segmented } from '../esign/ui';
 import type { Dataset } from './types';
@@ -55,6 +60,7 @@ export function RootCauseCard({ ds, narrow, initialMetric = 'hires' }: { ds: Dat
 export default function AnalyticsView({ ds, spend, narrow }: { ds: Dataset; spend: Record<string, number>; narrow: boolean }) {
   const weeks = React.useMemo(() => weeklyHires(ds.facts, ds.now, 8), [ds]);
   const sources = React.useMemo(() => sourceTable(ds.facts, ds.now, spend), [ds, spend]);
+  const waiting = React.useMemo(() => goodLeadsWaiting(ds.facts), [ds]);
   const funnel = React.useMemo(() => stageCounts(ds), [ds]);
   const anyEx = weeks.some((w) => w.ex > 0);
   const th: React.CSSProperties = { textAlign: 'right', fontSize: 11, fontWeight: 650, color: T.faint, letterSpacing: '0.03em', textTransform: 'uppercase', padding: '8px 10px', whiteSpace: 'nowrap', borderBottom: `1px solid ${T.hair}` };
@@ -79,13 +85,20 @@ export default function AnalyticsView({ ds, spend, narrow }: { ds: Dataset; spen
         </div>
       </Section>
     </div>
+    <Section title="Good leads nobody has contacted" desc="High-quality leads still waiting for a first call, text or email. Longest wait first." style={{ gridColumn: narrow ? undefined : '1 / -1' }} pad={0}>
+      <div data-testid="good-waiting">{!waiting.length && <div style={{ padding: '16px 18px', fontSize: 13, color: T.muted }}>None right now.</div>}
+        {waiting.slice(0, 10).map((l) => { const lead = recruitSvc.lead(l.id); return <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 18px', borderTop: `1px solid ${T.hair}` }}>
+          <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 13.5, fontWeight: 650 }}>{l.name}</b><span style={{ display: 'block', fontSize: 12, color: T.muted }}>{segmentLabel('source', l.source)} · {recruiterName(l.ownerId)} · waiting {fmtDuration((ds.now - l.createdAt) / 6e4)}</span></span>
+          {lead?.phone && <Btn size="sm" icon="phone" onClick={() => callNumber(lead.phone, { recordId: l.id, kind: 'lead', name: l.name })}>Call</Btn>}
+        </div>; })}</div>
+    </Section>
     <Section title="Source performance" desc={<>Last 30 days. Cost per hire = spend ÷ hires.{cheapest ? <> Cheapest right now: <b>{cheapest.label}</b> at {usd(cheapest.costPerHire)}.</> : null} Edit spend on the Goals tab.</>} style={{ gridColumn: narrow ? undefined : '1 / -1' }} pad={0}>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 620 }} data-testid="source-table">
-          <thead><tr><th style={{ ...th, textAlign: 'left', paddingLeft: 18 }}>Source</th><th style={th}>Leads</th><th style={th}>Qualified</th><th style={th}>Applications</th><th style={th}>Hires</th><th style={th}>Spend</th><th style={{ ...th, paddingRight: 18 }}>Cost / hire</th></tr></thead>
+          <thead><tr><th style={{ ...th, textAlign: 'left', paddingLeft: 18 }}>Source</th><th style={th}>Leads</th><th style={th} title="Share of leads we know enough about that are rated High quality">High quality</th><th style={th}>Qualified</th><th style={th}>Applications</th><th style={th}>Hires</th><th style={th}>Spend</th><th style={{ ...th, paddingRight: 18 }}>Cost / hire</th></tr></thead>
           <tbody>{sources.map((s) => <tr key={s.key}>
             <td style={{ ...td, textAlign: 'left', paddingLeft: 18, fontWeight: 600 }}>{s.label}{s.ex && <span style={{ marginLeft: 8 }}><ExampleChip title={s.spendExample ? 'Spend is an example amount until you enter real spend on the Goals tab; counts may include example history.' : undefined} /></span>}</td>
-            <td style={td}>{s.leads}</td><td style={td}>{pct(s.qualified.v)}</td><td style={td}>{s.applications}</td><td style={td}>{s.hires}</td>
+            <td style={td}>{s.leads}</td><td style={td}>{pct(s.highQuality.v)}</td><td style={td}>{pct(s.qualified.v)}</td><td style={td}>{s.applications}</td><td style={td}>{s.hires}</td>
             <td style={{ ...td, color: s.spendExample ? T.muted : T.text }}>{usd(s.spend)}</td><td style={{ ...td, paddingRight: 18, fontWeight: 650 }}>{usd(s.costPerHire)}</td>
           </tr>)}</tbody>
         </table>

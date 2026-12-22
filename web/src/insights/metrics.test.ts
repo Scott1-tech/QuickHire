@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pacing, rootCause, explain, phoneProblem, callScore, connectRate, sourceTable, dataQuality, scorecards, leaderboard, scorecardsCsv, fmtValue } from './metrics';
+import { goodLeadsWaiting, highQualityRate, pacing, rootCause, explain, phoneProblem, callScore, connectRate, sourceTable, dataQuality, scorecards, leaderboard, scorecardsCsv, fmtValue } from './metrics';
 import { exampleFacts } from './example';
 import { ds, lead, leadF, callF, NOW, DAY, HOUR } from './testkit';
 import type { Facts, HireFact } from './types';
@@ -131,4 +131,11 @@ describe('example history', () => {
     expect(all.every((t) => t <= NOW - DAY)).toBe(true);
     expect([...a.leads, ...a.hires, ...a.calls, ...a.sms].every((x) => x.example)).toBe(true);
   });
+});
+
+describe('lead quality', () => {
+  const rated = [leadF({ id: 'a', quality: 'High quality', firstContactMin: null, createdAt: NOW - HOUR }), leadF({ id: 'b', quality: 'High quality', firstContactMin: null, createdAt: NOW - DAY }),
+    leadF({ id: 'c', quality: 'High quality', firstContactMin: 5 }), leadF({ id: 'd', quality: 'Low quality' }), leadF({ id: 'e', quality: 'Not enough info' }), leadF({ id: 'f' })];
+  it('leaves out leads we know too little about', () => { expect(highQualityRate(rated)).toMatchObject({ v: 0.75, n: 4 }); });
+  it('lists good leads nobody has contacted, longest wait first', () => { expect(goodLeadsWaiting(facts({ leads: rated })).map((l) => l.id)).toEqual(['b', 'a']); });
 });

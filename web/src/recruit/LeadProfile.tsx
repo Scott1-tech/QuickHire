@@ -9,8 +9,10 @@ import { CopyText } from '../shell/CopyText';
 import { useViewportWidth } from '../pipes/ui';
 import { TimeAgo } from '../shell/TimeAgo';
 import { callNumber } from '../phone/store';
+import { QUALITY_META, rateLead } from './quality';
+import { QualityReasons, ReviewBanner } from './LeadReview';
 import {
-  useRecruit, svc, USERS, SOURCES, SCORE_META, INTEREST,
+  useRecruit, svc, USERS, SOURCES, INTEREST,
   isOverdue, daysInStage, stageByName, fmtAgo, fmtDate, dueLabel,
 } from './store';
 import { LEAD_STAGE } from '../pipes/stages';
@@ -30,7 +32,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
   const vw = useViewportWidth();
   const narrow = vw < 760;
   const l = svc.lead(id); if (!l) return <div style={{ padding: 40 }}>Lead not found.</div>;
-  const sm = SCORE_META[l.scoreLabel]; const st = stageByName(l.stageName);
+  const q = rateLead(l); const sm = QUALITY_META[q.label]; const st = stageByName(l.stageName);
   const linked = l.convertedTo ? hireSvc.driver(l.convertedTo) : null;
   const path = linked ? lifecyclePath(linked, l) : { current: 'leads' as const, reached: ['leads' as const] };
   const toHiring = () => { const r = leadToHiring(id); toast(r.message, r.ok ? 'success' : (r.kind || 'warning')); };
@@ -50,7 +52,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em' }}>{l.name}</h1>
-            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel} · {l.score}</span>
+            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: sm.bg, color: sm.color }}>{q.label}</span>
             {l.consent?.doNotContact && <span style={{ fontSize: 11, fontWeight: 600, color: '#C62820', background: 'rgba(255,69,58,0.1)', borderRadius: 999, padding: '3px 9px' }}>Do-Not-Contact</span>}
             <button onClick={() => setModal({ kind: 'editLead', id })} style={{ width: 28, height: 28, borderRadius: 8, border: `1px solid ${T.border}`, background: '#fff', cursor: 'pointer', color: T.muted, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="pencil" size={13} /></button>
           </div>
@@ -66,18 +68,20 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
       {l.previousApplication && <div style={{ marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'rgba(255,159,10,0.12)', fontSize: 12, color: '#A05A00' }}><Icon name="refresh" size={13} style={{ verticalAlign: -2, marginRight: 5 }} />Previous application — closed “{l.previousApplication.closeReason || '—'}” ({fmtDate(l.previousApplication.archivedAt)})</div>}
     </div>
 
+    {l.review && <div style={{ padding: '10px 16px 0' }}><ReviewBanner lead={l} toast={toast} /></div>}
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: narrow ? 'column' : 'row', overflowY: narrow ? 'auto' : 'visible' }}>
       {/* LEFT: score / AI / consent / next action */}
       <div style={{ width: narrow ? 'auto' : 300, flex: 'none', order: narrow ? 2 : 0, borderRight: narrow ? 'none' : `1px solid ${T.hair}`, overflowY: narrow ? 'visible' : 'auto', padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Card style={{ padding: 16, borderColor: 'rgba(0,122,255,0.18)', background: 'linear-gradient(180deg,#F7FAFF,#FFFFFF)' }}>
-          <Label>Driver score</Label>
+          <Label>Lead quality</Label>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Ring score={l.score} color={sm.color} />
+            <Ring score={q.score} color={sm.color} />
             <div style={{ flex: 1 }}>
-              <span style={{ fontSize: 11.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: sm.bg, color: sm.color }}>{l.scoreLabel}</span>
+              <span style={{ fontSize: 11.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: sm.bg, color: sm.color }}>{q.label}</span>
               <div style={{ fontSize: 11.5, color: T.faint, marginTop: 5 }}>Interest: {INTEREST[l.interest]?.label || l.interest}</div>
             </div>
           </div>
+          <QualityReasons lead={l} />
           <div style={{ marginTop: 10, fontSize: 12.5, color: T.muted, lineHeight: 1.5 }}>{l.annaSummary || 'No Anna conversation summary yet.'}</div>
           <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
             <Mini label="Edit summary" onClick={() => setModal({ kind: 'annaSummary', id })} />

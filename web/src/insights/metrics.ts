@@ -92,7 +92,7 @@ export const METRICS: { key: MetricKey; label: string; kind: 'count' | 'rate'; p
   { key: 'qualified', label: 'Qualified %', kind: 'rate', period: 'Leads created in the last 14 days vs the 14 days before' },
   { key: 'connect', label: 'Connect rate', kind: 'rate', period: 'Outbound calls in the last 7 days vs the 7 days before' },
 ];
-export const SOURCE_LABELS: Record<string, string> = { anna: 'Anna AI', manual: 'Manual entry', website: 'Website form', referral: 'Referral', ad: 'Ad campaign', import: 'Import', other: 'Other', unknown: 'Unknown' };
+export const SOURCE_LABELS: Record<string, string> = { anna: 'Anna AI', manual: 'Manual entry', website: 'Website form', meta: 'Facebook & Instagram', indeed: 'Indeed', generic: 'Zapier', referral: 'Referral', ad: 'Ad campaign', import: 'Import', other: 'Other', unknown: 'Unknown' };
 export function segmentLabel(dim: DimKey, key: string) {
   if (dim === 'source') return SOURCE_LABELS[key] || key;
   if (dim === 'recruiterId') return RECRUITERS.find((r) => r.id === key)?.name || (key ? key : 'Anna / system');
@@ -177,8 +177,18 @@ export function dailySeries(now: number, days: number, fn: (from: number, to: nu
   return Array.from({ length: days }, (_, i) => { const from = end - (days - i) * DAY; return fn(from, from + DAY); });
 }
 
+/* ───────── lead quality ───────── */
+/** Share of rated leads that are high quality. Leads we know too little about are left out. */
+export function highQualityRate(leads: LeadFact[]): Measured {
+  const rated = leads.filter((l) => l.quality && l.quality !== 'Not enough info');
+  return { v: rate(rated.filter((l) => l.quality === 'High quality').length, rated.length), n: rated.length, ex: 0 };
+}
+/** High-quality leads still open that nobody has contacted, longest wait first. */
+export const goodLeadsWaiting = (facts: Facts) =>
+  facts.leads.filter((l) => l.quality === 'High quality' && l.firstContactMin == null && !l.lost && !l.converted && !l.example).sort((a, b) => a.createdAt - b.createdAt);
+
 /* ───────── source economics ───────── */
-export interface SourceRow { key: string; label: string; leads: number; qualified: Measured; applications: number; hires: number; spend: number; spendExample: boolean; costPerHire: number | null; ex: boolean }
+export interface SourceRow { key: string; label: string; leads: number; highQuality: Measured; qualified: Measured; applications: number; hires: number; spend: number; spendExample: boolean; costPerHire: number | null; ex: boolean }
 export function sourceTable(facts: Facts, now: number, spend: Record<string, number | undefined> = {}, days = 30): SourceRow[] {
   const from = now - days * DAY;
   const keys = [...new Set([...facts.leads.map((l) => l.source), ...facts.hires.map((h) => h.source)])].filter((k) => k && k !== 'unknown');
@@ -189,7 +199,7 @@ export function sourceTable(facts: Facts, now: number, spend: Record<string, num
     const s = real != null ? real : EXAMPLE_SPEND[key] ?? 0;
     const sp = (s * days) / 30;
     return {
-      key, label: SOURCE_LABELS[key] || key, leads: leads.length, qualified: qualifiedRate(facts.leads, [from, now + 1], (l) => l.source === key),
+      key, label: SOURCE_LABELS[key] || key, leads: leads.length, highQuality: highQualityRate(leads), qualified: qualifiedRate(facts.leads, [from, now + 1], (l) => l.source === key),
       applications: leads.filter((l) => l.converted).length, hires: hires.length, spend: sp, spendExample: real == null,
       costPerHire: hires.length ? sp / hires.length : null, ex: leads.some((l) => l.example) || hires.some((h) => h.example) || real == null,
     };
@@ -292,6 +302,9 @@ export function scorecards(ds: Dataset, now: number, days = 7): Scorecard[] {
     const tasksIn = ([a, b]: [number, number]) => f.tasks.filter((t) => t.assignee === rid && t.doneAt != null && inRange(t.doneAt, a, b));
     const own = (l: LeadFact) => l.ownerId === rid;
     const sC = speedToLead(f.leads, cur, own), sP = speedToLead(f.leads, prev, own);
+    const mine = ([a, b]: [number, number]) => f.leads.filter((l) => own(l) && !l.example && inRange(l.createdAt, a, b));
+    const goodIn = (w: [number, number]) => mine(w).filter((l) => l.quality === 'High quality').length;
+    const contactedIn = (w: [number, number]) => { const xs = mine(w); return rate(xs.filter((l) => l.firstContactMin != null).length, xs.length); };
     const mbC = missedCallback(rid, cur), mbP = missedCallback(rid, prev);
     const overdue = f.tasks.filter((t) => !t.example && t.assignee === rid && taskOverdueDays(t, now) > 0).length
       + open.filter((o) => o.owner === rid && (() => { const n = nextStepOf(o.pipe, o.r); return !!n?.due && ts(n.due) < startOfDay(now); })()).length;
@@ -326,6 +339,8 @@ export function scorecards(ds: Dataset, now: number, days = 7): Scorecard[] {
         m('ontime', 'On-time follow-up', followUps(rid), null, 'pct', 'up', false, 'Follow-ups due in the last 14 days that were done'),
       ] },
       { key: 'quality', label: 'Quality', metrics: [
+        m('goodLeads', 'High-quality leads', goodIn(cur), goodIn(prev), 'int', 'up', false, 'New leads they own that are rated High quality'),
+        m('contacted', 'Leads contacted', contactedIn(cur), contactedIn(prev), 'pct', 'up', false, 'New leads they own that have been called, texted or emailed'),
         m('connect', 'Connect rate', conC.v, conP.v, 'pct', 'up', conC.ex + conP.ex > 0),
         m('callToApp', 'Reached → application', rate(r2aC.filter((l) => l.converted).length, r2aC.length), rate(r2aP.filter((l) => l.converted).length, r2aP.length), 'pct', 'up', exOf(r2aC, r2aP), 'Leads reached by phone that moved to Hiring'),
         m('complete', 'Data completeness', completeness, null, 'pct', 'up', false, 'Key fields filled on your open records'),

@@ -1,6 +1,7 @@
 /* Shared types for the Insights module. Facts are the normalised, store-agnostic
    rows every metric and rule reads; `example: true` marks synthetic baseline
    history (never presented as real — the UI labels it "Example data"). */
+import type { QualityLabel } from '../recruit/quality';
 import type { Severity, Category } from './config';
 
 export type RecordKind = 'lead' | 'driver' | 'envelope' | 'recruiter' | 'source' | 'task';
@@ -39,6 +40,8 @@ export interface LeadFact {
   id: string; name: string; createdAt: number; source: string; ownerId: string;
   state: string; carrier: string; position: string;
   firstContactMin: number | null; reached: boolean; qualified: boolean; converted: boolean; convertedAt: number | null; lost: boolean;
+  /** Missing on example history, which has no driver details to rate. */
+  quality?: QualityLabel;
   example: boolean;
 }
 export interface HireFact {

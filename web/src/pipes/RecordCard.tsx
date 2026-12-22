@@ -4,6 +4,7 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { SOURCES } from '../recruit/store';
+import { QualityBadge, QualityReasons, ReviewBanner } from '../recruit/LeadReview';
 import { PipeKey, RECRUITERS } from './stages';
 import {
   PipeDef, CheckAction, stageOf, daysInStage, recordSla, checklistFor, nextStageOf, nextStepOf, readyToAdvance, ownerOf, fmtShortAgo, fmtDay, suggestedNextStep, stageDef, titleOf, openStages, finalStages, dueBucket,
@@ -19,7 +20,7 @@ export interface PeekHandlers {
   onClose: () => void; onCall: () => void; onText: () => void; onTask: () => void; onOpenProfile: () => void;
   onMove: (stage: string) => void; onAction: (a: CheckAction) => void; onPlan: (title: string, due: Date) => void;
   onCompleteNext: () => void; onCompleteTask: (taskId: string) => void; onUpdate: (patch: any) => void; onAssign: (owner: string) => void;
-  onNote: (t: string) => void; onSms: (t: string) => void; onFunnel: (f: string | null) => void; onDelete: () => void; onCustomize?: () => void;
+  onNote: (t: string) => void; onSms: (t: string) => void; onFunnel: (f: string | null) => void; onDelete: () => void; onCustomize?: () => void; toast: (text: string, kind?: string) => void;
 }
 export type Editable = { key: string; label: string; type?: CustomField['type'] | 'tel' | 'email'; options?: { value: string; label: string }[]; get: (r: any) => string; show?: (r: any) => string; set: (v: string) => any };
 export const plain = (key: string, label: string, type?: Editable['type']): Editable => ({ key, label, type, get: (r) => String(r[key] ?? ''), set: (v) => ({ [key]: type === 'number' ? (v === '' ? null : +v) : v }) });
@@ -96,12 +97,14 @@ export function RecordCard({ def, r, h, compact }: { def: PipeDef; r: any; h: Pe
             {own.map((f) => <EditRow key={f.key} f={f} r={r} onSave={h.onUpdate} />)}{extra.map((f) => <EditRow key={f.key} f={f} r={r} onSave={h.onUpdate} />)}
             <EditRow f={{ key: 'owner', label: 'Responsible', type: 'select', options: RECRUITERS.map((u) => ({ value: u.id, label: u.name })), get: (x) => ownerOf(pipe, x), set: (v) => ({ owner: v }) }} r={r} onSave={(p) => p.owner && h.onAssign(p.owner)} />
           </section>
+          {pipe === 'leads' && <section style={panel}><SectionLabel right={<QualityBadge lead={r} />}>Lead quality</SectionLabel><QualityReasons lead={r} /></section>}
           {facts.length > 0 && <section style={panel}><SectionLabel>At a glance</SectionLabel><dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '110px minmax(0,1fr)', gap: '7px 10px', fontSize: 13 }}>{facts.map((f) => <React.Fragment key={f.key}><dt style={{ color: '#8A95A1' }}>{f.label}</dt><dd style={{ margin: 0, color: f.color || T.text }}>{f.text}</dd></React.Fragment>)}</dl></section>}
           {items.length > 0 && <section style={panel}><SectionLabel right={<span style={{ fontSize: 12, color: T.faint }}>{items.length - left} of {items.length}</span>}>Before moving on</SectionLabel>
             {items.map((it) => <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 0' }}><span aria-hidden style={{ width: 18, height: 18, flex: 'none', borderRadius: 99, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: it.done ? '#34C759' : '#fff', border: it.done ? 0 : '1.5px solid #C6CDD3', color: '#fff' }}>{it.done && <Icon name="check" size={12} />}</span><span style={{ flex: 1, fontSize: 13, color: it.done ? T.faint : T.text }}>{it.label}</span>{!it.done && it.action && <SmallBtn label={it.action.label} onClick={() => (it.action!.kind === 'openProfile' ? h.onOpenProfile() : h.onAction(it.action!))} style={{ height: 26, fontSize: 11.5 }} />}</div>)}
             {!isFinal && nextDef && <SmallBtn tone={ready ? 'primary' : 'default'} icon="arrowRight" label={nextDef.label || `Move to ${titleOf(nextDef)}`} onClick={() => h.onMove(nextKey!)} style={{ width: '100%', height: 34, marginTop: 8 }} />}</section>}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+          {pipe === 'leads' && r.review && <ReviewBanner lead={r} toast={h.toast} />}
           <Composer def={def} r={r} h={h} />
           {next ? <TimeRow color={dueBucket(next.due, now) === 'overdue' ? '#FF5752' : '#7BD500'} icon="clock"><div style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 13.5 }}>{next.title}</b><div style={{ fontSize: 12, color: dueBucket(next.due, now) === 'overdue' ? '#C62820' : T.muted }}>{next.due ? `${new Date(next.due).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${dueBucket(next.due, now) === 'overdue' ? ' · overdue' : ''}` : 'No date'}</div></div><SmallBtn icon="check" label="Done" onClick={h.onCompleteNext} /></TimeRow>
             : !isFinal && <TimeRow color="#FFA900" icon="alert"><span style={{ flex: 1, fontSize: 13 }}>Nothing is planned. Add an activity so {String(r.name).split(' ')[0]} isn’t forgotten.</span></TimeRow>}

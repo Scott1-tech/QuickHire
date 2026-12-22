@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   store, callNumber, hangup, answer, decline, saveWrapUp, discardWrapUp, runSnack, simulateIncoming, createLeadForCall,
-  handleRcEvent, confirmDncCall, stageAdvanceFor, recordInfo, findRecords, setNotes,
+  handleRcEvent, setAnswer, stageAdvanceFor, recordInfo, findRecords, setNotes,
 } from './store';
 import { store as hireStore } from '../hire/store';
 import { store as recruitStore, svc as recruitSvc } from '../recruit/store';
@@ -144,6 +144,18 @@ describe('incoming calls', () => {
   });
 });
 
+describe('screening answers', () => {
+  it('update the lead and its notes when the call is saved', () => {
+    const l = lead('Marcus Bell'); const c = callNumber(l.phone)!;
+    setAnswer(c.id, 'cdl', 'Class B'); setAnswer(c.id, 'start', 'Now'); setAnswer(c.id, 'route', 'OTR'); setAnswer(c.id, 'route', 'OTR');
+    hangup(c.id);
+    expect(lead('Marcus Bell').licenseType).not.toBe('Class B');
+    saveWrapUp(c.id, { outcome: 'connected', notes: 'Friendly', followUp: false, followUpAt: null, advanceStage: false });
+    expect(lead('Marcus Bell')).toMatchObject({ licenseType: 'Class B', availability: 'immediate' });
+    expect(store.history[0].notes).toBe('Friendly\nCDL: Class B\nCan start: Now');
+  });
+});
+
 describe('integration points', () => {
   it('window "qh:call" events start a call', () => {
     window.dispatchEvent(new CustomEvent('qh:call', { detail: { phone: '(469) 555-0188' } }));
@@ -153,13 +165,13 @@ describe('integration points', () => {
     expect(store.calls).toHaveLength(1);
   });
 
-  it('Do-Not-Contact leads need one explicit confirmation', () => {
+  it('Do-Not-Contact numbers are never called, whoever they are linked to', () => {
     const l = lead('Kevin Brooks');
     l.consent = { ...l.consent, doNotContact: true };
     expect(callNumber(l.phone)).toBeNull();
     expect(store.ui.dnc?.name).toBe('Kevin Brooks');
-    const c = confirmDncCall();
-    expect(c?.recordId).toBe(l.id);
+    expect(callNumber(l.phone, { name: 'Someone else' })).toBeNull();
+    expect(store.calls).toHaveLength(0);
     l.consent = { ...l.consent, doNotContact: false };
   });
 

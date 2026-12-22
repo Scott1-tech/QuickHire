@@ -7,13 +7,14 @@
      otherwise     → Dialer · Recent · RingCentral tabs (Call)
    A floating round button (bottom-right, safe-area aware) toggles it and shows a
    missed-call badge; while a call is minimised it becomes a timer pill. */
+import { SCREENING } from '../recruit/screening';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon, SegTabs, Avatar, ToastHost } from '../tasks/lib';
 import {
   usePhone, store as phoneStore, callNumber, simulateIncoming, answer, decline, hangup, toggleMute, toggleHold, toggleRecord,
   transfer, setNotes, saveWrapUp, discardWrapUp, linkCall, createLeadForCall, closePanel, togglePanel, setCollapsed,
-  setTab, setDial, confirmDncCall, cancelDnc, openRecordFor, showRcWidget, runSnack, dismissSnack, recordInfo, findRecords,
+  setTab, setDial, dismissDnc, setAnswer, openRecordFor, showRcWidget, runSnack, dismissSnack, recordInfo, findRecords,
   stageAdvanceFor, isRcMode, displayName, fmtDuration, elapsed, outcomeLabel, effectiveCallerId, callerIdOptions, setConfig,
   OUTCOMES, type Call, type Outcome, type WrapUp,
 } from './store';
@@ -283,7 +284,7 @@ function LiveCall({ c }: { c: Call }) {
   const live = c.state === 'live';
   const status = !live ? (c.direction === 'outbound' ? 'Calling…' : 'Connecting…') : c.held ? `On hold · ${fmtDuration(elapsed(c))}` : fmtDuration(elapsed(c));
   const info = recordInfo(c.recordKind, c.recordId);
-  return <div data-qh-live="" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+  return <div data-qh-live="" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto' }}>
     <div style={headerRow}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: live ? (c.held ? '#A05A00' : GREEN_D) : T.muted }}>
         <span style={{ width: 7, height: 7, borderRadius: 999, background: live ? (c.held ? ORANGE : GREEN) : '#C7C7CC' }} />
@@ -303,6 +304,7 @@ function LiveCall({ c }: { c: Call }) {
       <div style={sectionLabel}>Call notes</div>
       <NotesBox c={c} rows={4} placeholder="Type while you talk — saved automatically" />
     </div>
+    {live && <Screening c={c} />}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, padding: '12px 16px 0' }}>
       <IconAction icon={c.muted ? 'micOff' : 'mic'} label={c.muted ? 'Unmute' : 'Mute'} active={c.muted} onClick={() => toggleMute(c.id)} disabled={!live} />
       <IconAction icon={c.held ? 'phone' : 'pause'} label={c.held ? 'Resume' : 'Hold'} active={c.held} onClick={() => toggleHold(c.id)} disabled={!live} />
@@ -316,6 +318,15 @@ function LiveCall({ c }: { c: Call }) {
     <div style={{ padding: 16 }}>
       <button onClick={() => hangup(c.id)} data-qh-end="" style={{ ...bigBtn(RED), width: '100%' }}><PIcon name="phoneOff" size={18} />{live ? 'End call' : 'Cancel'}</button>
     </div>
+  </div>;
+}
+
+/** Quick screening questions; the answers update the lead when the call is saved. */
+function Screening({ c }: { c: Call }) {
+  if (c.recordKind !== 'lead') return null;
+  return <div data-qh-screening="" style={{ padding: '12px 16px 0' }}><div style={sectionLabel}>Ask the driver</div>
+    {SCREENING.map((q) => <div key={q.key} role="group" aria-label={q.label} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginBottom: 6 }}><span style={{ width: 92, flex: 'none', fontSize: 12, color: T.muted }}>{q.label}</span>
+      {q.options.map((o) => { const on = c.answers?.[q.key] === o; return <button key={o} aria-pressed={on} onClick={() => setAnswer(c.id, q.key, o)} style={{ ...chipBtn(on), height: 26, padding: '0 9px', fontSize: 11.5 }}>{o}</button>; })}</div>)}
   </div>;
 }
 
@@ -366,6 +377,7 @@ function WrapUpPanel({ c, queued }: { c: Call; queued: number }) {
 
       <div style={{ ...sectionLabel, marginTop: 16 }}>Note</div>
       <NotesBox c={c} rows={3} placeholder="What happened on the call?" />
+      <div style={{ margin: '0 -16px' }}><Screening c={c} /></div>
 
       <label style={{ display: 'flex', alignItems: 'center', gap: 9, marginTop: 14, fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }}>
         <input type="checkbox" checked={followUp} onChange={(e) => { setFollowUp(e.target.checked); setTouchedFollow(true); }} style={{ width: 16, height: 16, accentColor: BLUE }} />
@@ -447,13 +459,10 @@ function Dialer() {
   const go = () => { if (!n.dialable) return; const h = hits[0]; callNumber(val, h ? { recordId: h.id, kind: h.kind, name: h.name } : {}); };
 
   if (s.ui.dnc) return <div style={{ padding: '4px 16px 16px' }}>
-    <div style={{ borderRadius: 12, background: 'rgba(255,59,48,0.08)', padding: 14 }}>
-      <div style={{ fontSize: 14, fontWeight: 700, color: RED_D }}>{s.ui.dnc.name} is Do-Not-Contact</div>
-      <div style={{ fontSize: 12.5, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>This lead opted out. Only call if they asked you to, and note why in the wrap-up.</div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button onClick={cancelDnc} style={{ ...bigBtn('#fff', T.text), height: 38, border: `1px solid ${T.border}`, fontSize: 13.5 }}>Don't call</button>
-        <button onClick={confirmDncCall} style={{ ...bigBtn(RED), height: 38, fontSize: 13.5 }}>Call anyway</button>
-      </div>
+    <div role="alert" style={{ borderRadius: 12, background: 'rgba(255,59,48,0.08)', padding: 14 }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: RED_D }}>{s.ui.dnc.name || 'This person'} is Do-Not-Contact</div>
+      <div style={{ fontSize: 12.5, color: T.muted, marginTop: 4, lineHeight: 1.45 }}>They opted out, so QuickHire won't call or text them. If they ask to be contacted again, change consent on their lead first.</div>
+      <button onClick={dismissDnc} style={{ ...bigBtn('#fff', T.text), width: '100%', height: 38, marginTop: 12, border: `1px solid ${T.border}`, fontSize: 13.5 }}>OK</button>
     </div>
   </div>;
 

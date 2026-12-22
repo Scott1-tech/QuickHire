@@ -59,13 +59,13 @@ function LeadSources() {
   const convert = async (id: string, name: string) => {
     setBusy('conv:' + id);
     try { const r = await api.convertLead(id, {}); toast(r.anySuccess ? `Application link sent to ${name}` : `${name}: no channel delivered — check email/SMS setup`, r.anySuccess ? 'success' : 'warning'); await refresh(); }
-    catch { toast('Convert failed — backend not reachable', 'warning'); }
+    catch (e: any) { toast(e?.message || 'The lead couldn’t be converted. Try again.', 'warning'); }
     finally { setBusy(null); }
   };
   const dismiss = async (id: string, name: string) => {
     setBusy('dis:' + id);
     try { await api.dismissLead(id, {}); toast(`Lead dismissed: ${name}`, 'info'); await refresh(); }
-    catch { toast('Dismiss failed — backend not reachable', 'warning'); }
+    catch (e: any) { toast(e?.message || 'The lead couldn’t be dismissed. Try again.', 'warning'); }
     finally { setBusy(null); }
   };
 

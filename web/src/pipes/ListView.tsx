@@ -1,3 +1,4 @@
+import { QUALITY_META, rateLead } from '../recruit/quality';
 import React from 'react';
 import { T, Icon } from '../tasks/lib';
 import { RECRUITERS, recruiterName } from './stages';
@@ -12,6 +13,8 @@ function docsOf(pipe: string, r: any) {
   return docsProgress(r);
 }
 
+const scoreOf = (pipe: string, r: any): number => (pipe === 'leads' ? rateLead(r).score : +r.score || 0);
+
 export function sortRecords(def: PipeDef, rows: any[], sort: SortState, now = Date.now()) {
   const order = def.stages.map((s) => s.name);
   const val = (r: any): any => {
@@ -21,7 +24,7 @@ export function sortRecords(def: PipeDef, rows: any[], sort: SortState, now = Da
       case 'days': return daysInStage(def.key, r, now);
       case 'next': return nextStepOf(def.key, r)?.title?.toLowerCase() || '￿';
       case 'docs': { const d = docsOf(def.key, r); return d.total ? d.have / d.total : 0; }
-      case 'score': return +r.score || 0;
+      case 'score': return scoreOf(def.key, r);
       case 'recruiter': return recruiterName(ownerOf(def.key, r));
     }
   };
@@ -102,7 +105,7 @@ export function ListView({ def, rows, sort, onSort, selected, onSelect, onOpen, 
             <span role="cell" style={{ padding: '0 10px' }}>{st?.final ? <span style={{ fontSize: 12, color: T.faint }}>—</span> : <SlaChip days={days} level={sla} />}</span>
             <span role="cell" style={{ padding: '0 10px', minWidth: 0, fontSize: 12.5, color: next ? T.text : '#A05A00', fontWeight: next ? 400 : 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{next ? `${next.title}${next.due ? ' · ' + fmtDay(next.due) : ''}` : st?.final ? '—' : 'No next step'}</span>
             <span role="cell" style={{ padding: '0 10px', fontSize: 12.5, color: docs.total && docs.have === docs.total ? '#248A3D' : T.text }}>{docs.total ? `${docs.have}/${docs.total}` : '—'}</span>
-            <span role="cell" style={{ padding: '0 10px', textAlign: 'right', fontSize: 12.5, fontWeight: 650, color: (+r.score || 0) >= 85 ? '#248A3D' : (+r.score || 0) >= 70 ? '#A05A00' : SLA_COLORS.over.fg }}>{r.score ?? '—'}</span>
+            <span role="cell" style={{ padding: '0 10px', textAlign: 'right', fontSize: 12.5, fontWeight: 650, color: def.key === 'leads' ? QUALITY_META[rateLead(r).label].color : (+r.score || 0) >= 85 ? '#248A3D' : (+r.score || 0) >= 70 ? '#A05A00' : SLA_COLORS.over.fg }} title={def.key === 'leads' ? rateLead(r).label : undefined}>{def.key === 'leads' ? rateLead(r).score : r.score ?? '—'}</span>
             <span role="cell" style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '0 10px', minWidth: 0, fontSize: 12.5 }}><PersonAvatar name={owner} size={20} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{owner}</span></span>
           </div>;
         })}

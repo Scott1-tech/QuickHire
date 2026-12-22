@@ -163,7 +163,7 @@ function Card({ p, st, r, now, dragging, begin, end }: { p: BoardProps; st: Stag
     onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
     style={{ position: 'relative', background: on ? '#EAF4FF' : '#fff', borderRadius: 8, boxShadow: hover ? '0 4px 14px rgba(0,0,0,0.12)' : '0 1px 2px rgba(0,0,0,0.07)', borderLeft: `3px solid ${st.color}`, padding: '11px 11px 8px 12px', cursor: 'pointer', opacity: dragging ? 0.4 : 1 }}>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-      <div style={{ flex: 1, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 650, color: '#0B66C3', overflowWrap: 'anywhere' }}>{r.name}</span> {r.example && <ExampleTag />}</div>
+      <div style={{ flex: 1, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 650, color: '#0B66C3', overflowWrap: 'anywhere' }}>{r.name}</span> {r.example && <ExampleTag />}{r.review && <span data-review style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 99, background: 'rgba(175,82,222,0.13)', color: '#7D2FB0', whiteSpace: 'nowrap' }}>Needs review</span>}</div>
       {(hover || on) && <input type="checkbox" aria-label={`Select ${r.name}`} checked={on} onClick={(e) => e.stopPropagation()} onChange={() => p.onSelect(r.id)} style={{ width: 16, height: 16, margin: '1px 0 0', flex: 'none' }} />}
     </div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5 }}>

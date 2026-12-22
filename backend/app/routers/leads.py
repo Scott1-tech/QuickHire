@@ -12,8 +12,9 @@ import os
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
 
-from ..deps import base_url, require_admin
+from ..deps import base_url, current_user, require_admin
 from ..errors import error
+from .. import lead_board
 from ..leads import get_adapter, ingest_lead, sources_status, to_canonical
 from ..messaging import dispatch_link
 from ..store import add_activity, find_by_id, read_all, upsert
@@ -89,7 +90,7 @@ async def lead_inbox():
 
 
 @router.post("/api/leads/{cid}/convert", dependencies=[Depends(require_admin)])
-async def convert_lead(cid: str, request: Request):
+async def convert_lead(cid: str, request: Request, user=Depends(current_user)):
     """Recruiter accepts a lead → send the application link.
 
     This is the ONLY place a lead gets contacted, satisfying review-first / TCPA:
@@ -103,7 +104,15 @@ async def convert_lead(cid: str, request: Request):
         body = await request.json()
     except Exception:  # noqa: BLE001
         pass
-    recruiter = body.get("recruiter")
+    if c.get("subStatus") == "in_progress":
+        raise error(409, "This lead was already accepted.")
+    # The team may have corrected the contact details on the pipeline.
+    lead = await lead_board.find(cid) or {}
+    phone, email = lead.get("phone") or c.get("phone") or "", lead.get("email") or c.get("email") or ""
+    if (lead.get("consent") or {}).get("doNotContact") or await lead_board.do_not_contact(phone, email):
+        raise error(409, "This driver is marked Do-Not-Contact, so the application can't be sent.")
+    c.update(name=lead.get("name") or c.get("name"), phone=phone, email=email)
+    recruiter = (user.name if user else "") or body.get("recruiter")
     if recruiter:
         c["recruiter"] = recruiter
     if c.get("subStatus") == "new_unreviewed":
@@ -112,12 +121,14 @@ async def convert_lead(cid: str, request: Request):
     c["subStatus"] = "in_progress"
     dispatch = await dispatch_link(c, base_url(request), regenerate=False)
     await upsert(c)
+    sent = [ch for ch in ("email", "sms") if (dispatch[ch] or {}).get("sent")]
+    await lead_board.reviewed(cid, accepted=True, by=recruiter or "Admin", owner=user.code if user else "", sent=sent)
     return {"ok": True, "id": c["id"], "link": dispatch["link"],
             "email": dispatch["email"], "sms": dispatch["sms"], "anySuccess": dispatch["anySuccess"]}
 
 
 @router.post("/api/leads/{cid}/dismiss", dependencies=[Depends(require_admin)])
-async def dismiss_lead(cid: str, request: Request):
+async def dismiss_lead(cid: str, request: Request, user=Depends(current_user)):
     """Reject a junk/duplicate lead without contacting it."""
     c = await find_by_id(cid)
     if not c:
@@ -127,9 +138,12 @@ async def dismiss_lead(cid: str, request: Request):
         body = await request.json()
     except Exception:  # noqa: BLE001
         pass
+    if c.get("subStatus") == "in_progress":
+        raise error(409, "This lead was already accepted.")
     c["subStatus"] = "dismissed"
     add_activity(c, "lead_dismissed", "Admin", body.get("reason") or "Lead dismissed from inbox (not pursued).")
     await upsert(c)
+    await lead_board.reviewed(cid, accepted=False, by=user.name if user else "Admin", reason=str(body.get("reason") or "Dismissed in review")[:200])
     return {"ok": True}
 
 

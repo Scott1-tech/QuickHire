@@ -12,12 +12,13 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config
+from . import config, lead_board
 from .db import init_db
 from .esign.service import housekeeping_loop
 from .routers import anna as anna_router
 from .routers import apply as apply_router
 from .routers import auth as auth_router
+from .routers import calls as calls_router
 from .routers import candidates as candidates_router
 from .routers import carriers as carriers_router
 from .routers import config as config_router
@@ -44,13 +45,19 @@ async def _init_db_with_retry() -> None:
         try:
             await asyncio.wait_for(init_db(), timeout=15)
             print("Database initialized.")
-            return
+            break
         except Exception as e:  # noqa: BLE001
             delay = min(2 ** attempt, 30)
             print(f"WARNING: database init failed ({e}); retrying in {delay}s (attempt {attempt}/5).")
             await asyncio.sleep(delay)
-    print("ERROR: database init did not succeed after 5 attempts. "
-          "Check DATABASE_URL points to a reachable Postgres; DB-backed API calls will fail until it recovers.")
+    else:
+        print("ERROR: database init did not succeed after 5 attempts. "
+              "Check DATABASE_URL points to a reachable Postgres; DB-backed API calls will fail until it recovers.")
+        return
+    try:
+        await lead_board.publish_waiting()
+    except Exception as e:  # noqa: BLE001
+        print(f"WARNING: waiting leads could not be added to the pipeline: {e}")
 
 
 @asynccontextmanager
@@ -104,6 +111,7 @@ app.include_router(anna_router.router)
 app.include_router(docusign_router.router)
 app.include_router(integrations_router.router)
 app.include_router(leads_router.router)
+app.include_router(calls_router.router)
 app.include_router(insights_router.router)
 
 

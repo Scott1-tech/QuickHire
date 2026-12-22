@@ -213,6 +213,13 @@ async def kv_set(key: str, value: str) -> None:
         await s.commit()
 
 
+async def kv_prefix(prefix: str) -> dict[str, str]:
+    """All entries whose key starts with ``prefix``, keyed by the remainder."""
+    async with async_session() as s:
+        rows = (await s.execute(select(KV).where(KV.key.startswith(prefix, autoescape=True)))).scalars().all()
+    return {r.key[len(prefix):]: r.value for r in rows}
+
+
 async def kv_delete(key: str) -> None:
     async with async_session() as s:
         row = await s.get(KV, key)
