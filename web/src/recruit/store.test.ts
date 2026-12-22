@@ -63,3 +63,39 @@ describe('intake leads on the board', () => {
     expect(api.convertLead).not.toHaveBeenCalled();
   });
 });
+
+describe('pipeline stages', () => {
+  const names = () => svc.stages().map((s: any) => s.name);
+  const id = (n: string) => svc.stages().find((s: any) => s.name === n).id;
+
+  it('adds and reorders stages, and refuses a duplicate name', () => {
+    expect(svc.addStage('Road Test', { beforeId: id('Approved') }).ok).toBe(true);
+    expect(names().indexOf('Road Test')).toBe(names().indexOf('Approved') - 1);
+    svc.placeStage(id('Road Test'), id('Pre-Screening'));
+    expect(names().indexOf('Road Test')).toBe(names().indexOf('Pre-Screening') - 1);
+    expect(svc.addStage('Road Test').taken).toBe(true);
+    expect(svc.renameStage(id('Road Test'), 'Approved').taken).toBe(true);
+    expect(svc.removeStage(id('Road Test'))).toMatchObject({ ok: true });
+  });
+
+  it('keeps approvals working after "Approved" is renamed, and will not hide leads', () => {
+    const l: any = svc.addLead({ name: 'Quick Quinn', phone: '9990001111' }).lead;
+    expect(l).toMatchObject({ location: '', licenseType: '', experienceYears: null }); // nothing invented
+    expect(Date.now() - +new Date(l.createdAt)).toBeLessThan(5000);
+    svc.renameStage(id('Approved'), 'Cleared');
+    svc.close(l.id, 'acceptable', 'ok', true);
+    expect(l.stageName).toBe('Cleared');
+    expect((svc.disableStage(id('Cleared')) as any).hasLeads).toBe(true);
+    svc.renameStage(id('Cleared'), 'Approved');
+  });
+
+  it('reopens a closed or archived lead when it is moved back to a stage', () => {
+    const l: any = svc.addLead({ name: 'Back Bea', phone: '9990002222' }).lead;
+    svc.close(l.id, 'refused', 'Not interested', true);
+    svc.moveStage(l.id, 'Pre-Screening');
+    expect(l).toMatchObject({ stageName: 'Pre-Screening', decision: null, closeReason: null });
+    svc.archive(l.id, 'No response', true);
+    svc.moveStage(l.id, 'Pre-Screening');
+    expect(l).toMatchObject({ stageName: 'Pre-Screening', archived: false });
+  });
+});

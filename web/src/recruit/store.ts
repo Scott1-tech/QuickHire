@@ -7,6 +7,7 @@ import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { api } from '../comms/api';
 import { boardState, fromRemote } from './remote';
+import { daysUntil, hasActivity, outcomeOf, stageColor } from './boardModel';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nowIso = () => new Date().toISOString();
@@ -24,6 +25,8 @@ export const SOURCES = [
   { key: 'ad', label: 'Ad campaign', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
   { key: 'meta', label: 'Meta Lead Ads', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'briefcase' }, { key: 'generic', label: 'Webhook / Zapier', icon: 'externalLink' }, { key: 'csv', label: 'CSV import', icon: 'download' },
 ];
+export const owner = (id: string) => USERS.find((u) => u.id === id);
+export const sourceMeta = (k: string) => SOURCES.find((s) => s.key === k) || SOURCES[1];
 export const DECISIONS = ['acceptable', 'not_acceptable', 'refused', 'hired', 'needs_review', 'archived'];
 export const CLOSE_REASONS = ['Not interested', 'Pay not acceptable', 'Location not acceptable', 'Schedule not acceptable', 'No required license', 'Failed screening', 'Missing documents', 'No response', 'Chose another company', 'Refused offer', 'Not a good fit', 'Other'];
 export const INTEREST = { high: { label: 'High interest', color: '#248A3D' }, medium: { label: 'Medium', color: '#A05A00' }, low: { label: 'Low', color: '#8E8E93' }, unknown: { label: 'Unknown', color: '#8E8E93' } } as Record<string, any>;
@@ -74,8 +77,8 @@ const DEFAULT_AUTOMATIONS = [
 /* ── seed ── */
 function mkLead(p: any) {
   const l = {
-    id: uid('lead'), name: p.name, phone: p.phone, email: p.email || '', location: p.location || 'Dallas, TX',
-    licenseType: p.licenseType || 'Class A', experienceYears: p.experienceYears ?? 3, availability: p.availability || 'immediate',
+    id: uid('lead'), name: p.name, phone: p.phone, email: p.email || '', location: p.location || '',
+    licenseType: p.licenseType || '', experienceYears: p.experienceYears ?? null, availability: p.availability || '',
     source: p.source || 'manual', stageName: p.stageName, ownerId: p.ownerId || 'NP', interest: p.interest || 'unknown',
     consent: p.consent || { status: 'not_asked', at: null, channel: null, doNotContact: false },
     nextAction: p.nextAction || { title: 'Call driver', assignee: p.ownerId || 'NP', due: daysAgo(p.overdue ? 1 : -1), priority: 'normal', status: 'open' },
@@ -83,23 +86,31 @@ function mkLead(p: any) {
     documents: p.documents || [{ name: 'Driver Application', status: 'requested' }, { name: 'CDL', status: 'missing' }, { name: 'Medical Card', status: 'missing' }],
     tasks: [], decision: p.decision || null, closeReason: null, archived: false, archiveReport: null, canContactAgain: true, previousApplication: null,
     carrier: USERS.find((u) => u.id === (p.ownerId || 'NP'))?.carrier || 'GRAND ONE LLC',
-    flags: p.flags || [], createdAt: daysAgo(p.age ?? 2), stageSince: daysAgo(p.stageAge ?? 1),
-    activities: p.activities || [{ id: uid('a'), type: 'lead', title: 'Lead created', detail: `Source: ${p.source || 'manual'}`, at: daysAgo(p.age ?? 2), user: 'System' }],
+    flags: p.flags || [], createdAt: daysAgo(p.age ?? 0), stageSince: daysAgo(p.stageAge ?? 0),
+    activities: p.activities || [{ id: uid('a'), type: 'lead', title: 'Lead created', detail: `Source: ${p.source || 'manual'}`, at: daysAgo(p.age ?? 0), user: 'System' }],
   } as any;
   l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score);
   return l;
 }
+const SAMPLE = { location: 'Dallas, TX', licenseType: 'Class A', experienceYears: 3, availability: 'immediate', age: 2, stageAge: 1 };
 function seedLeads() {
   return [
-    mkLead({ name: 'Marcus Bell', phone: '+1 469-555-0188', email: 'marcus.bell@example.com', source: 'anna', stageName: 'Anna AI Contacted', ownerId: 'NP', interest: 'high', experienceYears: 5, annaSummary: 'Driver replied within 3 min, very interested in OTR dry van. Asked about pay and home time.', activities: [{ id: uid('a'), type: 'lead', title: 'Lead created by Anna AI', detail: 'Ad campaign → website', at: daysAgo(1), user: 'Anna' }, { id: uid('a'), type: 'anna', channel: 'sms', direction: 'outbound', title: 'Anna sent intro message', at: daysAgo(1), user: 'Anna' }, { id: uid('a'), type: 'comm', channel: 'sms', direction: 'inbound', outcome: 'replied', title: 'Driver replied — interested', at: daysAgo(1), user: 'Anna' }], consent: { status: 'in', at: daysAgo(1), channel: 'sms', doNotContact: false } }),
-    mkLead({ name: 'Robert Johnson', phone: '+1 214-555-0101', email: 'rj@example.com', source: 'referral', stageName: 'Needs Follow-Up', ownerId: 'NP', interest: 'medium', experienceYears: 4, overdue: true, stageAge: 4 }),
-    mkLead({ name: 'Tracy Bowman', phone: '+1 305-555-0106', email: 'tb@example.com', source: 'website', stageName: 'New Lead', ownerId: 'SP', interest: 'unknown', experienceYears: 1, location: 'Miami, FL' }),
-    mkLead({ name: 'Kevin Brooks', phone: '+1 214-555-0107', email: 'kb@example.com', source: 'ad', stageName: 'Pre-Screening', ownerId: 'DR', interest: 'high', experienceYears: 7 }),
-    mkLead({ name: 'Aisha Bello', phone: '+1 404-555-0140', email: 'ab@example.com', source: 'anna', stageName: 'Documents Requested', ownerId: 'DR', interest: 'medium', experienceYears: 3, stageAge: 4 }),
-    mkLead({ name: 'Derek Hill', phone: '+1 214-555-0103', email: 'dh@example.com', source: 'referral', stageName: 'Ready for Review', ownerId: 'NP', interest: 'high', experienceYears: 6 }),
-    mkLead({ name: 'Linda Martinez', phone: '+1 214-555-0102', email: 'lm@example.com', source: 'manual', stageName: 'Documents Received', ownerId: 'NP', interest: 'medium', experienceYears: 2 }),
-    mkLead({ name: 'Carlos Mendez', phone: '+1 214-555-0130', email: 'cm@example.com', source: 'website', stageName: 'Interview / Call Scheduled', ownerId: 'DR', interest: 'high', experienceYears: 8 }),
+    mkLead({ ...SAMPLE, name: 'Marcus Bell', phone: '+1 469-555-0188', email: 'marcus.bell@example.com', source: 'anna', stageName: 'Anna AI Contacted', ownerId: 'NP', interest: 'high', experienceYears: 5, annaSummary: 'Driver replied within 3 min, very interested in OTR dry van. Asked about pay and home time.', activities: [{ id: uid('a'), type: 'lead', title: 'Lead created by Anna AI', detail: 'Ad campaign → website', at: daysAgo(1), user: 'Anna' }, { id: uid('a'), type: 'anna', channel: 'sms', direction: 'outbound', title: 'Anna sent intro message', at: daysAgo(1), user: 'Anna' }, { id: uid('a'), type: 'comm', channel: 'sms', direction: 'inbound', outcome: 'replied', title: 'Driver replied — interested', at: daysAgo(1), user: 'Anna' }], consent: { status: 'in', at: daysAgo(1), channel: 'sms', doNotContact: false } }),
+    mkLead({ ...SAMPLE, name: 'Robert Johnson', phone: '+1 214-555-0101', email: 'rj@example.com', source: 'referral', stageName: 'Needs Follow-Up', ownerId: 'NP', interest: 'medium', experienceYears: 4, overdue: true, stageAge: 4 }),
+    mkLead({ ...SAMPLE, name: 'Tracy Bowman', phone: '+1 305-555-0106', email: 'tb@example.com', source: 'website', stageName: 'New Lead', ownerId: 'SP', interest: 'unknown', experienceYears: 1, location: 'Miami, FL' }),
+    mkLead({ ...SAMPLE, name: 'Kevin Brooks', phone: '+1 214-555-0107', email: 'kb@example.com', source: 'ad', stageName: 'Pre-Screening', ownerId: 'DR', interest: 'high', experienceYears: 7 }),
+    mkLead({ ...SAMPLE, name: 'Aisha Bello', phone: '+1 404-555-0140', email: 'ab@example.com', source: 'anna', stageName: 'Documents Requested', ownerId: 'DR', interest: 'medium', experienceYears: 3, stageAge: 4 }),
+    mkLead({ ...SAMPLE, name: 'Derek Hill', phone: '+1 214-555-0103', email: 'dh@example.com', source: 'referral', stageName: 'Ready for Review', ownerId: 'NP', interest: 'high', experienceYears: 6 }),
+    mkLead({ ...SAMPLE, name: 'Linda Martinez', phone: '+1 214-555-0102', email: 'lm@example.com', source: 'manual', stageName: 'Documents Received', ownerId: 'NP', interest: 'medium', experienceYears: 2 }),
+    mkLead({ ...SAMPLE, name: 'Carlos Mendez', phone: '+1 214-555-0130', email: 'cm@example.com', source: 'website', stageName: 'Interview / Call Scheduled', ownerId: 'DR', interest: 'high', experienceYears: 8 }),
   ];
+}
+
+/** Built-in stages keep their role when renamed, so automations and decisions still find them. */
+function withRoles(stages: any[]) {
+  const builtIn = DEFAULT_STAGES.map((s) => s.name);
+  stages.forEach((s) => { if (s.role === undefined) s.role = builtIn.includes(s.name) ? s.name : null; });
+  return stages;
 }
 
 export const store: any = { stages: [], leads: [], automations: [], syncError: false };
@@ -107,6 +118,7 @@ export const store: any = { stages: [], leads: [], automations: [], syncError: f
   const s = load();
   if (s && s.leads) { store.stages = s.stages || DEFAULT_STAGES; store.leads = s.leads; store.automations = s.automations || DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); }
   else { store.stages = DEFAULT_STAGES; store.leads = seedLeads(); store.automations = DEFAULT_AUTOMATIONS.map((a) => ({ ...a })); persist(); }
+  withRoles(store.stages);
 })();
 
 const listeners = new Set<() => void>();
@@ -164,6 +176,7 @@ export function useRecruit() {
 
 /* ── helpers ── */
 export const stageByName = (name: string) => store.stages.find((s: any) => s.name === name);
+const roleName = (role: string) => store.stages.find((s: any) => s.role === role)?.name;
 export function daysInStage(l: any) { return Math.max(0, Math.floor((Date.now() - +new Date(l.stageSince || Date.now())) / 864e5)); }
 export function isOverdue(l: any) { const st = stageByName(l.stageName); if (!st || !st.maxDays) return false; return daysInStage(l) > st.maxDays; }
 export function agingLevel(l: any) { const st = stageByName(l.stageName); if (!st || !st.maxDays) return 'ok'; const d = daysInStage(l); if (d > st.maxDays) return 'over'; if (d >= st.maxDays) return 'warn'; return 'ok'; }
@@ -195,7 +208,7 @@ export const svc = {
       if (dupe.lead.archived && dupe.lead.canContactAgain) return { boomerang: true, dupe };
       return { duplicate: true, dupe };
     }
-    const l = mkLead({ ...p, stageName: p.stageName || 'New Lead' });
+    const l = mkLead({ ...p, stageName: p.stageName || this.stages()[0].name });
     if (dupe && opts.force) { l.flags = [...(l.flags || []), 'possible_duplicate']; log(l, 'system', 'Flagged as possible duplicate', `Matches ${dupe.lead.name} on ${dupe.on}`); }
     store.leads.unshift(l);
     log(l, 'lead', 'Lead created', `Source: ${SOURCES.find((s) => s.key === l.source)?.label || l.source}`, { user: l.source === 'anna' ? 'Anna' : 'Nina Patel' });
@@ -225,13 +238,20 @@ export const svc = {
   update(id: string, patch: any) { const l = this.lead(id); if (!l) return; Object.assign(l, patch); l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); emit(); },
 
   moveStage(id: string, stageName: string, opts: any = {}) {
-    const l = this.lead(id); if (!l || l.stageName === stageName) return;
+    const l = this.lead(id); if (!l) return;
+    if (!outcomeOf(stageName)) { // back in play: undo the closing decision
+      if (l.archived) this.reopen(id);
+      else if (outcomeOf(l.stageName)) { l.decision = null; l.closeReason = null; }
+    }
+    if (l.stageName === stageName) return;
     const from = l.stageName; l.stageName = stageName; l.stageSince = nowIso();
     log(l, 'stage', `Moved: ${from} → ${stageName}`, opts.detail || '');
     emit();
   },
   assign(id: string, userId: string) { const l = this.lead(id); if (!l) return; const from = l.ownerId; l.ownerId = userId; l.carrier = USERS.find((u) => u.id === userId)?.carrier || l.carrier; log(l, 'assignment', `Reassigned ${USERS.find((u) => u.id === from)?.name || from} → ${USERS.find((u) => u.id === userId)?.name || userId}`); emit(); },
   setNextAction(id: string, na: any) { const l = this.lead(id); if (!l) return; l.nextAction = { ...l.nextAction, ...na }; log(l, 'task', `Next action: ${l.nextAction.title}`, l.nextAction.due ? `Due ${new Date(l.nextAction.due).toLocaleDateString()}` : ''); emit(); },
+  /** Plan (or move) the lead's activity to a calendar day, `YYYY-MM-DD`. */
+  planActivity(id: string, due: string) { const l = this.lead(id); if (!l) return; this.setNextAction(id, { title: hasActivity(l) ? l.nextAction.title : 'Follow up with driver', assignee: l.ownerId, due, status: 'open' }); },
   completeNextAction(id: string) { const l = this.lead(id); if (!l) return; l.nextAction = { ...l.nextAction, status: 'done' }; log(l, 'task', `Completed: ${l.nextAction.title}`); emit(); },
 
   addNote(id: string, text: string) { const l = this.lead(id); if (!l || !text.trim()) return; log(l, 'note', 'Note', text); emit(); },
@@ -270,7 +290,7 @@ export const svc = {
   close(id: string, decision: string, reason: string, canContactAgain: boolean) {
     const l = this.lead(id); if (!l) return;
     l.decision = decision; l.closeReason = reason; l.canContactAgain = canContactAgain;
-    const stageName = decision === 'hired' ? 'Hired' : decision === 'refused' ? 'Refused / Not Interested' : decision === 'not_acceptable' ? 'Rejected' : decision === 'acceptable' ? 'Approved' : l.stageName;
+    const stageName = decision === 'hired' ? 'Hired' : decision === 'refused' ? 'Refused / Not Interested' : decision === 'not_acceptable' ? 'Rejected' : decision === 'acceptable' ? roleName('Approved') : l.stageName;
     if (stageByName(stageName)) this.moveStage(id, stageName, { detail: reason });
     log(l, 'decision', `Decision: ${decision.replace(/_/g, ' ')}`, reason);
     emit();
@@ -291,7 +311,7 @@ export const svc = {
     const l = this.lead(id); if (!l) return;
     l.previousApplication = { stageName: l.stageName, closeReason: l.closeReason, archivedAt: l.archiveReport?.archivedAt, decision: l.decision };
     l.archived = false; l.decision = null; l.closeReason = null; l.archiveReport = null;
-    this.moveStage(id, 'New Lead', { detail: 'Re-entered pipeline (boomerang)' });
+    this.moveStage(id, this.stages()[0].name, { detail: 'Re-entered pipeline (boomerang)' });
     log(l, 'lead', 'Re-opened from archive', 'Boomerang — previous history preserved');
     emit();
   },
@@ -301,10 +321,34 @@ export const svc = {
   setDocFile(id: string, name: string, fileId: string, fileName: string) { const l = this.lead(id); if (!l) return; const d = l.documents.find((x: any) => x.name === name); if (d) { d.fileId = fileId; d.fileName = fileName; d.status = 'received'; log(l, 'document', `${name} uploaded`, fileName); emit(); } },
 
   /* editable pipeline stages */
-  addStage(name: string) { store.stages.push({ id: uid('stg'), name, order: store.stages.length, maxDays: 2, disabled: false, terminal: false }); emit(); },
-  renameStage(id: string, name: string) { const s = store.stages.find((x: any) => x.id === id); if (s) { store.leads.forEach((l: any) => { if (l.stageName === s.name) l.stageName = name; }); s.name = name; emit(); } },
+  /** Put a stage right before another one (or last), renumbering so orders stay unique. */
+  placeStage(id: string, beforeId?: string) {
+    const rest = store.stages.filter((s: any) => s.id !== id).sort((a: any, b: any) => a.order - b.order);
+    const s = store.stages.find((x: any) => x.id === id); if (!s || id === beforeId) return;
+    const at = rest.findIndex((x: any) => x.id === beforeId);
+    rest.splice(at < 0 ? rest.length : at, 0, s);
+    rest.forEach((x: any, i: number) => { x.color = x.color || stageColor(x); x.order = i; });
+    emit();
+  },
+  addStage(name: string, opts: { color?: string; beforeId?: string } = {}) {
+    const clean = name.trim(); if (!clean || stageByName(clean)) return { taken: true };
+    const s = { id: uid('stg'), name: clean, order: store.stages.length, maxDays: 2, disabled: false, terminal: false, color: opts.color, role: null };
+    store.stages.push(s); this.placeStage(s.id, opts.beforeId);
+    return { ok: true };
+  },
+  setStageColor(id: string, color: string) { const s = store.stages.find((x: any) => x.id === id); if (s) { s.color = color; emit(); } },
+  renameStage(id: string, name: string) {
+    const s = store.stages.find((x: any) => x.id === id); const clean = name.trim(); if (!s || !clean || clean === s.name) return { ok: true };
+    if (stageByName(clean) || outcomeOf(s.name)) return { taken: true };
+    store.leads.forEach((l: any) => { if (l.stageName === s.name) l.stageName = clean; }); s.name = clean; emit();
+    return { ok: true };
+  },
   setStageMaxDays(id: string, maxDays: number) { const s = store.stages.find((x: any) => x.id === id); if (s) { s.maxDays = maxDays; emit(); } },
-  disableStage(id: string) { const s = store.stages.find((x: any) => x.id === id); if (s) { s.disabled = !s.disabled; emit(); } },
+  disableStage(id: string) {
+    const s = store.stages.find((x: any) => x.id === id); if (!s) return { ok: false };
+    if (!s.disabled && store.leads.some((l: any) => l.stageName === s.name)) return { hasLeads: true }; // would hide them
+    s.disabled = !s.disabled; emit(); return { ok: true };
+  },
   removeStage(id: string) { const s = store.stages.find((x: any) => x.id === id); if (!s) return; if (store.leads.some((l: any) => l.stageName === s.name)) return { hasLeads: true }; store.stages = store.stages.filter((x: any) => x.id !== id); emit(); return { ok: true }; },
   moveStageOrder(id: string, dir: number) {
     const ordered = store.stages.slice().sort((a: any, b: any) => a.order - b.order);
@@ -322,7 +366,7 @@ export const svc = {
       const st = stageByName(l.stageName); const d = daysInStage(l);
       if (on('sla_flag') && st?.maxDays && d > st.maxDays && !(l.flags || []).includes('no_response')) { this.flagNoResponse(l.id); res.flagged++; }
       if (on('escalate_stale') && st?.maxDays && d > st.maxDays * 2 && !(l.flags || []).includes('escalated')) { this.escalate(l.id, `Stalled ${d}d in ${l.stageName} (2× SLA)`); res.escalated++; }
-      if (on('autoadvance') && l.stageName === 'Documents Received') { this.moveStage(l.id, 'Ready for Review', { detail: 'Auto-advanced by automation' }); res.advanced++; }
+      if (on('autoadvance') && l.stageName === roleName('Documents Received') && roleName('Ready for Review')) { this.moveStage(l.id, roleName('Ready for Review'), { detail: 'Auto-advanced by automation' }); res.advanced++; }
       if (on('rescore')) { const before = l.score; l.score = computeScore(l); l.scoreLabel = scoreLabel(l.score); if (before !== l.score) res.rescored++; }
     }
     emit();
@@ -381,4 +425,4 @@ export const svc = {
 
 export function fmtAgo(iso: string) { if (!iso) return ''; const m = Math.floor((Date.now() - +new Date(iso)) / 6e4); if (m < 1) return 'just now'; if (m < 60) return m + 'm ago'; const h = Math.floor(m / 60); if (h < 24) return h + 'h ago'; return Math.floor(h / 24) + 'd ago'; }
 export function fmtDate(iso: string) { if (!iso) return '—'; return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
-export function dueLabel(iso: string) { if (!iso) return ''; const d = Math.ceil((+new Date(iso) - Date.now()) / 864e5); if (d < 0) return `${-d}d overdue`; if (d === 0) return 'Due today'; if (d === 1) return 'Due tomorrow'; return `Due in ${d}d`; }
+export function dueLabel(iso: string) { if (!iso) return ''; const d = daysUntil(iso); if (d < 0) return `${-d}d overdue`; if (d === 0) return 'Due today'; if (d === 1) return 'Due tomorrow'; return `Due in ${d}d`; }
