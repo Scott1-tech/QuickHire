@@ -1,0 +1,19 @@
+# Vercel build: the same app as ./Dockerfile, for a host that starts and stops
+# copies on demand. Needs DATABASE_URL (Postgres), ADMIN_PASSWORD and CRON_SECRET.
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Fonts for signed PDFs, so names in any alphabet print correctly.
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt backend/requirements.txt
+RUN pip install --no-cache-dir -r backend/requirements.txt
+
+COPY . .
+
+WORKDIR /app/backend
+ENV QUICKHIRE_SERVERLESS=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+
+# Vercel sends traffic to port 80 unless PORT is set in the project settings.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-80}"]

@@ -2,7 +2,8 @@
    (drag to reschedule) and a month calendar. */
 import React from 'react';
 import { T, Icon } from '../tasks/lib';
-import { PipeDef, dueBucket, isOpen, nextStepOf, stageDef, stageOf, titleOf, fmtDay, suggestedNextStep, ownerLabel } from './lifecycle';
+import { PipeDef, dueBucket, isOpen, nextStepOf, stageDef, stageOf, titleOf, fmtDay, suggestedNextStep, ownerOf } from './lifecycle';
+import { recruiterName } from './stages';
 import { IconButton, PersonAvatar, SmallBtn, BLUE } from './ui';
 
 interface Props { def: PipeDef; rows: any[]; onOpen: (id: string) => void; onPlan: (id: string, title: string, due: Date) => void }
@@ -39,7 +40,7 @@ export function ActivityBoard({ def, rows, onOpen, onPlan }: Props) {
           {list.slice(0, 60).map((r) => { const n = nextStepOf(def.key, r); const st = stageDef(def, stageOf(def.key, r)); return <article key={r.id} draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(r.id); }} onClick={() => onOpen(r.id)} data-card={r.id} style={{ background: '#fff', borderRadius: 8, borderLeft: `3px solid ${c.color}`, padding: '10px 11px', cursor: 'pointer', boxShadow: '0 1px 2px rgba(0,0,0,0.07)' }}>
             <div style={{ fontSize: 13.5, fontWeight: 650, color: '#0B66C3' }}>{r.name}</div>
             {n ? <div style={{ fontSize: 12.5, marginTop: 5 }}>{n.title}{n.due && <span style={{ color: T.faint }}> · {fmtDay(n.due)}</span>}</div> : <SmallBtn label={`Plan: ${planTitle(def, r)}`} icon="plus" onClick={() => onPlan(r.id, planTitle(def, r), day(1))} style={{ marginTop: 7, height: 26, fontSize: 11.5, maxWidth: '100%', overflow: 'hidden' }} />}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11.5, color: T.muted }}><span style={{ width: 8, height: 8, borderRadius: 3, background: st?.color }} />{titleOf(st)}<span style={{ flex: 1 }} /><PersonAvatar name={ownerLabel(def.key, r)} size={20} /></div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: 11.5, color: T.muted }}><span style={{ width: 8, height: 8, borderRadius: 3, background: st?.color }} />{titleOf(st)}<span style={{ flex: 1 }} /><PersonAvatar name={recruiterName(ownerOf(def.key, r))} size={20} /></div>
           </article>; })}
         </div>
       </section>; })}

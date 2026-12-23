@@ -1,8 +1,10 @@
 """File decode/save + the path-traversal guard in resolve_file (regression)."""
+import asyncio
 import os
 
 import app.config as cfg
-from app.files import decode_and_save, resolve_file
+from app.db import init_db
+from app.files import decode_and_save, read_file, resolve_file
 
 
 def _use_uploads(tmp_path, monkeypatch):
@@ -42,15 +44,21 @@ def test_resolve_file_none_for_empty_or_missing(tmp_path, monkeypatch):
     assert resolve_file("p1/does-not-exist.png") is None
 
 
-def test_decode_and_save_writes_decoded_bytes(tmp_path, monkeypatch):
+def test_saved_files_are_kept_in_the_database():
+    async def go():
+        await init_db()
+        out = await decode_and_save("p1", "cdlFront", {"dataUrl": "data:image/png;base64,aGVsbG8="})  # "hello"
+        assert out["stored"].startswith("db:") and out["mime"] == "image/png" and out["name"] == "cdlFront.png"
+        assert await read_file(out["stored"]) == b"hello"
+        assert await read_file("db:nope") is None
+        assert await decode_and_save("p1", "x", None) is None
+        assert await decode_and_save("p1", "x", {"dataUrl": "not-a-data-url"}) is None
+    asyncio.run(go())
+
+
+def test_files_saved_on_disk_earlier_still_open(tmp_path, monkeypatch):
     base = _use_uploads(tmp_path, monkeypatch)
-    out = decode_and_save("p1", "cdlFront", {"dataUrl": "data:image/png;base64,aGVsbG8="})  # "hello"
-    assert out["stored"] == os.path.join("p1", "cdlFront.png")
-    assert out["mime"] == "image/png"
-    assert (base / "p1" / "cdlFront.png").read_bytes() == b"hello"
-
-
-def test_decode_and_save_rejects_bad_input(tmp_path, monkeypatch):
-    _use_uploads(tmp_path, monkeypatch)
-    assert decode_and_save("p1", "x", None) is None
-    assert decode_and_save("p1", "x", {"dataUrl": "not-a-data-url"}) is None
+    (base / "p1").mkdir()
+    (base / "p1" / "old.png").write_bytes(b"old")
+    assert asyncio.run(read_file("p1/old.png")) == b"old"
+    assert asyncio.run(read_file("../../etc/passwd")) is None

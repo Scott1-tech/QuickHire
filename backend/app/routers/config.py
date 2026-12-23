@@ -1,7 +1,7 @@
 """/api/config and /api/admin/login."""
 from fastapi import APIRouter, Request
 
-from .. import anna, config
+from .. import anna, config, messaging
 from ..anna_settings import effective_key
 from ..definitions import CHECKLIST_STEPS, MAIN_DOCS, OTHER_DOCS
 from ..docusign import service as docusign
@@ -23,7 +23,7 @@ async def get_config():
         "annaIntegrations": anna.integration_status(),
         "hasTelegram": bool(config.TELEGRAM_BOT_TOKEN and config.TELEGRAM_CHAT_ID),
         "hasEmail": config.email_enabled(),
-        "hasSms": config.sms_enabled(),
+        "hasSms": messaging.can_text(),
         "hasDocusign": True,
         "docusign": docusign.status(),
         "linkTtlDays": config.LINK_TTL_DAYS,

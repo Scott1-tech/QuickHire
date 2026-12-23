@@ -5,6 +5,8 @@ backend honours the exact same env vars documented in ``.env.example``.
 """
 import os
 
+from .database_url import normalize as normalize_database_url
+
 PORT = int(os.environ.get("PORT", "3000"))
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
@@ -50,19 +52,10 @@ PUBLIC_DIR = os.path.join(_PROJECT_DIR, "public")
 # no external database — ideal for a fresh deploy or local dev. (On an ephemeral
 # free-tier filesystem SQLite resets on redeploy; set DATABASE_URL to a Postgres
 # URL — and optionally a persistent disk/volume — for durable, shared storage.)
-_DATABASE_URL_ENV = os.environ.get("DATABASE_URL", "").strip()
-if _DATABASE_URL_ENV:
-    DATABASE_URL = _DATABASE_URL_ENV
-    # Normalise driver prefixes: postgres:// (Railway/Heroku/Render) -> asyncpg,
-    # bare sqlite:// -> aiosqlite.
-    if DATABASE_URL.startswith("postgres://"):
-        DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+asyncpg://", 1)
-    elif DATABASE_URL.startswith("postgresql://") and "+asyncpg" not in DATABASE_URL:
-        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
-    elif DATABASE_URL.startswith("sqlite://") and "+aiosqlite" not in DATABASE_URL:
-        DATABASE_URL = DATABASE_URL.replace("sqlite://", "sqlite+aiosqlite://", 1)
-else:
-    DATABASE_URL = f"sqlite+aiosqlite:///{os.path.join(DATA_DIR, 'quickhire.db')}"
+# Hosted databases connected from Vercel's dashboard may use POSTGRES_URL instead.
+_DATABASE_URL_ENV = (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip()
+DATABASE_URL, DATABASE_CONNECT_ARGS = normalize_database_url(
+    _DATABASE_URL_ENV or f"sqlite:///{os.path.join(DATA_DIR, 'quickhire.db')}")
 
 DATABASE_IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
@@ -76,3 +69,16 @@ def sms_enabled() -> bool:
 
 # E-sign: address of an RFC 3161 timestamp service that vouches for signing times
 ESIGN_TSA_URL = os.environ.get("ESIGN_TSA_URL", "")
+
+
+# Set by Dockerfile.vercel. The host starts and stops copies of the app at will:
+# nothing on disk lasts, and work left running after a reply may be frozen.
+SERVERLESS = os.environ.get("QUICKHIRE_SERVERLESS") == "1"
+CRON_SECRET = os.environ.get("CRON_SECRET", "").strip()
+
+
+def missing_settings() -> list[str]:
+    """Settings a public serverless copy must have before it takes any data."""
+    if not SERVERLESS:
+        return []
+    return [name for name, ok in (("DATABASE_URL", not DATABASE_IS_SQLITE), ("ADMIN_PASSWORD", bool(ADMIN_PASSWORD))) if not ok]

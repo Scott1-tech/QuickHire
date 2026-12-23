@@ -6,7 +6,6 @@ import { useRecruit } from '../recruit/store';
 import { useHire, svc as hSvc } from '../hire/store';
 import { RecruitDashboard, RecruitReports, RecruitArchive, RecruitAutomations } from '../recruit/views';
 import { RecruitModals } from '../recruit/RecruitPipeline';
-import { sendApplication } from '../recruit/intake';
 import { LeadProfile } from '../recruit/LeadProfile';
 import { takePendingLead } from '../phone/nav';
 import { useIntent } from '../shell/intents';
@@ -266,7 +265,6 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
       onUpdate: (patch) => S.updateRecord(pipe, peekRec.id, patch),
       onAssign: (o) => { S.assign(pipe, peekRec.id, o); toast(`Responsible: ${recruiterName(o)}`); },
       onNote: (t) => commit(S.addNote(pipe, peekRec.id, t)),
-      onSendApplication: () => { void sendApplication(peekRec).then((x) => toast(x.message, x.ok ? 'success' : 'warning')); },
       onSms: (t) => commit(S.text(pipe, peekRec.id, t)),
       onFunnel: (f) => { commit(S.moveToFunnel(peekRec.id, f)); setPeekId(null); },
       onDelete: () => { commit(S.removeRecord(pipe, peekRec.id)); setPeekId(null); },

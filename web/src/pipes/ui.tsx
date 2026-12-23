@@ -30,10 +30,7 @@ export function ReadyBadge({ to }: { to?: string | null }) {
 
 export function ExampleTag() { return <Pill color="#8E8E93" bg="transparent" style={{ border: '1px dashed rgba(0,0,0,0.18)', height: 18 }} title="Example data — remove from the ⋯ menu">Example</Pill>; }
 
-export function PersonAvatar({ name, size = 30 }: { name: string; size?: number }) {
-  if (name === 'No one yet') return <span role="img" aria-label="No one yet" style={{ width: size, height: size, borderRadius: '50%', border: '1.5px dashed #A1A1A6', flex: 'none', boxSizing: 'border-box' }} />;
-  return <Avatar name={name} size={size} />;
-}
+export function PersonAvatar({ name, size = 30 }: { name: string; size?: number }) { return <Avatar name={name} size={size} />; }
 
 export function IconButton({ icon, label, onClick, size = 30, tone, disabled }: { icon: string; label: string; onClick: (e: any) => void; size?: number; tone?: 'danger' | 'primary'; disabled?: boolean }) {
   const color = tone === 'danger' ? '#C62820' : tone === 'primary' ? BLUE : T.muted;

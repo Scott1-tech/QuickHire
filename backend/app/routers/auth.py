@@ -6,7 +6,7 @@ from html import escape
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from .. import accounts, config, messaging, ringcentral, store
+from .. import accounts, config, messaging, store
 from ..deps import base_url, client_ip, current_user, require_manager, require_user
 from ..errors import error
 
@@ -61,7 +61,6 @@ async def me(user=Depends(current_user)):
     if user:
         out["team"] = await _team()
         out["email"], out["sms"] = config.email_enabled(), messaging.can_text()
-        out["calls"] = ringcentral.is_configured()
     return out
 
 

@@ -4,7 +4,7 @@
 import React from 'react';
 
 export interface Member { id: string; email: string; name: string; code: string; role: 'owner' | 'manager' | 'recruiter'; status: 'active' | 'invited' | 'disabled' }
-export interface Session { user: Member; team: Member[]; company: string; email?: boolean; sms?: boolean; calls?: boolean }
+export interface Session { user: Member; team: Member[]; company: string; email?: boolean; sms?: boolean }
 
 const DEMO: Member[] = [
   { id: 'u_np', code: 'NP', name: 'Nina Patel', email: 'nina.patel@quickhire.app', role: 'owner', status: 'active' },

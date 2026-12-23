@@ -4,15 +4,10 @@ import React from 'react';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { SOURCES } from '../recruit/store';
-
 import { QualityBadge, QualityReasons, ReviewBanner } from '../recruit/LeadReview';
-
-import { canSendApplication } from '../recruit/intake';
-import { rateLead } from '../recruit/quality';
-
 import { PipeKey, RECRUITERS } from './stages';
 import {
-  PipeDef, CheckAction, stageOf, daysInStage, recordSla, checklistFor, nextStageOf, nextStepOf, readyToAdvance, ownerOf, NO_OWNER, fmtShortAgo, fmtDay, suggestedNextStep, stageDef, titleOf, openStages, finalStages, dueBucket,
+  PipeDef, CheckAction, stageOf, daysInStage, recordSla, checklistFor, nextStageOf, nextStepOf, readyToAdvance, ownerOf, fmtShortAgo, fmtDay, suggestedNextStep, stageDef, titleOf, openStages, finalStages, dueBucket,
 } from './lifecycle';
 import { nextTaskOf } from './service';
 import { useEscape } from '../shell/useEscape';
@@ -25,11 +20,7 @@ export interface PeekHandlers {
   onClose: () => void; onCall: () => void; onText: () => void; onTask: () => void; onOpenProfile: () => void;
   onMove: (stage: string) => void; onAction: (a: CheckAction) => void; onPlan: (title: string, due: Date) => void;
   onCompleteNext: () => void; onCompleteTask: (taskId: string) => void; onUpdate: (patch: any) => void; onAssign: (owner: string) => void;
-
   onNote: (t: string) => void; onSms: (t: string) => void; onFunnel: (f: string | null) => void; onDelete: () => void; onCustomize?: () => void; toast: (text: string, kind?: string) => void;
-
-  onNote: (t: string) => void; onSms: (t: string) => void; onFunnel: (f: string | null) => void; onDelete: () => void; onSendApplication: () => void; onCustomize?: () => void;
-
 }
 export type Editable = { key: string; label: string; type?: CustomField['type'] | 'tel' | 'email'; options?: { value: string; label: string }[]; get: (r: any) => string; show?: (r: any) => string; set: (v: string) => any };
 export const plain = (key: string, label: string, type?: Editable['type']): Editable => ({ key, label, type, get: (r) => String(r[key] ?? ''), set: (v) => ({ [key]: type === 'number' ? (v === '' ? null : +v) : v }) });
@@ -89,7 +80,7 @@ export function RecordCard({ def, r, h, compact }: { def: PipeDef; r: any; h: Pe
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
           <PersonAvatar name={r.name} size={38} />
           <div style={{ flex: '1 1 200px', minWidth: 0 }}><div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}><h2 style={{ margin: 0, fontSize: 20, letterSpacing: '-0.02em' }}>{r.name}</h2>{r.example && <ExampleTag />}{!isFinal && <SlaChip days={daysInStage(pipe, r, now)} level={recordSla(def, r, now)} title={st?.maxDays ? `Limit ${st.maxDays} days` : 'No limit'} />}{ready && <ReadyBadge to={titleOf(nextDef)} />}</div><div style={{ fontSize: 12.5, color: T.muted, marginTop: 2 }}>{def.label} · {titleOf(st) || stageTitle(stage)}</div></div>
-          {pipe === 'leads' && canSendApplication(r) && <SmallBtn icon="send" label="Send application" onClick={h.onSendApplication} />}<SmallBtn icon="phone" label="Call" tone="success" onClick={h.onCall} /><SmallBtn icon="externalLink" label="Full profile" onClick={h.onOpenProfile} />
+          <SmallBtn icon="phone" label="Call" tone="success" onClick={h.onCall} /><SmallBtn icon="externalLink" label="Full profile" onClick={h.onOpenProfile} />
           <span style={{ position: 'relative' }}><SmallBtn label={isFinal ? 'Reopen' : 'Close or move'} icon="chevronDown" onClick={() => setClose((o) => !o)} /><Popover open={close} onClose={() => setClose(false)} width={240}>
             {isFinal ? openStages(def).map((s) => <MenuRow key={s.name} dot={s.color} label={titleOf(s)} onClick={() => { setClose(false); h.onMove(s.name); }} />) : finalStages(def).map((s) => <MenuRow key={s.name} dot={s.color} label={s.label || titleOf(s)} onClick={() => { setClose(false); h.onMove(s.name); }} />)}
             {others.map((f) => <MenuRow key={f.label} icon="columns" label={`Move to ${f.label}`} onClick={() => { setClose(false); h.onFunnel(f.id); }} />)}
@@ -104,11 +95,10 @@ export function RecordCard({ def, r, h, compact }: { def: PipeDef; r: any; h: Pe
           <section style={panel}><SectionLabel right={h.onCustomize && <button type="button" onClick={h.onCustomize} style={linkBtn}>Add your own field</button>}>About</SectionLabel>
             <EditRow f={{ ...plain('name', 'Name'), set: (v) => (v ? { name: v } : {}) }} r={r} onSave={h.onUpdate} />
             {own.map((f) => <EditRow key={f.key} f={f} r={r} onSave={h.onUpdate} />)}{extra.map((f) => <EditRow key={f.key} f={f} r={r} onSave={h.onUpdate} />)}
-            <EditRow f={{ key: 'owner', label: 'Responsible', type: 'select', options: [...(pipe === 'leads' && !r.ownerId ? [{ value: '', label: NO_OWNER }] : []), ...RECRUITERS.map((u) => ({ value: u.id, label: u.name }))], get: (x) => (pipe === 'leads' && !x.ownerId ? '' : ownerOf(pipe, x)), set: (v) => ({ owner: v }) }} r={r} onSave={(p) => p.owner && h.onAssign(p.owner)} />
+            <EditRow f={{ key: 'owner', label: 'Responsible', type: 'select', options: RECRUITERS.map((u) => ({ value: u.id, label: u.name })), get: (x) => ownerOf(pipe, x), set: (v) => ({ owner: v }) }} r={r} onSave={(p) => p.owner && h.onAssign(p.owner)} />
           </section>
           {pipe === 'leads' && <section style={panel}><SectionLabel right={<QualityBadge lead={r} />}>Lead quality</SectionLabel><QualityReasons lead={r} /></section>}
           {facts.length > 0 && <section style={panel}><SectionLabel>At a glance</SectionLabel><dl style={{ margin: 0, display: 'grid', gridTemplateColumns: '110px minmax(0,1fr)', gap: '7px 10px', fontSize: 13 }}>{facts.map((f) => <React.Fragment key={f.key}><dt style={{ color: '#8A95A1' }}>{f.label}</dt><dd style={{ margin: 0, color: f.color || T.text }}>{f.text}</dd></React.Fragment>)}</dl></section>}
-          {pipe === 'leads' && (() => { const q = rateLead(r); return <section style={panel} data-testid="lead-quality"><SectionLabel right={<span style={{ fontSize: 12.5, fontWeight: 650, color: q.label === 'High quality' ? '#248A3D' : q.label === 'Low quality' ? '#C62820' : '#525C69' }}>{q.label}</span>}>Lead quality</SectionLabel>{q.reasons.slice(0, 5).map((x) => <div key={x.text} style={{ display: 'flex', gap: 8, padding: '3px 0', fontSize: 13 }}><span style={{ width: 12, fontWeight: 700, color: x.points > 0 ? '#248A3D' : '#C62820' }}>{x.points > 0 ? '+' : '−'}</span>{x.text}</div>)}{q.missing.length > 0 && <div style={{ fontSize: 12.5, color: T.muted, marginTop: 5 }}>Ask about: {q.missing.join(', ')}</div>}</section>; })()}
           {items.length > 0 && <section style={panel}><SectionLabel right={<span style={{ fontSize: 12, color: T.faint }}>{items.length - left} of {items.length}</span>}>Before moving on</SectionLabel>
             {items.map((it) => <div key={it.key} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 0' }}><span aria-hidden style={{ width: 18, height: 18, flex: 'none', borderRadius: 99, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: it.done ? '#34C759' : '#fff', border: it.done ? 0 : '1.5px solid #C6CDD3', color: '#fff' }}>{it.done && <Icon name="check" size={12} />}</span><span style={{ flex: 1, fontSize: 13, color: it.done ? T.faint : T.text }}>{it.label}</span>{!it.done && it.action && <SmallBtn label={it.action.label} onClick={() => (it.action!.kind === 'openProfile' ? h.onOpenProfile() : h.onAction(it.action!))} style={{ height: 26, fontSize: 11.5 }} />}</div>)}
             {!isFinal && nextDef && <SmallBtn tone={ready ? 'primary' : 'default'} icon="arrowRight" label={nextDef.label || `Move to ${titleOf(nextDef)}`} onClick={() => h.onMove(nextKey!)} style={{ width: '100%', height: 34, marginTop: 8 }} />}</section>}
