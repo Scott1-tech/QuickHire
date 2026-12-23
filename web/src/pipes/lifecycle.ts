@@ -21,6 +21,8 @@ export interface StageDef {
   final?: 'lost' | 'handoff';
   to?: PipeKey;
   label?: string; // display label for handoff zones
+  strict?: boolean;
+  goesTo?: string;
   title?: string; // renamed by the team; `name` stays the key
   hidden?: boolean;
   custom?: boolean;
@@ -539,9 +541,11 @@ export function lifecyclePath(d: any | null, lead?: any | null): { current: Pipe
 
 /* ───────── ordering + labels ───────── */
 const SLA_RANK: Record<SlaLevel, number> = { over: 0, warn: 1, ok: 2, none: 3 };
-/** Most urgent first: past SLA, then nearing SLA, then longest in stage. */
+const JUST = 36e5;
+/** What just arrived stays on top for an hour, so it is seen. Then the most urgent: past SLA, nearing SLA, longest in stage. */
 export function sortForColumn(def: PipeDef, records: any[], now = Date.now()) {
-  return records.slice().sort((a, b) => SLA_RANK[recordSla(def, a, now)] - SLA_RANK[recordSla(def, b, now)] || daysInStage(def.key, b, now) - daysInStage(def.key, a, now) || String(a.name).localeCompare(String(b.name)));
+  const at = new Map(records.map((r) => { const t = +new Date(sinceOf(def.key, r) || 0); return [r, now - t < JUST ? t : 0]; }));
+  return records.slice().sort((a, b) => at.get(b)! - at.get(a)! || SLA_RANK[recordSla(def, a, now)] - SLA_RANK[recordSla(def, b, now)] || daysInStage(def.key, b, now) - daysInStage(def.key, a, now) || String(a.name).localeCompare(String(b.name)));
 }
 export function lifecycleLabel(d: any): string {
   const p = pipeOfDriver(d);

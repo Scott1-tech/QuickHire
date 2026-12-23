@@ -38,7 +38,7 @@ export const PRIORITY_ORDER = ['urgent', 'high', 'normal', 'low'];
 
 export const SOURCE: Record<string, any> = {
   manual: { label: 'Manual' }, automation: { label: 'Automation' }, candidate: { label: 'Candidate' },
-  compliance: { label: 'Compliance' }, docusign: { label: 'DocuSign' }, message: { label: 'Message' },
+  compliance: { label: 'Compliance' }, docusign: { label: 'e-Signature' }, message: { label: 'Message' },
   carrier: { label: 'Carrier' }, truck: { label: 'Truck' }, pev: { label: 'Employment Verification' },
   integration: { label: 'Integration' },
 };

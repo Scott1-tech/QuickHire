@@ -5,13 +5,15 @@
    The list = the saved list (or the seed on first run) + any task pushed
    through the bus since, minus tasks an Undo withdrew. */
 import { SEED_TASKS } from './data';
+import { withRepeats } from './extras';
 import { session } from '../shell/session';
 import { externalTasks, withdrawnIds, subscribeTasks, subscribeWithdrawn, clearExternal } from './bus';
 
 const LS = 'qh_tasks_v1';
-const MAX = 600;
+const MAX = 4000;
 let cache: any[] | null = null;
 const listeners = new Set<() => void>();
+const remote = new Set<(list: any[]) => void>();
 
 function read(): any[] | null {
   try { const r = localStorage.getItem(LS); const v = r ? JSON.parse(r) : null; return Array.isArray(v) ? v : null; } catch { return null; }
@@ -26,7 +28,9 @@ export function loadTasks(): any[] {
 }
 
 export function saveTasks(list: any[]) {
-  cache = list.slice(0, MAX);
+  const next = withRepeats(list); if (next !== list) queueMicrotask(() => remote.forEach((l) => l(loadTasks())));
+  // too many to keep: the oldest finished ones go first
+  cache = next.length <= MAX ? next : (() => { let over = next.length - MAX; return next.slice().reverse().filter((t) => !(t.status === 'complete' && over-- > 0)).reverse(); })();
   try { localStorage.setItem(LS, JSON.stringify(cache)); } catch { /* quota — keep in memory */ }
   listeners.forEach((l) => l());
 }
@@ -42,7 +46,6 @@ export function patchTask(id: string, patch: any): any | null {
 export function subscribeTaskList(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }
 
 // tasks pushed by other modules (phone callbacks, pipelines, Create menu) count right away
-const remote = new Set<(list: any[]) => void>();
 subscribeTasks(() => {
   // with a shared workspace they join the saved list at once, so teammates get them too
   if (session) { const list = loadTasks(); clearExternal(); saveTasks(list); } else listeners.forEach((l) => l());

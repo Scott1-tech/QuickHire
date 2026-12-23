@@ -3,7 +3,7 @@ import hmac
 
 from fastapi import APIRouter, Header, HTTPException
 
-from .. import config, lead_board
+from .. import automation, config, lead_board
 from ..esign import service
 
 router = APIRouter()
@@ -18,4 +18,5 @@ async def housekeeping(authorization: str | None = Header(default=None)):
     await service.housekeeping()
     await service.settle()
     await lead_board.publish_waiting()
+    await automation.everything()
     return {"ok": True}

@@ -137,3 +137,25 @@ class EsignLink(Base):
     fails: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_by: Mapped[str] = mapped_column(String, default="")
+
+
+# ── Automations ──────────────────────────────────────────────────────────────
+class AutomationRule(Base):
+    __tablename__ = "automation_rules"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    data: Mapped[dict] = mapped_column(JSONType)
+
+
+class AutomationRun(Base):
+    """One action of one rule for one person. The id is what makes it happen only once."""
+
+    __tablename__ = "automation_runs"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    rule_id: Mapped[str] = mapped_column(String, index=True)
+    status: Mapped[str] = mapped_column(String, index=True)  # waiting | working | job | done | skipped | failed
+    due: Mapped[float] = mapped_column(Float, index=True)
+    updated: Mapped[float] = mapped_column(Float, index=True, default=0)
+    data: Mapped[dict] = mapped_column(JSONType)

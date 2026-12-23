@@ -49,7 +49,7 @@ export const TRUCKS = [
   { unit: '402', carrier: 'RMR Transport', driver: '—', status: 'Available' },
 ];
 
-export const TAGS = ['Compliance', 'DocuSign', 'Follow-up', 'Urgent', 'Carrier Setup', 'Onboarding', 'PEV', 'Documents', 'Message', 'Truck'];
+export const TAGS = ['Compliance', 'e-Signature', 'Follow-up', 'Urgent', 'Carrier Setup', 'Onboarding', 'PEV', 'Documents', 'Message', 'Truck'];
 
 const now = new Date();
 const D = (n: number) => iso(addDays(now, n));
@@ -81,16 +81,16 @@ export const SEED_TASKS = [
   task({ title: 'Order MVR — Derek Hill', description: 'Pull the motor vehicle record from the state DMV.', status: 'inprogress', priority: 'high', due: D(0), assignee: 'DR', relatedType: 'candidate', related: 'Derek Hill', carrier: 'Grand One LLC', source: 'automation', tags: ['Compliance'],
     subtasks: [{ id: 's1', title: 'Submit MVR request', assignee: 'DR', due: D(0), done: true }, { id: 's2', title: 'Log results in file', assignee: 'DR', due: D(1), done: false }] }),
   task({ title: 'Review drug test results — Sarah Chen', description: '5-panel DOT pre-employment results returned. Verify negative and attach.', status: 'review', priority: 'urgent', due: D(0), assignee: 'DR', relatedType: 'candidate', related: 'Sarah Chen', carrier: 'Grand One LLC', source: 'compliance', tags: ['Compliance'], watching: true }),
-  task({ title: 'Send offer package — Sarah Chen', description: 'Generate and send the company driver offer package via DocuSign.', status: 'todo', priority: 'normal', due: D(0), assignee: 'NP', relatedType: 'docusign', related: 'Offer Letter', carrier: 'Grand One LLC', source: 'docusign', tags: ['DocuSign', 'Onboarding'] }),
+  task({ title: 'Send offer package — Sarah Chen', description: 'Generate and send the company driver offer package with e-Signature.', status: 'todo', priority: 'normal', due: D(0), assignee: 'NP', relatedType: 'docusign', related: 'Offer Letter', carrier: 'Grand One LLC', source: 'docusign', tags: ['e-Signature', 'Onboarding'] }),
   task({ title: 'Assign truck — Mike Okafor', description: 'Assign an available unit and schedule orientation.', status: 'todo', priority: 'high', due: D(1), assignee: 'DR', relatedType: 'driver', related: 'Mike Okafor', carrier: 'Grand One LLC', source: 'truck', tags: ['Truck', 'Onboarding'] }),
   task({ title: 'Follow up — Tracy Bowman (stale 8 days)', description: 'Candidate idle in Lead for 8 days. Auto-created stale-candidate reminder.', status: 'waiting', priority: 'low', due: D(1), assignee: 'SP', relatedType: 'candidate', related: 'Tracy Bowman', carrier: 'DT National Transportation', source: 'automation', tags: ['Follow-up'] }),
   task({ title: 'Medical card renewal — James Wilson', description: 'Driver medical certificate expires soon. Request updated card.', status: 'todo', priority: 'normal', due: D(5), assignee: 'NP', relatedType: 'driver', related: 'James Wilson', carrier: 'Grand One LLC', source: 'compliance', tags: ['Compliance'] }),
   task({ title: 'Employment verification — Aisha Bello', description: 'Previous employer has not returned the verification request.', status: 'waiting', priority: 'normal', due: D(2), assignee: 'DR', relatedType: 'candidate', related: 'Aisha Bello', carrier: 'Grand One LLC', source: 'pev', tags: ['PEV'] }),
   task({ title: 'SMS failed — call Kevin Brooks', description: 'Outbound SMS could not be delivered. Verify the number or switch to email.', status: 'blocked', priority: 'high', due: D(-1), assignee: 'NP', relatedType: 'candidate', related: 'Kevin Brooks', carrier: 'Grand One LLC', source: 'message', tags: ['Follow-up', 'Message'] }),
-  task({ title: 'DocuSign reminder — Company Driver Agreement', description: 'Envelope unsigned after 24 hours. Send reminder, then call.', status: 'inprogress', priority: 'high', due: D(0), assignee: 'NP', relatedType: 'docusign', related: 'Mike Okafor', carrier: 'Grand One LLC', source: 'docusign', tags: ['DocuSign'], watching: true }),
+  task({ title: 'e-Signature reminder — Company Driver Agreement', description: 'Envelope unsigned after 24 hours. Send reminder, then call.', status: 'inprogress', priority: 'high', due: D(0), assignee: 'NP', relatedType: 'docusign', related: 'Mike Okafor', carrier: 'Grand One LLC', source: 'docusign', tags: ['e-Signature'], watching: true }),
   task({ title: 'Carrier setup — RMR Transport', description: 'Complete carrier onboarding requirements.', status: 'inprogress', priority: 'normal', due: D(4), start: D(-1), assignee: 'SP', relatedType: 'carrier', related: 'RMR Transport', carrier: 'RMR Transport', source: 'carrier', tags: ['Carrier Setup'],
     checklist: [{ id: 'c1', text: 'Look up DOT/MC', done: true }, { id: 'c2', text: 'Complete requirements', done: true }, { id: 'c3', text: 'Upload insurance', done: false }, { id: 'c4', text: 'Add contacts', done: false }, { id: 'c5', text: 'Invite carrier', done: false }] }),
-  task({ title: 'Clearinghouse consent — Aisha Bello', status: 'review', priority: 'normal', due: D(3), assignee: 'DR', relatedType: 'candidate', related: 'Aisha Bello', carrier: 'Grand One LLC', source: 'compliance', tags: ['Compliance', 'DocuSign'] }),
+  task({ title: 'Clearinghouse consent — Aisha Bello', status: 'review', priority: 'normal', due: D(3), assignee: 'DR', relatedType: 'candidate', related: 'Aisha Bello', carrier: 'Grand One LLC', source: 'compliance', tags: ['Compliance', 'e-Signature'] }),
   task({ title: 'Look up DOT 998812 — Midwest Freight', status: 'todo', priority: 'low', due: D(6), assignee: 'SP', relatedType: 'carrier', related: 'Midwest Freight Lines', carrier: 'Midwest Freight Lines', source: 'carrier', tags: ['Carrier Setup'] }),
   task({ title: 'Confirm start date — Diego Ramos', status: 'todo', priority: 'normal', due: D(2), assignee: 'SP', relatedType: 'candidate', related: 'Diego Ramos', carrier: 'DT National Transportation', source: 'candidate', tags: ['Onboarding'] }),
   task({ title: 'Review application — Linda Martinez', description: 'Auto-created when application was submitted.', status: 'todo', priority: 'normal', due: D(1), assignee: 'NP', relatedType: 'candidate', related: 'Linda Martinez', carrier: 'Grand One LLC', source: 'automation', tags: ['Onboarding'] }),
@@ -101,31 +101,19 @@ export const SEED_TASKS = [
   task({ title: 'Quarterly compliance audit', description: 'Review document readiness across the active fleet.', status: 'todo', priority: 'normal', due: D(12), start: D(8), assignee: 'JM', source: 'manual', tags: ['Compliance'] }),
   task({ title: 'New driver onboarding — Mike Okafor', description: 'Full onboarding checklist from application to truck assignment.', status: 'inprogress', priority: 'high', due: D(4), start: D(-3), assignee: 'DR', relatedType: 'driver', related: 'Mike Okafor', carrier: 'Grand One LLC', source: 'candidate', tags: ['Onboarding'],
     checklist: [{ id: 'c1', text: 'Review application', done: true }, { id: 'c2', text: 'Verify CDL', done: true }, { id: 'c3', text: 'Verify medical card', done: true }, { id: 'c4', text: 'Send offer package', done: false }, { id: 'c5', text: 'Assign truck', done: false }] }),
-  task({ title: 'Background check consent — Tracy Bowman', status: 'todo', priority: 'normal', due: D(8), assignee: 'SP', relatedType: 'docusign', related: 'Tracy Bowman', carrier: 'DT National Transportation', source: 'docusign', tags: ['DocuSign'] }),
+  task({ title: 'Background check consent — Tracy Bowman', status: 'todo', priority: 'normal', due: D(8), assignee: 'SP', relatedType: 'docusign', related: 'Tracy Bowman', carrier: 'DT National Transportation', source: 'docusign', tags: ['e-Signature'] }),
   task({ title: 'Call driver — Carlos Mendez (CDL expiring)', description: 'CDL expires in 12 days. Call to request a renewal.', status: 'todo', priority: 'high', due: D(0), assignee: 'JM', relatedType: 'driver', related: 'Carlos Mendez', carrier: 'DT National Transportation', source: 'compliance', tags: ['Compliance', 'Follow-up'] }),
   task({ title: 'Review carrier requirements — DT National', status: 'complete', priority: 'normal', due: D(-1), assignee: 'SP', relatedType: 'carrier', related: 'DT National Transportation', carrier: 'DT National Transportation', source: 'carrier', tags: ['Carrier Setup'] }),
   task({ title: 'Verify medical card — Sarah Chen', status: 'complete', priority: 'normal', due: D(-2), assignee: 'DR', relatedType: 'candidate', related: 'Sarah Chen', carrier: 'Grand One LLC', source: 'compliance', tags: ['Compliance'] }),
-  task({ title: 'Send W-9 reminder — Mike Okafor', status: 'complete', priority: 'low', due: D(-3), assignee: 'JM', relatedType: 'driver', related: 'Mike Okafor', carrier: 'Grand One LLC', source: 'docusign', tags: ['DocuSign', 'Documents'] }),
+  task({ title: 'Send W-9 reminder — Mike Okafor', status: 'complete', priority: 'low', due: D(-3), assignee: 'JM', relatedType: 'driver', related: 'Mike Okafor', carrier: 'Grand One LLC', source: 'docusign', tags: ['e-Signature', 'Documents'] }),
 ];
 
 export const TEMPLATES = [
   { id: 't1', name: 'New Driver Onboarding', category: 'Onboarding', assignee: 'DR', checklist: ['Review application', 'Verify CDL', 'Verify medical card', 'Send offer package', 'Complete MVR / PSP / Clearinghouse', 'Assign truck', 'Schedule orientation'] },
   { id: 't2', name: 'Missing Documents Follow-up', category: 'Documents', assignee: 'NP', checklist: ['Confirm missing documents', 'Send upload link', 'Text driver', 'Call if no response', 'Mark received'] },
-  { id: 't3', name: 'DocuSign Reminder', category: 'DocuSign', assignee: 'NP', checklist: ['Check envelope status', 'Send reminder', 'Call driver if not signed', 'Mark completed when signed'] },
+  { id: 't3', name: 'e-Signature Reminder', category: 'e-Signature', assignee: 'NP', checklist: ['Check envelope status', 'Send reminder', 'Call driver if not signed', 'Mark completed when signed'] },
   { id: 't4', name: 'Employment Verification', category: 'PEV', assignee: 'DR', checklist: ['Send verification request', 'Follow up after 2 days', 'Review response', 'Mark PEV complete'] },
   { id: 't5', name: 'Carrier Setup', category: 'Carrier Setup', assignee: 'SP', checklist: ['Look up DOT / MC', 'Complete requirements', 'Upload insurance', 'Add contacts', 'Invite carrier'] },
   { id: 't6', name: 'Compliance Renewal', category: 'Compliance', assignee: 'NP', checklist: ['Notify driver', 'Request updated document', 'Review document', 'Approve and update expiration'] },
 ];
 
-export const SEED_AUTOMATIONS = [
-  { id: 'au1', trigger: 'Application submitted', condition: 'New candidate application received', action: 'Create "Review Application" task', enabled: true, lastRun: D(0) },
-  { id: 'au2', trigger: 'Candidate stale', condition: 'No activity for 3 days', action: 'Create "Follow-up" task', enabled: true, lastRun: D(-1) },
-  { id: 'au3', trigger: 'DocuSign unsigned', condition: 'Envelope not signed after 24 hours', action: 'Create "Send Reminder" task', enabled: true, lastRun: D(0) },
-  { id: 'au4', trigger: 'CDL expiring', condition: 'CDL expires within 30 days', action: 'Create "Renewal" task', enabled: true, lastRun: D(-2) },
-  { id: 'au5', trigger: 'Medical card expiring', condition: 'Medical card expires within 30 days', action: 'Create "Renewal" task', enabled: true, lastRun: D(-2) },
-  { id: 'au6', trigger: 'Employment verification not returned', condition: 'No response after 2 days', action: 'Create "PEV follow-up" task', enabled: true, lastRun: D(-1) },
-  { id: 'au7', trigger: 'Checklist completed', condition: 'Onboarding checklist 100% done', action: 'Create "Assign Truck" task', enabled: true, lastRun: D(-3) },
-  { id: 'au8', trigger: 'SMS failed', condition: 'Outbound SMS delivery failed', action: 'Create "Call Driver" task', enabled: false, lastRun: D(-5) },
-  { id: 'au9', trigger: 'Carrier profile incomplete', condition: 'Profile incomplete for 3 days', action: 'Create "Carrier Setup follow-up" task', enabled: true, lastRun: D(-1) },
-  { id: 'au10', trigger: 'Candidate enters Offer stage', condition: 'Stage changed to Offer', action: 'Create "Send Offer Package" task', enabled: true, lastRun: D(0) },
-];

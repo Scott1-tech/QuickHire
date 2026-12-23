@@ -3,6 +3,8 @@
    a drop bar for closing, handing off or deleting that appears while dragging. */
 import React from 'react';
 import { T, Icon } from '../tasks/lib';
+import { pipeCfg } from './config';
+import { quickFields, quickValues } from './quick';
 import { PipeKey, recruiterName } from './stages';
 import {
   PipeDef, StageDef, ColumnMetric, stageOf, daysInStage, recordSla, readyToAdvance, nextStageOf, nextStepOf, ownerOf, titleOf, openStages, finalStages, sortForColumn, fmtDay, dueBucket,
@@ -23,7 +25,7 @@ export interface BoardHandlers {
   onHandoff: (id: string) => void;
   onDelete: (id: string) => void;
   onFunnel: (id: string, funnel: string | null) => void;
-  onQuickAdd: (stage: string, v: { name: string; phone: string }) => boolean;
+  onQuickAdd: (stage: string, v: any) => boolean;
   onSelect: (id: string) => void;
   editStage: (key: string, patch: { title?: string; color?: string }) => void;
   addStageAfter: (key: string | null, title: string, color: string) => void;
@@ -127,23 +129,26 @@ function Column({ p, st, first, cards, metric, width, now, over, dragging, begin
         {metric?.pastSla > 0 ? <b style={{ color: '#C62820' }}>{metric.pastSla} late</b> : cards.length ? 'On time' : 'Empty'}
         {metric?.avgDays != null && cards.length > 0 && <> · avg {metric.avgDays}d{st.maxDays ? ` of ${st.maxDays}d` : ''}</>}
       </div>
-      <div style={{ padding: '0 5px 8px' }}>{quick ? <QuickAdd onClose={() => setQuick(false)} onAdd={(v) => p.onQuickAdd(st.name, v)} />
+      <div style={{ padding: '0 5px 8px' }}>{quick ? <QuickAdd def={p.def} onClose={() => setQuick(false)} onAdd={(v) => p.onQuickAdd(st.name, v)} />
         : <button type="button" data-quick-add={st.name} onClick={() => setQuick(true)} style={{ width: '100%', height: 32, border: 0, borderRadius: 8, background: 'rgba(255,255,255,0.75)', color: '#525C69', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>+ Quick add</button>}</div>
     </header>
-    <div style={{ flex: 1, minHeight: 60, overflowY: 'auto', padding: '0 5px 70px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div style={{ flex: 1, minHeight: 60, overflowY: 'auto', padding: '0 5px 96px', display: 'flex', flexDirection: 'column', gap: 8 }}>
       {cards.slice(0, limit).map((r: any) => <Card key={r.id} p={p} st={st} r={r} now={now} dragging={dragging?.id === r.id} begin={begin('card', r.id)} end={end} />)}
       {cards.length > limit && <SmallBtn label={`Show ${Math.min(PAGE, cards.length - limit)} more`} onClick={() => setLimit((l) => l + PAGE)} />}
     </div>
   </section>;
 }
 
-function QuickAdd({ onAdd, onClose }: { onAdd: (v: { name: string; phone: string }) => boolean; onClose: () => void }) {
+function QuickAdd({ def, onAdd, onClose }: { def: PipeDef; onAdd: (v: any) => boolean; onClose: () => void }) {
+  const extra = quickFields(def.key, def.id).filter((f) => (pipeCfg(def.id).quick || []).includes(f.key)); const [more, setMore] = React.useState<Record<string, string>>({});
   const [name, setName] = React.useState(''); const [phone, setPhone] = React.useState('');
   const first = React.useRef<HTMLInputElement>(null);
-  const go = () => { if (!name.trim()) { first.current?.focus(); return; } if (onAdd({ name: name.trim(), phone: phone.trim() })) { setName(''); setPhone(''); first.current?.focus(); } };
+  const go = () => { if (!name.trim()) { first.current?.focus(); return; } if (onAdd({ name: name.trim(), phone: phone.trim(), ...quickValues(extra, more) })) { setName(''); setPhone(''); setMore({}); first.current?.focus(); } };
   return <form data-testid="quick-add" onSubmit={(e) => { e.preventDefault(); go(); }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} style={{ background: '#fff', borderRadius: 10, padding: 10, display: 'flex', flexDirection: 'column', gap: 7, boxShadow: '0 2px 10px rgba(0,0,0,0.08)' }}>
     <input ref={first} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Driver name" aria-label="Driver name" style={field} />
     <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" aria-label="Phone" inputMode="tel" style={field} />
+    {extra.map((f) => f.options ? <select key={f.key} aria-label={f.label} value={more[f.key] || ''} onChange={(e) => setMore({ ...more, [f.key]: e.target.value })} style={field}><option value="">{f.label}</option>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      : <input key={f.key} aria-label={f.label} placeholder={f.label} type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} value={more[f.key] || ''} onChange={(e) => setMore({ ...more, [f.key]: e.target.value })} style={field} />)}
     <div style={{ display: 'flex', gap: 6 }}><button type="submit" style={{ height: 30, padding: '0 14px', border: 0, borderRadius: 8, background: BLUE, color: '#fff', fontWeight: 600, fontSize: 12.5, cursor: 'pointer' }}>Add</button><SmallBtn label="Cancel" onClick={onClose} /></div>
   </form>;
 }

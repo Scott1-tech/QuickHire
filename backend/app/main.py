@@ -12,11 +12,12 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config, lead_board
+from . import automation, config, lead_board
 from .db import init_db
 from .esign.service import housekeeping_loop, settle
 from .routers import anna as anna_router
 from .routers import apply as apply_router
+from .routers import automations as automations_router
 from .routers import auth as auth_router
 from .routers import calls as calls_router
 from .routers import candidates as candidates_router
@@ -70,6 +71,7 @@ async def lifespan(app: FastAPI):
     # Kick off DB init without awaiting it, so the HTTP server binds immediately.
     db_task = asyncio.create_task(_init_db_with_retry())
     esign_task = asyncio.create_task(housekeeping_loop())
+    automation_task = asyncio.create_task(automation.loop())
     if not config.ADMIN_PASSWORD:
         print("WARNING: ADMIN_PASSWORD not set — whoever opens the app first can create the owner account.")
     print(f"Email: {'Resend' if config.RESEND_API_KEY else ('SMTP fallback' if config.SMTP_HOST else 'NOT configured (links shown in dashboard)')}")
@@ -82,6 +84,7 @@ async def lifespan(app: FastAPI):
         await asyncio.wait({db_task}, timeout=20)
     yield
     esign_task.cancel()
+    automation_task.cancel()
     db_task.cancel()
 
 
@@ -135,6 +138,8 @@ app.include_router(docusign_router.router)
 app.include_router(integrations_router.router)
 app.include_router(leads_router.router)
 app.include_router(calls_router.router)
+app.include_router(automations_router.router)
+app.include_router(automations_router.reports)
 app.include_router(insights_router.router)
 
 

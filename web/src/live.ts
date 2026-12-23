@@ -61,19 +61,3 @@ export function driverRows() {
 }
 export const truckRows = () => (hire.trucks as any[]).map((t) => ({ unit: t.unit, carrier: t.carrier, driver: drivers().find((d) => d.assignedTruckId === t.id || (d.truckNo && String(d.truckNo) === String(t.unit)))?.name || '—', status: t.status, reg: '—', regOk: true, insp: '—', inspOk: true, ins: '—', insOk: true }));
 
-export function report(days = 90) {
-  const since = Date.now() - days * DAY; const inWin = (x: any) => !!x && +new Date(x) >= since; const D = drivers(); const L = leads().filter((l) => inWin(l.createdAt)); const applied = D.filter((d) => inWin(d.appliedAt)); const hired = D.filter((d) => inWin(d.hireDate));
-  const offered = applied.filter((d) => ['Offer & e-sign', 'Orientation', 'Hired'].includes(d.stage) || pipeOfDriver(d) !== 'hiring').length;
-  const steps: [string, number][] = [['Leads', L.length], ['Qualified', L.filter((l) => l.stageName === 'Qualified' || isConverted(l)).length], ['Applications', applied.length], ['Offers', offered], ['Hired', hired.length]]; const top = Math.max(1, ...steps.map((s) => s[1]));
-  const time = (list: any[]) => { const t = list.filter((d) => d.appliedAt && +new Date(d.hireDate) >= +new Date(d.appliedAt)).map((d) => (+new Date(d.hireDate) - +new Date(d.appliedAt)) / DAY); return t.length ? Math.round(t.reduce((a, b) => a + b, 0) / t.length) : null; };
-  const months = Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 5 + i); return time(D.filter((x) => x.hireDate && new Date(x.hireDate).getMonth() === d.getMonth() && new Date(x.hireDate).getFullYear() === d.getFullYear())); }); const tall = Math.max(1, ...months.map((m) => m || 0));
-  const sent = esign.envelopes.filter((e) => inWin(e.sentAt) && +new Date(e.sentAt!) < Date.now() - 2 * DAY); const fast = sent.filter((e) => e.completedAt && +new Date(e.completedAt) - +new Date(e.sentAt!) <= 2 * DAY).length;
-  const by = EVERYONE.map((m) => ({ name: m.name, hires: hired.filter((d) => d.ownerName === m.name).length })).sort((a, b) => b.hires - a.hires).slice(0, 6); const most = Math.max(1, ...by.map((x) => x.hires));
-  const src = new Map<string, number>(); L.forEach((l) => src.set(l.source, (src.get(l.source) || 0) + 1)); const COLORS = ['#007AFF', '#5856D6', '#34C759', '#FF9F0A', '#AF52DE'];
-  const c = complianceStats();
-  return {
-    funnel: steps.map(([label, count]) => ({ label, count, pct: pct(count, top), color: '#007AFF' })), tth: time(hired), tthBars: months.map((m, i) => ({ h: m ? Math.max(6, (m / tall) * 100) : 2, color: i === 5 ? '#34C759' : '#9EC5FF' })),
-    fast: sent.length ? pct(fast, sent.length) : null, recruiters: by.map((x) => ({ ...x, pct: pct(x.hires, most) })), leads: L.length,
-    sources: [...src].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n], i) => ({ label: SOURCES.find((s) => s.key === k)?.label || k, pct: pct(n, L.length), color: COLORS[i] })), c,
-  };
-}

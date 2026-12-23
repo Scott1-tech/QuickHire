@@ -6,8 +6,15 @@ import {
   STATUS, STATUS_ORDER, PRIORITY, PRIORITY_ORDER, SOURCE, dueInfo, iso, addDays,
   TasksCtx, useToasts, ToastHost, setStatusRegistry, setColumnsRegistry, deriveMeta,
 } from './lib';
-import { SEED_TASKS, SEED_AUTOMATIONS, TEMPLATES, PEOPLE, CARRIERS, TAGS, ME, nameOf } from './data';
-import { ListView, BoardView, CalendarView, TimelineView, MyWorkView, AutomationsView } from './views';
+import { carrierNames, taskFields, WorkloadView } from './ExtraFields';
+import { blockers, freedBy, tasksCsv } from './extras';
+import { downloadCsv } from '../insights/TeamView';
+import { FieldsTab } from '../pipes/Customize';
+import { Modal } from '../esign/ui';
+import { isManager } from '../shell/session';
+import { Automations } from '../auto/Automations';
+import { SEED_TASKS, TEMPLATES, PEOPLE, TAGS, ME, nameOf } from './data';
+import { ListView, BoardView, CalendarView, TimelineView, MyWorkView } from './views';
 import { TaskDetail, NewTaskModal, TemplatesDrawer } from './components';
 import { subscribeTasks, subscribeWithdrawn } from './bus';
 import { loadTasks, saveTasks, subscribeRemoteTasks } from './persist';
@@ -27,7 +34,7 @@ function applyFilters(tasks: any[], f: any, savedView: string, me: any) {
     if (savedView === 'today' && dueInfo(t).group !== 'today') return false;
     if (savedView === 'waiting' && t.status !== 'waiting') return false;
     if (savedView === 'compliance' && !(t.source === 'compliance' || t.tags.includes('Compliance'))) return false;
-    if (savedView === 'docusign' && !(t.source === 'docusign' || t.tags.includes('DocuSign'))) return false;
+    if (savedView === 'docusign' && !(t.source === 'docusign' || t.tags.some((x: string) => x === 'e-Signature' || x === 'DocuSign'))) return false;
     if (savedView === 'carrier' && !(t.relatedType === 'carrier' || t.source === 'carrier' || t.tags.includes('Carrier Setup'))) return false;
     if (f.search) { const q = f.search.toLowerCase(); if (!(t.title.toLowerCase().includes(q) || (t.related || '').toLowerCase().includes(q) || (t.carrier || '').toLowerCase().includes(q))) return false; }
     if (f.assignee && t.assignee !== f.assignee) return false;
@@ -42,7 +49,7 @@ function applyFilters(tasks: any[], f: any, savedView: string, me: any) {
   });
 }
 
-const VIEWS = ['list', 'board', 'calendar', 'timeline', 'mywork', 'automations'];
+const VIEWS = ['list', 'board', 'calendar', 'timeline', 'mywork', 'workload', 'automations'];
 
 export default function TasksWorkspace() {
   // remembered between visits: view, saved view, grouping and filters
@@ -54,11 +61,11 @@ export default function TasksWorkspace() {
   const tasksRef = React.useRef(tasks); tasksRef.current = tasks;
   const vw = useViewportWidth();
   const narrow = vw < 760;
-  const [automations, setAutomations] = React.useState<any[]>(SEED_AUTOMATIONS);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [detailId, setDetailId] = React.useState<string | null>(null);
   const [newOpen, setNewOpen] = React.useState(false);
   const [newInit, setNewInit] = React.useState<any>(null);
+  const [fieldsOpen, setFieldsOpen] = React.useState(false);
   const [tplOpen, setTplOpen] = React.useState(false);
   const [columns, setColumns] = React.useState<any[]>(STATUS_ORDER.map((k) => ({ key: k, label: STATUS[k].label, color: STATUS[k].dot })));
   const { toasts, toast } = useToasts();
@@ -94,6 +101,7 @@ export default function TasksWorkspace() {
 
   /** Completion is mirrored onto the linked driver/lead timeline (and clears its next step). */
   const completion = (t: any, done: boolean) => {
+    if (done) freedBy(t, tasksRef.current).forEach((x) => toast(`“${x.title}” can start now`, 'info'));
     const rec = syncTaskCompletion(t, done);
     if (done) showUndo(rec ? `Completed · logged on ${rec.name}’s timeline` : 'Task completed', () => ctxRef.current?.toggleComplete(t.id, true));
     return rec;
@@ -120,6 +128,7 @@ export default function TasksWorkspace() {
     toggleComplete: (id: string, silent = false) => {
       const t = tasksRef.current.find((x) => x.id === id); if (!t) return;
       const done = t.status !== 'complete';
+      const wait = done ? blockers(t, tasksRef.current) : []; if (wait.length) { toast(`Finish “${wait[0].title}” first, or stop waiting for it in the task`, 'warning'); return; }
       setTasks((ts) => ts.map((x) => x.id === id ? { ...x, status: done ? 'complete' : 'todo', activity: [...x.activity, mkAct(done ? 'completed this task' : 'reopened this task')] } : x));
       if (silent) syncTaskCompletion(t, done); else completion(t, done);
     },
@@ -131,11 +140,9 @@ export default function TasksWorkspace() {
     duplicateTask: (id: string) => setTasks((ts) => { const t = ts.find((x) => x.id === id); if (!t) return ts; const copy = { ...t, id: 'tk' + Date.now(), title: t.title + ' (copy)', status: 'todo', activity: [mkAct('created this task')] }; toast('Task duplicated', 'success'); return [...ts, copy]; }),
     addComment: (id: string, text: string, mentions: string[] = []) => {
       setTasks((ts) => ts.map((t) => t.id === id ? { ...t, comments: [...t.comments, { id: 'm' + Date.now(), author: ME.name, text, time: iso(new Date()), mentions, replies: [] }], activity: [...t.activity, mkAct('added a comment')] } : t));
-      if (mentions.length) toast('Notified ' + mentions.join(', '), 'info');
     },
     addReply: (taskId: string, commentId: string, text: string, mentions: string[] = []) => {
       setTasks((ts) => ts.map((t) => t.id === taskId ? { ...t, comments: t.comments.map((c: any) => c.id === commentId ? { ...c, replies: [...(c.replies || []), { id: 'r' + Date.now(), author: ME.name, text, time: iso(new Date()), mentions }] } : c), activity: [...t.activity, mkAct('replied to a comment')] } : t));
-      if (mentions.length) toast('Notified ' + mentions.join(', '), 'info');
     },
   }), [toast, statusMeta]); // eslint-disable-line react-hooks/exhaustive-deps
   ctxRef.current = ctx;
@@ -168,7 +175,7 @@ export default function TasksWorkspace() {
   useIntent('openTask', (id: string) => { if (tasksRef.current.some((t) => t.id === id)) setDetailId(id); });
 
   const createTask = (data: any) => {
-    const t = { id: 'tk' + Date.now(), title: data.title, description: data.description || '', status: data.status || 'todo', assignee: data.assignee || MY_ID, priority: data.priority || 'normal', due: data.due || null, start: null, relatedType: data.relatedType || null, related: data.related || null, carrier: data.carrier || null, source: 'manual', tags: data.tags || [], checklist: data.checklist || [], subtasks: [], comments: [], attachments: [], watching: false, createdBy: ME.name, createdDate: iso(new Date()), activity: [mkAct('created this task')] };
+    const t = { id: 'tk' + Date.now(), title: data.title, description: data.description || '', status: data.status || 'todo', assignee: data.assignee || MY_ID, priority: data.priority || 'normal', due: data.due || null, start: null, relatedType: data.relatedType || null, related: data.related || null, carrier: data.carrier || null, ...(data.recordId ? { recordKind: data.recordKind, recordId: data.recordId } : {}), ...(data.repeat ? { repeat: data.repeat } : {}), source: 'manual', tags: data.tags || [], checklist: data.checklist || [], subtasks: [], comments: [], attachments: [], watching: false, createdBy: ME.name, createdDate: iso(new Date()), activity: [mkAct('created this task')] };
     setTasks((ts) => [t, ...ts]); setNewOpen(false); toast('Task created', 'success'); setDetailId(t.id);
     shellSvc.logActivity('task', `Task created — ${t.title}`, t.related ? `Related to ${t.related}` : '');
   };
@@ -208,13 +215,13 @@ export default function TasksWorkspace() {
   const savedViews = [
     { key: 'all', label: 'All Tasks' }, { key: 'me', label: 'Assigned to Me' }, { key: 'overdue', label: 'Overdue' },
     { key: 'today', label: 'Due Today' }, { key: 'waiting', label: 'Waiting' }, { key: 'compliance', label: 'Compliance' },
-    { key: 'docusign', label: 'DocuSign' }, { key: 'carrier', label: 'Carrier Setup' },
+    { key: 'docusign', label: 'e-Signature' }, { key: 'carrier', label: 'Carrier Setup' },
   ];
 
   const tabs = [
     { key: 'list', label: 'List', icon: 'list' }, { key: 'board', label: 'Board', icon: 'columns' },
     { key: 'calendar', label: 'Calendar', icon: 'calendar' }, { key: 'timeline', label: 'Timeline', icon: 'gantt' },
-    { key: 'mywork', label: 'My Work', icon: 'user' }, { key: 'automations', label: 'Automations', icon: 'zap' },
+    { key: 'mywork', label: 'My Work', icon: 'user' }, { key: 'workload', label: 'Workload', icon: 'users' }, { key: 'automations', label: 'Automations', icon: 'zap' },
   ];
 
   const showFilters = ['list', 'board', 'calendar', 'timeline'].includes(view);
@@ -233,7 +240,8 @@ export default function TasksWorkspace() {
   );
 
   let content: React.ReactNode;
-  if (view === 'automations') content = <AutomationsView automations={automations} onToggle={(id: string) => { setAutomations((a) => a.map((x) => x.id === id ? { ...x, enabled: !x.enabled } : x)); }} />;
+  if (view === 'automations') content = <Automations />;
+  else if (view === 'workload') content = <WorkloadView tasks={tasks} onOpen={(who) => { setSavedView('all'); setFilters({ ...EMPTY_FILTERS, assignee: who }); setView('list'); }} />;
   else if (view === 'mywork') content = <MyWorkView tasks={filtered} me={ME} />;
   else if (filtered.length === 0) content = <div style={{ background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14 }}>{anyFilter
     ? <EmptyState icon="filter" title="No tasks match these filters" text="Try a different saved view, or clear the filters to see every task." />
@@ -257,10 +265,8 @@ export default function TasksWorkspace() {
             <Menu align="right" width={210} trigger={<Btn variant="secondary" title="More" aria-label="More" style={{ width: 36, padding: 0, justifyContent: 'center', color: T.muted }}><Icon name="more" size={18} /></Btn>}>
               {(close: any) => <>
                 <MenuItem icon="zap" label="Automations" onClick={() => { setView('automations'); close(); }} />
-                <MenuItem icon="download" label="Export CSV" onClick={() => { toast('Export started · tasks.csv', 'success'); close(); }} />
-                <MenuItem icon="inbox" label="Import tasks" onClick={() => { toast('Import tasks', 'info'); close(); }} />
-                <MenuItem icon="bell" label="Notification settings" onClick={() => { toast('Notifications', 'info'); close(); }} />
-                <MenuItem icon="settings" label="Workspace settings" onClick={() => { toast('Workspace settings', 'info'); close(); }} />
+                <MenuItem icon="download" label="Export to spreadsheet" onClick={() => { downloadCsv('quickhire-tasks.csv', tasksCsv(filtered, nameOf, taskFields())); toast(`${filtered.length} task${filtered.length === 1 ? '' : 's'} exported`, 'success'); close(); }} />
+                {isManager && <MenuItem icon="settings" label="Your own fields" onClick={() => { setFieldsOpen(true); close(); }} />}
               </>}
             </Menu>
             <Btn variant="primary" icon="plus" onClick={() => openNew()} title="New task (N)">New Task</Btn>
@@ -296,8 +302,8 @@ export default function TasksWorkspace() {
           <FilterSelect icon="circle" label="Status" value={filters.status} onChange={(v: string) => setF({ status: v })} options={[{ value: '', label: 'Any status' }, ...columns.map((c) => ({ value: c.key, label: c.label }))]} />
           <FilterSelect icon="flag" label="Priority" value={filters.priority} onChange={(v: string) => setF({ priority: v })} options={[{ value: '', label: 'Any priority' }, ...PRIORITY_ORDER.map((k) => ({ value: k, label: PRIORITY[k].label }))]} />
           <FilterSelect icon="calendar" label="Due" value={filters.due} onChange={(v: string) => setF({ due: v })} options={[{ value: '', label: 'Any due' }, { value: 'overdue', label: 'Overdue' }, { value: 'today', label: 'Today' }, { value: 'tomorrow', label: 'Tomorrow' }, { value: 'week', label: 'This Week' }, { value: 'later', label: 'Later' }, { value: 'none', label: 'No Due Date' }]} />
-          <FilterSelect icon="building" label="Carrier" value={filters.carrier} onChange={(v: string) => setF({ carrier: v })} options={[{ value: '', label: 'Any carrier' }, ...CARRIERS.map((c) => ({ value: c, label: c }))]} />
-          <FilterSelect icon="link" label="Related" value={filters.related} onChange={(v: string) => setF({ related: v })} options={[{ value: '', label: 'Any type' }, { value: 'candidate', label: 'Candidate' }, { value: 'driver', label: 'Driver' }, { value: 'carrier', label: 'Carrier' }, { value: 'truck', label: 'Truck' }, { value: 'document', label: 'Document' }, { value: 'docusign', label: 'DocuSign' }]} />
+          <FilterSelect icon="building" label="Carrier" value={filters.carrier} onChange={(v: string) => setF({ carrier: v })} options={[{ value: '', label: 'Any carrier' }, ...carrierNames().map((c) => ({ value: c, label: c }))]} />
+          <FilterSelect icon="link" label="Related" value={filters.related} onChange={(v: string) => setF({ related: v })} options={[{ value: '', label: 'Any type' }, { value: 'candidate', label: 'Candidate' }, { value: 'driver', label: 'Driver' }, { value: 'carrier', label: 'Carrier' }, { value: 'truck', label: 'Truck' }, { value: 'document', label: 'Document' }, { value: 'docusign', label: 'e-Signature' }]} />
           <FilterSelect icon="zap" label="Source" value={filters.source} onChange={(v: string) => setF({ source: v })} options={[{ value: '', label: 'Any source' }, ...Object.keys(SOURCE).map((k) => ({ value: k, label: SOURCE[k].label }))]} />
           <Menu width={200} trigger={<Hover as="div" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, height: 34, padding: '0 12px', borderRadius: 10, border: `1px solid ${filters.tags.length ? 'rgba(0,122,255,0.4)' : 'rgba(0,0,0,0.10)'}`, background: filters.tags.length ? 'rgba(0,122,255,0.06)' : '#fff', color: filters.tags.length ? '#0066CC' : '#3a3a3c', fontSize: 13, fontWeight: 600, cursor: 'pointer' }} hover={{ borderColor: 'rgba(0,0,0,0.18)' }}><Icon name="tag" size={15} />{filters.tags.length ? `${filters.tags.length} tags` : 'Tags'}<Icon name="chevronDown" size={14} /></Hover>}>
             {() => TAGS.map((tg) => { const on = filters.tags.includes(tg); return <MenuItem key={tg} label={tg} onClick={() => setF({ tags: on ? filters.tags.filter((x: string) => x !== tg) : [...filters.tags, tg] })} trailing={on ? <Icon name="check" size={14} style={{ color: '#007AFF' }} /> : null} />; })}
@@ -339,5 +345,6 @@ export default function TasksWorkspace() {
     {newOpen && <NewTaskModal initial={newInit} columns={columns} onClose={() => { setNewOpen(false); setNewInit(null); }} onCreate={createTask} />}
     {tplOpen && <TemplatesDrawer templates={TEMPLATES} onClose={() => setTplOpen(false)} onUse={useTemplate} />}
     <ToastHost toasts={toasts} />
+    {fieldsOpen && <Modal title="Your own task fields" subtitle="They appear on every task, for the whole team." onClose={() => setFieldsOpen(false)}><FieldsTab id="tasks" intro="" /></Modal>}
   </TasksCtx.Provider>;
 }

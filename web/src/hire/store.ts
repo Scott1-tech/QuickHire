@@ -399,7 +399,7 @@ export const svc = {
   ensureReview(id: string) { const d = this.driver(id); if (d && !d.aiReview) d.aiReview = computeAIReview(d); return d?.aiReview; },
 
   sendApplication(id: string) { this.log(id, 'application', 'Application sent to driver'); },
-  sendOffer(id: string) { this.log(id, 'offer', 'Offer package sent (DocuSign)'); },
+  sendOffer(id: string) { this.log(id, 'offer', 'Offer package sent'); },
   startCompliance(id: string) { const d = this.driver(id); if (!d) return; ['MVR Check', 'PSP Report', 'Clearinghouse Query'].forEach((n) => { const s = d.steps.find((x: any) => x.name === n); if (s && s.status === 'not_started') s.status = 'in_progress'; }); this.log(id, 'compliance', 'Compliance check started (MVR · PSP · Clearinghouse)'); },
 
   /* carrier folders */

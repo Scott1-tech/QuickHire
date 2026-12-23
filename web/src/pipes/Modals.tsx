@@ -57,12 +57,14 @@ export function QuitModal({ name, onConfirm, onClose }: { name: string; onConfir
 }
 
 /** Shows open requirements before entering a stage, with one-click fixes. */
-export function RequirementsModal({ name, target, missing, onAction, onConfirm, onClose }: { name: string; target: string; missing: CheckItem[]; onAction: (a: CheckAction) => void; onConfirm: (override: string[]) => void; onClose: () => void }) {
+const SmallClose = ({ onClose }: { onClose: () => void }) => <button type="button" onClick={onClose} style={{ height: 36, padding: '0 16px', borderRadius: 10, border: '1px solid rgba(0,0,0,0.12)', background: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Close</button>;
+
+export function RequirementsModal({ name, target, missing, strict, onAction, onConfirm, onClose }: { strict?: boolean; name: string; target: string; missing: CheckItem[]; onAction: (a: CheckAction) => void; onConfirm: (override: string[]) => void; onClose: () => void }) {
   const left = missing.filter((m) => !m.done);
   return <Wrap><Modal title={`Move ${name} to ${target}?`} subtitle={left.length ? `${left.length} requirement${left.length === 1 ? ' is' : 's are'} still open` : 'All requirements met'} width={480} onClose={onClose}
-    footer={<Btns onClose={onClose} okLabel={left.length ? 'Move anyway' : `Move to ${target}`} onOk={() => onConfirm(left.map((m) => m.label))} />}>
+    footer={strict && left.length ? <SmallClose onClose={onClose} /> : <Btns onClose={onClose} okLabel={left.length ? 'Move anyway' : `Move to ${target}`} onOk={() => onConfirm(left.map((m) => m.label))} />}>
     {left.length > 0 ? <>
-      <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.5, marginBottom: 12 }}>Finish these now, or move anyway — the open items are logged on the timeline.</div>
+      <div style={{ fontSize: 13, color: T.muted, lineHeight: 1.5, marginBottom: 12 }}>{strict ? 'Your team requires these before anyone enters this stage. Finish them here, then move the card.' : 'Finish these now, or move anyway — the open items are logged on the timeline.'}</div>
       <div style={{ border: `1px solid ${T.border}`, borderRadius: 12, overflow: 'hidden' }}>
         {left.map((m, i) => <div key={m.key + i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderTop: i ? `1px solid ${T.hair}` : 'none' }}>
           <Icon name="alert" size={14} style={{ color: '#FF9F0A', flex: 'none' }} />

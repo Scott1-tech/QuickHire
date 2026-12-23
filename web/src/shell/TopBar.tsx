@@ -63,7 +63,7 @@ export function TopBar({ go, openTasks, drivers, carriers, toggleTheme, themeDar
     { key: 'document', label: 'Upload Document', icon: 'upload' },
     { key: 'application_sent', label: 'Send Application', icon: 'send' },
     { key: 'offer', label: 'Send Offer Package', icon: 'briefcase' },
-    { key: 'envelope', label: 'Start DocuSign Envelope', icon: 'sign' },
+    { key: 'envelope', label: 'Send for signature', icon: 'sign' },
     { key: 'truck_assignment', label: 'Add Truck Assignment', icon: 'truck' },
     { key: 'carrier_form', label: 'Add Carrier Form', icon: 'building' },
     { key: 'insurance_requirement', label: 'Add Insurance Requirement', icon: 'shield' },

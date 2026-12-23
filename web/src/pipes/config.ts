@@ -6,9 +6,9 @@
    Shared with the team through shell/sync (one record per pipeline). */
 import React from 'react';
 
-export interface StageCfg { key: string; title?: string; color?: string; maxDays?: number; hidden?: boolean; custom?: boolean }
+export interface StageCfg { key: string; title?: string; color?: string; maxDays?: number; hidden?: boolean; custom?: boolean; /** nobody enters while required steps are open */ strict?: boolean; /** a lead that arrives here goes on to this lead pipeline */ goesTo?: string }
 export interface CustomField { id: string; label: string; type: 'text' | 'number' | 'date' | 'select' | 'yesno'; options?: string[] }
-export interface PipeCfg { id: string; label?: string; color?: string; stages?: StageCfg[]; fields?: string[]; custom?: CustomField[]; order?: number }
+export interface PipeCfg { id: string; label?: string; color?: string; stages?: StageCfg[]; fields?: string[]; /** extra boxes in quick add */ quick?: string[]; custom?: CustomField[]; order?: number }
 /** Built-in ids: leads, hiring, active, inactive. Others are extra lead pipelines (`fn_…`). */
 export type PipesConfig = Record<string, PipeCfg>;
 
@@ -50,7 +50,7 @@ function allKeys() { return new Set([...RESERVED, ...Object.values(config).flatM
 function freeKey(title: string, used: Set<string>) { const t = title.trim() || 'New stage'; let k = t; for (let n = 2; used.has(k); n++) k = `${t} ${n}`; return k; }
 
 /** Custom fields of every pipeline, once each. */
-export const allCustomFields = (): CustomField[] => [...new Map(Object.values(config).flatMap((c: any) => c?.custom || []).map((f: CustomField) => [f.id, f])).values()];
+export const allCustomFields = (): CustomField[] => [...new Map(Object.values(config).filter((c) => c?.id !== 'tasks').flatMap((c: any) => c?.custom || []).map((f: CustomField) => [f.id, f])).values()];
 export const isCustomStage = (id: string, key: string) => (config[id]?.stages || []).some((s) => s.custom && s.key === key);
 export const customLeadStages = () => Object.values(config).filter((p) => p.id === 'leads' || isFunnel(p.id)).flatMap((p) => (p.stages || []).filter((s) => s.custom).map((s) => ({ ...s, funnel: isFunnel(p.id) ? p.id : undefined })));
 /** The title people see for a stage key, wherever it is shown. */
@@ -62,9 +62,9 @@ export function stageTitle(key: string): string {
 /** The key behind a title written on a timeline. */
 export function stageKey(title: string): string { for (const p of Object.values(config)) { const s = (p.stages || []).find((x) => x.title === title); if (s) return s.key; } return title; }
 
-type Shown = { name: string; title?: string; color: string; maxDays: number; hidden?: boolean; custom?: boolean };
+type Shown = { name: string; title?: string; color: string; maxDays: number; hidden?: boolean; custom?: boolean; strict?: boolean; goesTo?: string };
 /** The full stage list as saved settings (built-in defaults written out). */
-const snapshot = (shown: Shown[]): StageCfg[] => shown.map((s) => ({ key: s.name, title: s.title, color: s.color, maxDays: s.maxDays, ...(s.hidden ? { hidden: true } : {}), ...(s.custom ? { custom: true } : {}) }));
+const snapshot = (shown: Shown[]): StageCfg[] => shown.map((s) => ({ key: s.name, title: s.title, color: s.color, maxDays: s.maxDays, ...(s.hidden ? { hidden: true } : {}), ...(s.custom ? { custom: true } : {}), ...(s.strict ? { strict: true } : {}), ...(s.goesTo ? { goesTo: s.goesTo } : {}) }));
 
 export function addStage(id: string, shown: Shown[], after: string | null, title: string, color: string): string {
   const list = snapshot(shown); const key = freeKey(title, allKeys());
@@ -86,7 +86,7 @@ export function arrangeStages<S extends { name: string; color: string; maxDays: 
   const by = new Map(defaults.map((s) => [s.name, s]));
   const out = saved.filter((s) => s.custom || by.has(s.key)).map((s) => {
     const d = by.get(s.key); by.delete(s.key);
-    return { ...(d as S), name: s.key, title: s.title || undefined, color: s.color || d?.color || PALETTE[0], maxDays: s.maxDays ?? d?.maxDays ?? 0, hidden: s.hidden, custom: s.custom };
+    return { ...(d as S), name: s.key, title: s.title || undefined, color: s.color || d?.color || PALETTE[0], maxDays: s.maxDays ?? d?.maxDays ?? 0, hidden: s.hidden, custom: s.custom, strict: s.strict, goesTo: s.goesTo };
   });
   return [...out, ...by.values()];
 }
