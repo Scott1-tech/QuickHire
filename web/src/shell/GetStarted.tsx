@@ -1,7 +1,6 @@
 /* "Get started" checklist UI: a card on the Dashboard / My day and a compact
    progress chip in the top bar, both until every step is done (or hidden). */
 import React from 'react';
-import { session } from './session';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
 import { useRecruit, store as rStore } from '../recruit/store';
@@ -19,7 +18,7 @@ import { useViewportWidth } from '../pipes/ui';
 export function useOnboarding() {
   useRecruit(); useEsign(); useShell(); usePhone();
   const st = useOnboardingState();
-  const detected = detectSteps({ startedAt: st.startedAt, rcConnected: !!session?.calls || isRcMode(), leads: rStore.leads, envelopes: esignStore.envelopes, activities: shellStore.activities, records: shellStore.records });
+  const detected = detectSteps({ startedAt: st.startedAt, rcConnected: isRcMode(), leads: rStore.leads, envelopes: esignStore.envelopes, activities: shellStore.activities, records: shellStore.records });
   const key = JSON.stringify(detected);
   React.useEffect(() => { mergeDetected(detected); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const done: Partial<Record<StepKey, string>> = { ...st.done };

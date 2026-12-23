@@ -2,13 +2,12 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import StreamingResponse
 
-from .. import board, config
+from .. import config
 from ..definitions import now_iso
 from ..deps import require_admin
 from ..errors import error
-from ..files import decode_and_save, resolve_file
+from ..files import decode_and_save, file_stream, read_file
 from ..messaging import send_plain_email
 from ..store import _copy_driver_docs as copy_driver_docs
 from ..store import add_activity, find_by_id, find_by_token, read_all, upsert
@@ -61,11 +60,11 @@ async def submit_apply(token: str, request: Request):
     driver_files = {}
     for field in ("cdlFront", "cdlBack", "medicalCard"):
         if (files or {}).get(field):
-            s = decode_and_save(directory, field, files[field])
+            s = await decode_and_save(directory, field, files[field])
             if s:
                 driver_files[field] = s
     if (signature or {}).get("dataUrl"):
-        s = decode_and_save(directory, "signature", signature)
+        s = await decode_and_save(directory, "signature", signature)
         if s:
             driver_files["signature"] = s
 
@@ -84,7 +83,6 @@ async def submit_apply(token: str, request: Request):
     c["consentCompletedAt"] = c["submittedAt"] if (application.get("consentPsp") and application.get("consentMvr") and application.get("consentEmployment")) else None
     add_activity(c, "application_submitted", "Driver", "Driver submitted their application.")
     await upsert(c)
-    await board.note(c, "Application submitted", "The driver finished the online application.", c.get("name") or "Driver", nextAction={"title": "Review the application", "assignee": "", "due": now_iso(), "priority": "high", "status": "open"})
 
     if config.NOTIFY_EMAIL:
         try:
@@ -152,15 +150,11 @@ async def legacy_application(cid: str):
 async def legacy_file(cid: str, field: str):
     c = await find_by_id(cid)
     meta = ((c or {}).get("driverFiles") or {}).get(field) or ((c or {}).get("documents") or {}).get(field)
-    path = resolve_file((meta or {}).get("stored"))
-    if not path:
+    data = await read_file((meta or {}).get("stored"))
+    if data is None:
         raise error(404, "Not found")
 
-    def it():
-        with open(path, "rb") as fh:
-            while chunk := fh.read(65536):
-                yield chunk
     import re
     safe_name = re.sub(r'[^\w.\-]', '_', meta.get("name") or "file")[:128]
-    return StreamingResponse(it(), media_type=meta.get("mime") or "application/octet-stream",
+    return file_stream(data, media_type=meta.get("mime") or "application/octet-stream",
                              headers={"Content-Disposition": f'inline; filename="{safe_name}"'})

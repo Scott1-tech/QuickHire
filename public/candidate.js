@@ -444,17 +444,16 @@ function docCard(def, meta) {
 document.getElementById('docUploadInput').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file || !pendingDocUpload) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
-    const res = await api(`/api/candidates/${id}/documents/${pendingDocUpload.docType}`, {
-      method: 'POST', body: JSON.stringify({ dataUrl: reader.result, name: file.name }),
-    });
-    if (!res.ok) { const d = await res.json(); alert(d.error||'Upload failed'); }
-    else await reload();
-    e.target.value = '';
-    pendingDocUpload = null;
-  };
-  reader.readAsDataURL(file);
+  const { docType } = pendingDocUpload;
+  try {
+    const body = JSON.stringify({ dataUrl: await readUpload(file), name: file.name });
+    if (body.length > UPLOAD_LIMIT) throw new Error('That file is too large. Please use one under 3 MB.');
+    const res = await api(`/api/candidates/${id}/documents/${docType}`, { method: 'POST', body });
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Upload failed'); }
+    await reload();
+  } catch (err) { alert(err.message); }
+  e.target.value = '';
+  pendingDocUpload = null;
 });
 
 // Doc sub-tabs

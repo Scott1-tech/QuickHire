@@ -2,13 +2,14 @@
 import json
 from html import escape
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request
 
 from .. import messaging
 from .. import workspace as ws
 from ..db import async_session
 from ..deps import require_user
 from ..errors import error
+from ..files import file_stream
 from ..esign.engine import EMAIL
 from ..esign.service import shared_view, staff_edit
 from ..models import WsItem
@@ -58,7 +59,7 @@ async def push(request: Request, user=Depends(require_user)):
 
 @router.put("/api/workspace/blobs/{bid}")
 async def upload(bid: str, request: Request, user=Depends(require_user)):
-    if not ws.ID_RE.match(bid) or bid.startswith(("signed_", "att_")):
+    if not ws.ID_RE.match(bid) or bid.startswith(("signed_", "att_", "cand_")):
         raise error(400, "Invalid file id")
     data = await read_limited(request, ws.MAX_BLOB)
     try:
@@ -116,7 +117,7 @@ async def read_limited(request: Request, limit: int) -> bytes:
     return bytes(data)
 
 
-def file_response(data: bytes, kind: str, name: str) -> Response:
+def file_response(data: bytes, kind: str, name: str):
     # Uploaded files are never rendered on our own origin.
-    return Response(data, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff",
+    return file_stream(data, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff",
                                                     "Content-Security-Policy": "sandbox", "Cache-Control": "private, no-store"})

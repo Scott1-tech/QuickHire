@@ -17,7 +17,7 @@ from ..definitions import (
 )
 from ..deps import base_url, require_admin
 from ..errors import error
-from ..files import decode_and_save, resolve_file
+from ..files import decode_and_save, file_stream, read_file
 from ..messaging import dispatch_link
 from ..store import (
     add_activity,
@@ -39,13 +39,9 @@ def _safe_filename(name: str) -> str:
     return re.sub(r'[^\w.\-]', '_', name or 'file')[:128]
 
 
-def _file_stream(path: str, mime: str, filename: str) -> StreamingResponse:
-    def it():
-        with open(path, "rb") as fh:
-            while chunk := fh.read(65536):
-                yield chunk
+def _file_response(data: bytes, mime: str, filename: str) -> StreamingResponse:
     safe = _safe_filename(filename)
-    return StreamingResponse(it(), media_type=mime or "application/octet-stream",
+    return file_stream(data, media_type=mime or "application/octet-stream",
                              headers={"Content-Disposition": f"inline; filename=\"{safe}\""})
 
 
@@ -273,7 +269,7 @@ async def upload_document(cid: str, doc_type: str, request: Request):
     if doc_type not in _ALL_DOC_IDS:
         raise error(400, "Unknown document type")
     body = await request.json()
-    saved = decode_and_save(c["id"], doc_type, {"dataUrl": body.get("dataUrl"), "name": body.get("name")})
+    saved = await decode_and_save(c["id"], doc_type, {"dataUrl": body.get("dataUrl"), "name": body.get("name")})
     if not saved:
         raise error(400, "Invalid file data")
     c.setdefault("documents", {})
@@ -288,10 +284,10 @@ async def upload_document(cid: str, doc_type: str, request: Request):
 async def get_document_file(cid: str, doc_type: str):
     c = await find_by_id(cid)
     meta = ((c or {}).get("documents") or {}).get(doc_type) or ((c or {}).get("driverFiles") or {}).get(doc_type)
-    path = resolve_file((meta or {}).get("stored"))
-    if not path:
+    data = await read_file((meta or {}).get("stored"))
+    if data is None:
         raise error(404, "Not found")
-    return _file_stream(path, meta.get("mime") or "application/octet-stream", meta.get("name"))
+    return _file_response(data, meta.get("mime") or "application/octet-stream", meta.get("name"))
 
 
 @router.delete("/api/candidates/{cid}/documents/{doc_type}")
@@ -310,10 +306,10 @@ async def delete_document(cid: str, doc_type: str):
 async def get_signature(cid: str):
     c = await find_by_id(cid)
     meta = ((c or {}).get("driverFiles") or {}).get("signature")
-    path = resolve_file((meta or {}).get("stored"))
-    if not path:
+    data = await read_file((meta or {}).get("stored"))
+    if data is None:
         raise error(404, "Not found")
-    return _file_stream(path, meta.get("mime") or "image/png", "signature.png")
+    return _file_response(data, meta.get("mime") or "image/png", "signature.png")
 
 
 @router.patch("/api/candidates/{cid}/pev/{index}")

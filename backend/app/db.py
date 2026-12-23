@@ -7,6 +7,7 @@ columns (``id``, ``token``) used for lookups. This keeps the data layer a thin
 mirror of the old ``readAll()/upsert()`` helpers while running on Postgres.
 """
 import os
+from uuid import uuid4
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -20,10 +21,22 @@ class Base(DeclarativeBase):
 
 
 # For the SQLite fallback, make sure the directory for the DB file exists.
-if config.DATABASE_IS_SQLITE:
+if config.DATABASE_IS_SQLITE and not config.SERVERLESS:
     os.makedirs(config.DATA_DIR, exist_ok=True)
 
-engine = create_async_engine(config.DATABASE_URL, future=True, pool_pre_ping=True)
+def _engine_options() -> dict:
+    connect_args = dict(config.DATABASE_CONNECT_ARGS)
+    if config.DATABASE_IS_SQLITE or not config.SERVERLESS:
+        return {"connect_args": connect_args}
+    # Many short-lived copies share one database, usually through a pooler that
+    # hands each transaction a different connection: no named statements may be
+    # reused, and each copy keeps only a few connections, briefly.
+    connect_args.update(timeout=10, statement_cache_size=0, prepared_statement_cache_size=0,
+                        prepared_statement_name_func=lambda: f"__qh_{uuid4()}__")
+    return {"connect_args": connect_args, "pool_size": 3, "max_overflow": 5, "pool_recycle": 240}
+
+
+engine = create_async_engine(config.DATABASE_URL, future=True, pool_pre_ping=True, **_engine_options())
 
 if config.DATABASE_IS_SQLITE:
     # Several people (and the background loop) use the app at once: let readers

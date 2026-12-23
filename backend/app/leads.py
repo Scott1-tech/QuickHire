@@ -29,14 +29,9 @@ import re
 
 import httpx
 
-from . import accounts, board
 from .definitions import empty_checklist, now_iso
-
-from . import lead_board
+from . import accounts, lead_board
 from .store import add_activity, new_token, new_uuid, read_all, upsert
-
-from .store import add_activity, new_token, new_uuid, norm_phone, read_all, upsert
-
 
 # ── Canonical lead field extraction ──────────────────────────────────────────
 # Apps name the same field a dozen ways. We look leads up by a list of aliases
@@ -325,7 +320,7 @@ async def ingest_lead(lead: dict) -> dict:
             return True
         if email and (c.get("email") or "").lower() == email:
             return True
-        if norm_phone(phone) and norm_phone(c.get("phone")) == norm_phone(phone):
+        if phone and c.get("phone") and c.get("phone") == phone:
             return True
         return False
 
@@ -342,10 +337,7 @@ async def ingest_lead(lead: dict) -> dict:
                      + (f" (campaign: {lead['campaign']})" if lead.get("campaign") else "") + ".",
                      channel=src, campaign=lead.get("campaign"))
         await upsert(existing)
-
         await _show_team(existing, again=True)
-        await board.receive(existing, block)
-
         return {"created": False, "duplicate": True, "candidateId": existing["id"]}
 
     if not (email or phone):
@@ -360,9 +352,5 @@ async def ingest_lead(lead: dict) -> dict:
                  + " — added to Lead Inbox for review.",
                  channel=src, campaign=lead.get("campaign"))
     await upsert(candidate)
-
     await _show_team(candidate)
-
-    await board.receive(candidate, block)
-
     return {"created": True, "duplicate": False, "candidateId": candidate["id"]}

@@ -12,12 +12,9 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-
 from . import config, lead_board
-from . import config
-from . import board
 from .db import init_db
-from .esign.service import housekeeping_loop
+from .esign.service import housekeeping_loop, settle
 from .routers import anna as anna_router
 from .routers import apply as apply_router
 from .routers import auth as auth_router
@@ -25,6 +22,7 @@ from .routers import calls as calls_router
 from .routers import candidates as candidates_router
 from .routers import carriers as carriers_router
 from .routers import config as config_router
+from .routers import cron as cron_router
 from .routers import docusign as docusign_router
 from .routers import esign as esign_router
 from .routers import integrations as integrations_router
@@ -49,11 +47,6 @@ async def _init_db_with_retry() -> None:
             await asyncio.wait_for(init_db(), timeout=15)
             print("Database initialized.")
             break
-
-            if n := await board.backfill():
-                print(f"Moved {n} waiting leads onto the board.")
-            return
-
         except Exception as e:  # noqa: BLE001
             delay = min(2 ** attempt, 30)
             print(f"WARNING: database init failed ({e}); retrying in {delay}s (attempt {attempt}/5).")
@@ -70,6 +63,10 @@ async def _init_db_with_retry() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if missing := config.missing_settings():
+        print(f"ERROR: not set up. Missing settings: {', '.join(missing)}")
+        yield  # serverless_guard answers every request with what to add
+        return
     # Kick off DB init without awaiting it, so the HTTP server binds immediately.
     db_task = asyncio.create_task(_init_db_with_retry())
     esign_task = asyncio.create_task(housekeeping_loop())
@@ -80,12 +77,29 @@ async def lifespan(app: FastAPI):
     if not config.ANTHROPIC_API_KEY:
         print("NOTE: ANTHROPIC_API_KEY not set — Molly AI disabled; Anna runs in deterministic mode.")
     print(f"Link TTL: {config.LINK_TTL_DAYS} days")
+    if config.SERVERLESS:
+        # The first request arrives as soon as we listen: have the tables ready.
+        await asyncio.wait({db_task}, timeout=20)
     yield
     esign_task.cancel()
     db_task.cancel()
 
 
 app = FastAPI(title="QuickHire", lifespan=lifespan)
+
+
+if config.SERVERLESS:
+    @app.middleware("http")
+    async def serverless_guard(request, call_next):
+        """Refuse to run half set up, and finish work before replying."""
+        missing = config.missing_settings()
+        if missing and request.url.path != "/healthz":
+            msg = f"QuickHire is not set up yet. Add {' and '.join(missing)} in the Vercel project settings, then redeploy."
+            return JSONResponse(status_code=503, content={"error": msg})
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            await settle()
+        return response
 
 
 @app.get("/healthz")
@@ -110,9 +124,9 @@ async def http_exception_handler(request, exc: StarletteHTTPException):
 app.include_router(auth_router.router)
 app.include_router(workspace_router.router)
 app.include_router(esign_router.router)
+app.include_router(cron_router.router)
 app.include_router(config_router.router)
 app.include_router(candidates_router.router)
-app.include_router(calls_router.router)
 app.include_router(apply_router.router)
 app.include_router(carriers_router.router)
 app.include_router(misc_router.router)

@@ -92,12 +92,12 @@ $$('[data-upload]').forEach(wrap => {
   input.addEventListener('change', () => {
     const f = input.files[0];
     if (!f) { files[field] = null; lbl.textContent = 'No file chosen'; lbl.className = 'filename text-xs text-gray-500 mt-2 truncate'; return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      files[field] = { name: f.name, dataUrl: reader.result };
-      if (field === 'cdlFront') runOcr(reader.result);
-    };
-    reader.readAsDataURL(f);
+    files[field] = null;
+    readUpload(f).then((dataUrl) => {
+      if (input.files[0] !== f) return; // another file was chosen meanwhile
+      files[field] = { name: f.name, dataUrl };
+      if (field === 'cdlFront') runOcr(dataUrl);
+    }).catch((err) => { alert(err.message); input.value = ''; lbl.textContent = 'No file chosen'; lbl.className = 'filename text-xs text-gray-500 mt-2 truncate'; });
     lbl.textContent = f.name;
     lbl.className = 'filename text-xs text-green-600 font-medium mt-2 truncate';
   });
@@ -428,14 +428,16 @@ $('#submitApp').addEventListener('click', async () => {
   const btn = $('#submitApp');
   btn.disabled = true; btn.textContent = 'Submitting…';
   try {
+    const body = JSON.stringify({
+      application: state,
+      files,
+      signature: { mode: sig.mode, name: sig.name, dataUrl: sig.dataUrl },
+    });
+    if (body.length > UPLOAD_LIMIT) throw new Error('Your files are too large to send together. Please use photos instead of PDFs, or smaller files.');
     const res = await fetch('/api/apply/' + token, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        application: state,
-        files,
-        signature: { mode: sig.mode, name: sig.name, dataUrl: sig.dataUrl },
-      }),
+      body,
     });
     const out = await res.json();
     if (!res.ok) throw new Error(out.error || 'Submission failed');

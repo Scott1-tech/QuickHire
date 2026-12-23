@@ -6,7 +6,6 @@
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { customLeadStages, pipeCfg, stageTitle } from '../pipes/config';
-import { rateLead } from './quality';
 import { COMPANY, TEAM, MY_ID, MY_NAME, session } from '../shell/session';
 import { rateLead } from './quality';
 import { LEAD_STAGE, LEAD_DEFAULT_STAGES, LEGACY_LEAD_STAGE } from '../pipes/stages';
@@ -23,36 +22,15 @@ if (!session) TEAM.forEach((u: any) => Object.assign(u, u.id === 'SP' ? { carrie
 export const SOURCES = [
   { key: 'anna', label: 'Anna AI', icon: 'sparkles' }, { key: 'manual', label: 'Manual entry', icon: 'pencil' },
   { key: 'website', label: 'Website form', icon: 'externalLink' }, { key: 'referral', label: 'Referral', icon: 'users' },
-
   { key: 'ad', label: 'Ad campaign', icon: 'zap' },
   { key: 'meta', label: 'Facebook & Instagram', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'externalLink' }, { key: 'generic', label: 'Zapier', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
-
-  { key: 'meta', label: 'Facebook / Instagram', icon: 'zap' }, { key: 'indeed', label: 'Indeed', icon: 'briefcase' }, { key: 'generic', label: 'Connected app', icon: 'zap' },
-  { key: 'csv', label: 'CSV import', icon: 'download' }, { key: 'ad', label: 'Ad campaign', icon: 'zap' }, { key: 'import', label: 'Import', icon: 'download' }, { key: 'other', label: 'Other', icon: 'tag' },
-
 ];
 export const DECISIONS = ['acceptable', 'not_acceptable', 'refused', 'hired', 'needs_review', 'archived'];
 export const CLOSE_REASONS = ['Not interested', 'Pay not acceptable', 'Location not acceptable', 'Schedule not acceptable', 'No required license', 'Failed screening', 'Missing documents', 'No response', 'Chose another company', 'Refused offer', 'Not a good fit', 'Other'];
 export const INTEREST = { high: { label: 'High interest', color: '#248A3D' }, medium: { label: 'Medium', color: '#A05A00' }, low: { label: 'Low', color: '#8E8E93' }, unknown: { label: 'Unknown', color: '#8E8E93' } } as Record<string, any>;
 
-
 /* ── lead quality ── */
 const rescore = (l: any) => { const q = rateLead(l); l.score = q.score; l.scoreLabel = q.label; };
-
-/* ── score labels ── */
-export function scoreLabel(score: number) {
-  if (score >= 85) return 'Hot Lead'; if (score >= 70) return 'Good Fit'; if (score >= 55) return 'Needs Review'; if (score >= 40) return 'Low Fit'; return 'Do Not Proceed';
-}
-export const SCORE_META: Record<string, { color: string; bg: string }> = {
-  'Hot Lead': { color: '#FF375F', bg: 'rgba(255,55,95,0.12)' },
-  'Good Fit': { color: '#248A3D', bg: 'rgba(48,209,88,0.14)' },
-  'Needs Review': { color: '#A05A00', bg: 'rgba(255,159,10,0.16)' },
-  'Low Fit': { color: '#6E6E73', bg: '#F2F2F7' },
-  'Do Not Proceed': { color: '#C62820', bg: 'rgba(255,69,58,0.12)' },
-};
-/** 0 to 100, from facts about the job only (see quality.ts for the reasons). */
-export const computeScore = (l: any): number => rateLead(l).score;
-
 
 /* ── default stages (editable) — schema v2 = the Leads lifecycle pipeline ── */
 const defaultStages = () => LEAD_DEFAULT_STAGES.map(([name, maxDays, outcome], i) => ({ id: uid('stg'), name, order: i, maxDays, disabled: false, terminal: !!outcome, outcome }));
@@ -252,7 +230,6 @@ export const svc = {
     const l = this.lead(id); if (!l) return;
     if (l.consent?.doNotContact && comm.direction === 'outbound') return { blocked: true };
     const label = `${comm.direction === 'inbound' ? 'Inbound' : 'Outbound'} ${comm.channel}${comm.outcome ? ' — ' + comm.outcome : ''}`;
-    if (!l.ownerId && comm.direction === 'outbound') l.ownerId = MY_ID; // whoever reaches out first takes the lead
     log(l, 'comm', label, comm.note || '', { channel: comm.channel, direction: comm.direction, outcome: comm.outcome, duration: comm.duration || 0 });
     if (comm.direction === 'inbound') { rescore(l); }
     emit(); return { ok: true };

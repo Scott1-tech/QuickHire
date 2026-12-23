@@ -34,6 +34,13 @@ def spawn(coro) -> None:
     t.add_done_callback(_tasks.discard)
 
 
+async def settle(timeout: float = 45) -> None:
+    """Wait for spawned work, including work it spawns in turn."""
+    deadline = time.monotonic() + timeout
+    while _tasks and (left := deadline - time.monotonic()) > 0:
+        await asyncio.wait(set(_tasks), timeout=left)
+
+
 # ── storage ──────────────────────────────────────────────────────────────────
 async def _save(s, env: dict, by: str) -> None:
     row = await s.get(EsignEnvelope, env["id"])
@@ -200,7 +207,7 @@ async def create(raw: dict, sender: dict, base: str) -> tuple[dict | None, list[
     env["documents"] = [{k: d.get(k) for k in ("id", "name", "blobId", "catalogKey", "carrier") if d.get(k)} for d in raw["documents"]]
     errs = engine.send_errors(env)
     if any(r.get("smsAuth") for r in env["recipients"]) and not messaging.can_text():
-        errs.append("SMS codes need a Twilio number. Turn off the SMS code or connect Twilio.")
+        errs.append("SMS codes need Twilio or RingCentral. Turn off the SMS code or connect one of them.")
     for d in env["documents"]:
         blob = await ws.get_blob(d.get("blobId") or "")
         if not blob:

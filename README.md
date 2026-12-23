@@ -56,9 +56,27 @@ tab, complete the form, then watch it appear as **Submitted** in the dashboard.
 2. **Add a PostgreSQL** service and set `DATABASE_URL` (Railway's `postgres://` URL works —
    the app upgrades it to the async driver automatically).
 3. Set environment variables (see `.env.example`) — at minimum `ADMIN_PASSWORD` and `PUBLIC_URL`.
-4. **Add a Volume** mounted at `/app/data` (set `DATA_DIR=/app/data`) so uploaded files
-   persist across deploys (Railway's normal filesystem is ephemeral).
+4. **Add a Volume** mounted at `/app/data` (set `DATA_DIR=/app/data`) so documents
+   uploaded before they moved into the database still open.
 5. Add SMTP/Resend vars to send invite emails, and Twilio vars to send SMS (both optional).
+
+## Deploy to Vercel
+
+Vercel builds `Dockerfile.vercel`. Nothing on its disk lasts, so all data, including
+uploaded documents, is kept in Postgres.
+
+1. In Vercel, **Add New → Project** and import this repository. Leave the build settings alone.
+2. Before deploying, add the environment variables `ADMIN_PASSWORD` (long and private) and
+   `CRON_SECRET` (16+ random letters and numbers), for **Production** only.
+3. Deploy. Until a database is connected, every page says what is missing.
+4. In the project's **Storage** tab, create a Postgres database (such as Neon) and connect it to
+   **Production**. It must add `DATABASE_URL` or `POSTGRES_URL`. Then redeploy.
+5. Open `https://<your-project>.vercel.app/app/` and create the owner account.
+6. Set `PUBLIC_URL` to that address without `/app/`, add the other keys from `.env.example`, and redeploy.
+
+Good to know: one upload can be at most 4.5 MB (phone photos are shrunk automatically);
+e-sign reminders and expiry run once a day (`vercel.json`); uploaded documents count
+towards the database's storage.
 
 ## Application link sending (email + SMS)
 

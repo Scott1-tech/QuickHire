@@ -12,15 +12,12 @@ import os
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
 
-
-
-from .. import board
 from ..deps import base_url, current_user, require_admin
 from ..errors import error
 from .. import lead_board
 from ..leads import get_adapter, ingest_lead, sources_status, to_canonical
 from ..messaging import dispatch_link
-from ..store import add_activity, find_by_id, is_opted_out, read_all, upsert
+from ..store import add_activity, find_by_id, read_all, upsert
 
 router = APIRouter()
 
@@ -109,7 +106,6 @@ async def convert_lead(cid: str, request: Request, user=Depends(current_user)):
         body = await request.json()
     except Exception:  # noqa: BLE001
         pass
-
     if c.get("subStatus") == "in_progress":
         raise error(409, "This lead was already accepted.")
     # The team may have corrected the contact details on the pipeline.
@@ -119,11 +115,6 @@ async def convert_lead(cid: str, request: Request, user=Depends(current_user)):
         raise error(409, "This driver is marked Do-Not-Contact, so the application can't be sent.")
     c.update(name=lead.get("name") or c.get("name"), phone=phone, email=email)
     recruiter = (user.name if user else "") or body.get("recruiter")
-
-    if await is_opted_out(c.get("phone")) or await board.do_not_contact(c.get("phone")):
-        raise error(409, "This driver is marked Do-Not-Contact.")
-    recruiter = body.get("recruiter") or (user.name if user else None)
-
     if recruiter:
         c["recruiter"] = recruiter
     if c.get("subStatus") == "new_unreviewed":
@@ -132,13 +123,8 @@ async def convert_lead(cid: str, request: Request, user=Depends(current_user)):
     c["subStatus"] = "in_progress"
     dispatch = await dispatch_link(c, base_url(request), regenerate=False)
     await upsert(c)
-
     sent = [ch for ch in ("email", "sms") if (dispatch[ch] or {}).get("sent")]
     await lead_board.reviewed(cid, accepted=True, by=recruiter or "Admin", owner=user.code if user else "", sent=sent)
-
-    sent = [n for n, d in (("email", dispatch["email"]), ("text", dispatch["sms"])) if d.get("sent")]
-    await board.note(c, "Application link sent" if sent else "Application link could not be sent", f"By {' and '.join(sent)}" if sent else "Email and texting are not connected.", user.name if user else "System")
-
     return {"ok": True, "id": c["id"], "link": dispatch["link"],
             "email": dispatch["email"], "sms": dispatch["sms"], "anySuccess": dispatch["anySuccess"]}
 
@@ -159,11 +145,7 @@ async def dismiss_lead(cid: str, request: Request, user=Depends(current_user)):
     c["subStatus"] = "dismissed"
     add_activity(c, "lead_dismissed", "Admin", body.get("reason") or "Lead dismissed from inbox (not pursued).")
     await upsert(c)
-
     await lead_board.reviewed(cid, accepted=False, by=user.name if user else "Admin", reason=str(body.get("reason") or "Dismissed in review")[:200])
-
-    await board.note(c, "Lead dismissed", body.get("reason") or "", user.name if user else "System", archived=True, closeReason=body.get("reason") or "Not pursued")
-
     return {"ok": True}
 
 

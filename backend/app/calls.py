@@ -4,18 +4,8 @@ from datetime import datetime
 
 from .store import norm_phone
 
-
 OUTCOMES = {"connected", "left_voicemail", "no_answer", "wrong_number", "not_interested"}
 _CONNECTED = {"Call connected", "Accepted", "Received", "Answered Elsewhere"}
-
-_CONNECTED = {"Call connected", "Accepted", "Received", "Answered Elsewhere"}
-_FAILED = {
-    "Busy": "The line is busy.", "NoAnswer": "No answer.", "Rejected": "The call was declined.",
-    "InternationalDisabled": "International calling is off.", "DestinationBlocked": "That number is blocked.",
-    "NotEnoughFunds": "There isn't enough RingCentral credit.",
-    "RingOutFromThisNumberIsNotSupported": "RingCentral can't ring that phone. Check your phone number.",
-}
-
 
 
 def us_number(raw) -> str | None:
@@ -27,25 +17,6 @@ def us_number(raw) -> str | None:
     if not re.fullmatch(r"[2-9]\d{2}[2-9]\d{6}", digits) or digits[:3] in {"900", "976"}:
         return None
     return f"+1{digits}"
-
-
-
-
-def phase_of(status: dict) -> dict:
-    """RingOut leg statuses → where the call is, in the recruiter's terms."""
-    me, them, call = status.get("callerStatus"), status.get("calleeStatus"), status.get("callStatus")
-    if "Finished" in (me, them, call) or call == "NoSessionFound" or (call is None and me is None):
-        return {"phase": "ended", "message": ""}
-    if me not in (None, "InProgress", "Success"):
-        return {"phase": "failed", "message": "Your phone didn't pick up." if me == "NoAnswer" else _FAILED.get(me, "Your phone couldn't be reached.")}
-    if them not in (None, "InProgress", "Success"):
-        return {"phase": "failed", "message": _FAILED.get(them, "The call couldn't be connected.")}
-    if them == "Success" or call == "Success":
-        return {"phase": "connected", "message": ""}
-    if call not in (None, "InProgress"):
-        return {"phase": "failed", "message": _FAILED.get(call, "The call couldn't be connected.")}
-    return {"phase": "ringing_them" if me == "Success" else "ringing_me", "message": ""}
-
 
 
 def from_log(r: dict) -> dict:
@@ -64,11 +35,7 @@ def from_log(r: dict) -> dict:
     return {"id": f"rc-{r.get('id')}", "direction": "inbound" if inbound else "outbound",
             "number": other.get("phoneNumber") or other.get("extensionNumber") or "", "name": other.get("name") or "",
             "location": other.get("location") or "", "startedAt": r.get("startTime"), "durationSec": int(r.get("duration") or 0),
-
             "result": result, "recordingId": (r.get("recording") or {}).get("id"), "outcome": None, "notes": "", "leadId": None}
-
-            "result": result, "recordingId": (r.get("recording") or {}).get("id")}
-
 
 
 def from_voicemail(m: dict) -> dict:
