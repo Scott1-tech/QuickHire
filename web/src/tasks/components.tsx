@@ -1,5 +1,8 @@
+import { carrierNames, CustomValue, Estimate, PersonPicker, RepeatField, TimeTracker, useTaskFields, WaitsFor } from './ExtraFields';
+import { blockers } from './extras';
+import { loadTasks } from './persist';
 import React from 'react';
-import { MY_ID } from '../shell/session';
+import { MY_ID, session } from '../shell/session';
 import { Hover } from '../lib/dc';
 import {
   T, Icon, Avatar, StatusChip, PriorityFlag, SourceChip, TagChip, CheckCircle, Btn, TruckStatusChip,
@@ -164,7 +167,7 @@ export function TaskDetail({ task, onClose }: any) {
   React.useEffect(() => { const h = () => setNarrow(window.innerWidth < 880); window.addEventListener('resize', h); return () => window.removeEventListener('resize', h); }, []);
 
   const update = (patch: any) => ctx.updateTask(task.id, patch);
-  const linked = findLinkedRecord(task);
+  const linked = findLinkedRecord(task); const own = useTaskFields(); const waiting = blockers(task, loadTasks());
   const openLinked = () => { if (linked && openRecord(linked.kind, linked.id)) onClose(); else ctx.toast(task.related ? `${task.related} isn’t linked to a driver or lead` : 'No related record', 'info'); };
   const checkDone = task.checklist.filter((c: any) => c.done).length;
   const info = dueInfo(task);
@@ -206,32 +209,34 @@ export function TaskDetail({ task, onClose }: any) {
         <div style={{ flex: 1, minWidth: 0, overflowY: narrow ? 'visible' : 'auto', padding: '24px 30px 40px' }}>
           <input value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== task.title && update({ title })} style={{ width: '100%', border: 'none', outline: 'none', fontSize: 26, fontWeight: 700, letterSpacing: '-0.02em', color: T.text, fontFamily: 'inherit', marginBottom: 14 }} />
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '10px 12px', background: '#F7F7F9', borderRadius: 10, color: T.muted, fontSize: 13, marginBottom: 20 }}><Icon name="sparkles" size={15} style={{ color: '#5856D6' }} />Ask AI to draft an update, summary, or reply.</div>
+          {waiting.length > 0 && <div role="note" style={{ padding: '10px 12px', background: '#FFF6E5', borderRadius: 10, color: '#8A4B00', fontSize: 13, marginBottom: 20 }}>Waiting for {waiting.map((x: any) => `“${x.title}”`).join(' and ')} to be finished first.</div>}
 
           <div style={{ display: 'flex', gap: 30, marginBottom: 22, flexWrap: 'wrap' }}>
             <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Row icon="circle" label="Status"><StatusSelect value={task.status} onChange={(v: string) => update({ status: v })} /></Row>
               <Row icon="calendar" label="Dates"><span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><span style={{ color: T.faint }}>Start</span><Icon name="arrowRight" size={13} style={{ color: T.faint }} />{DueField}</span></Row>
-              <Row icon="clock" label="Time estimate"><span style={{ color: T.faint }}>Empty</span></Row>
+              <Row icon="clock" label="Time estimate"><Estimate value={task.estimate} onChange={(m) => update({ estimate: m })} /></Row>
+              <Row icon="repeat" label="Repeat"><RepeatField value={task.repeat} onChange={(r) => update({ repeat: r })} /></Row>
+              <Row icon="link" label="Waiting for"><WaitsFor task={task} onChange={(ids) => update({ waitsFor: ids })} /></Row>
               <Row icon="tag" label="Tags"><div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>{task.tags.map((tg: string) => <TagChip key={tg} label={tg} />)}<TagPicker value={task.tags} onChange={(v: string[]) => update({ tags: v })} trigger={<Hover as="button" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, height: 22, padding: '0 8px', borderRadius: 999, border: `1px dashed rgba(0,0,0,0.18)`, background: 'transparent', color: T.muted, fontSize: 11.5, fontWeight: 600, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.03)' }}><Icon name="plus" size={11} />Tag</Hover>} /></div></Row>
               <Row icon="building" label="Carrier">{task.carrier || <span style={{ color: T.faint }}>—</span>}</Row>
             </div>
             <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Row icon="user" label="Assignee"><AssigneeSelect value={task.assignee} people={PEOPLE} onChange={(v: string) => update({ assignee: v })} size={24} /></Row>
               <Row icon="flag" label="Priority"><PrioritySelect value={task.priority} onChange={(v: string) => update({ priority: v })} /></Row>
-              <Row icon="clock" label="Track time"><Hover as="button" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, padding: '0 9px', borderRadius: 8, border: 'none', background: 'transparent', color: T.muted, fontSize: 13, fontWeight: 600, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.04)' }}><Icon name="clock" size={14} />Start</Hover></Row>
+              <Row icon="clock" label="Track time"><TimeTracker task={task} onChange={update} /></Row>
               <Row icon={task.relatedType ? RELATED_ICON[task.relatedType] : 'link'} label="Related to">{task.related ? (linked
                 ? <button type="button" onClick={openLinked} title={`Open ${linked.name}`} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: '#007AFF', cursor: 'pointer' }}>{task.related}</button>
                 : <span style={{ fontWeight: 600 }}>{task.related}</span>) : <span style={{ color: T.faint }}>—</span>}</Row>
               <Row icon="zap" label="Source"><SourceChip source={task.source} /></Row>
+              {own.map((f) => <Row key={f.id} icon="tag" label={f.label}><CustomValue f={f} value={task.custom?.[f.id]} onChange={(v) => update({ custom: { ...(task.custom || {}), [f.id]: v } })} /></Row>)}
             </div>
           </div>
 
           <div style={{ height: 1, background: T.hair, marginBottom: 22 }} />
 
         {/* truck assignment */}
-        <SectionTitle>Truck Assignment</SectionTitle>
-        <TruckAssign task={task} />
+        {!session && <><SectionTitle>Truck Assignment</SectionTitle><TruckAssign task={task} /></>}
 
         {/* description */}
         <SectionTitle>Description</SectionTitle>
@@ -337,12 +342,12 @@ export function NewTaskModal({ onClose, onCreate, initial }: any) {
         <textarea value={f.description} onChange={(e) => set({ description: e.target.value })} placeholder="Description (optional)" style={{ width: '100%', minHeight: 64, resize: 'vertical', border: `1px solid ${T.border}`, borderRadius: 12, padding: '11px 13px', fontSize: 13.5, lineHeight: 1.5, fontFamily: 'inherit', outline: 'none', marginBottom: 14 }} />
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 14 }}>
-          <FilterSelect icon="zap" label="Related type" value={f.relatedType} onChange={(v: string) => set({ relatedType: v })} options={[{ value: '', label: 'No related' }, { value: 'candidate', label: 'Candidate' }, { value: 'driver', label: 'Driver' }, { value: 'carrier', label: 'Carrier' }, { value: 'truck', label: 'Truck' }, { value: 'document', label: 'Document' }, { value: 'docusign', label: 'DocuSign envelope' }]} />
-          <input value={f.related} onChange={(e) => set({ related: e.target.value })} placeholder="Related name" style={{ height: 34, border: `1px solid ${T.border}`, borderRadius: 10, padding: '0 12px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }} />
+          <PersonPicker value={f.related} onPick={(x) => set({ recordKind: undefined, recordId: undefined, ...x, carrier: x.carrier && carrierNames().includes(x.carrier) ? x.carrier : f.carrier })} />
+          <RepeatField value={f.repeat} onChange={(r) => set({ repeat: r })} />
           <Menu width={210} trigger={<Hover as="div" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 34, padding: '0 12px', borderRadius: 10, border: `1px solid rgba(0,0,0,0.10)`, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#3a3a3c' }} hover={{ borderColor: 'rgba(0,0,0,0.18)' }}><Avatar name={nameOf(f.assignee)} size={22} />{nameOf(f.assignee)}<Icon name="chevronDown" size={14} style={{ marginLeft: 'auto' }} /></Hover>}>
             {(close: any) => PEOPLE.map((p) => <Hover key={p.initials} as="button" onClick={() => { set({ assignee: p.initials }); close(); }} style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', height: 34, padding: '0 10px', border: 'none', background: 'transparent', borderRadius: 8, cursor: 'pointer', fontSize: 13 }} hover={{ background: 'rgba(0,0,0,0.05)' }}><Avatar name={p.name} size={22} />{p.name}</Hover>)}
           </Menu>
-          <FilterSelect icon="building" label="Carrier" value={f.carrier} onChange={(v: string) => set({ carrier: v })} options={[{ value: '', label: 'No carrier' }, ...CARRIERS.map((c) => ({ value: c, label: c }))]} />
+          <FilterSelect icon="building" label="Carrier" value={f.carrier} onChange={(v: string) => set({ carrier: v })} options={[{ value: '', label: 'No carrier' }, ...carrierNames().map((c) => ({ value: c, label: c }))]} />
           <FilterSelect icon="flag" label="Priority" value={f.priority} onChange={(v: string) => set({ priority: v })} options={PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY[p].label }))} />
           <FilterSelect icon="calendar" label="Due date" value={f.due} onChange={(v: any) => set({ due: v })} options={dueOpts} />
         </div>

@@ -31,6 +31,7 @@ export function Boot() {
       sync.startSync();
     }
     const App = (await import('../QuickHire')).default as React.ComponentType;
+    if (me) void import('../auto/jobs').then((m) => m.startJobs());
     setView({ at: 'app', App });
   }, []);
 

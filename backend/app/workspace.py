@@ -28,6 +28,10 @@ COLLECTIONS = {
 }
 
 
+# Called inside the same transaction as every write: (s, collection, id, before, after)
+observers: list = []
+
+
 async def next_rev(s) -> int:
     row = (await s.execute(select(WsCounter).where(WsCounter.id == 1).with_for_update())).scalars().first()
     if not row:
@@ -49,11 +53,14 @@ def out(row: WsItem) -> dict:
 async def write(s, collection: str, iid: str, data: dict | None, by: str) -> WsItem:
     rev = await next_rev(s)  # first, so the write lock is held before anything is read
     row = await s.get(WsItem, (collection, iid))
+    before = row.data if row and not row.deleted else None
     if not row:
         row = WsItem(collection=collection, id=iid, rev=rev)
         s.add(row)
     row.data, row.deleted, row.updated_by, row.updated_at = data, data is None, by, now_iso()
     row.rev = rev
+    for watch in observers:
+        await watch(s, collection, iid, before, data)
     return row
 
 

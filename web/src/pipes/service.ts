@@ -33,7 +33,7 @@ export function pipeDef(pipe: PipeKey, funnel?: string | null): PipeDef {
   const P = pipes(); const base = P[pipe];
   const cfg = funnel ? getConfig()[funnel] : null;
   const def: PipeDef = cfg ? { ...base, id: funnel!, label: cfg.label || 'Pipeline', color: cfg.color || base.color,
-    stages: [...(cfg.stages || []).map((s) => ({ name: s.key, title: s.title, color: s.color || base.color, maxDays: s.maxDays || 0, hidden: s.hidden, custom: true })), ...base.stages.filter((s) => s.final)] } : base;
+    stages: [...(cfg.stages || []).map((s) => ({ name: s.key, title: s.title, color: s.color || base.color, maxDays: s.maxDays || 0, hidden: s.hidden, custom: true, strict: s.strict, goesTo: s.goesTo })), ...base.stages.filter((s) => s.final)] } : base;
   const here = new Set(recordsIn(pipe, funnel).map((r) => stageOf(pipe, r)));
   return { ...def, stages: def.stages.map((s) => (s.hidden && !s.final && here.has(s.name) && (cfg || !isFunnelStage(s.name)) ? { ...s, hidden: false } : s)) };
 }
@@ -126,7 +126,15 @@ export function moveRecord(pipe: PipeKey, id: string, stage: string, opts: MoveO
     else ensureNextStep(pipe, r, stage);
     hSvc.log(id, 'stage', `Moved: ${stageTitle(from)} → ${stageTitle(stage)}`, detail);
   }
+  const on = pipe === 'leads' ? nextPipeline(r, stage) : undefined;
+  if (on !== undefined) { const m = moveToFunnel(id, on); if (m.ok) return { ...m, undo: undoable(`Moved ${r.name}`, [s]) }; }
   return { ok: true, message: `${r.name} → ${stageTitle(stage)}`, kind: 'success', undo: undoable(`Moved ${r.name} to ${stageTitle(stage)}`, [s]) };
+}
+
+/** Where a link on this stage sends the lead: a lead pipeline id, null for Leads, undefined for nowhere. */
+function nextPipeline(r: any, stage: string): string | null | undefined {
+  const here = r.funnel && getConfig()[r.funnel] ? r.funnel : 'leads'; const to = getConfig()[here]?.stages?.find((x) => x.key === stage)?.goesTo;
+  if (!to || to === here) return undefined; if (to === 'leads') return null; return getConfig()[to] ? to : undefined;
 }
 
 /* ───────── handoffs ───────── */

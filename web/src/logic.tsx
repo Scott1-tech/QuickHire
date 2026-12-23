@@ -576,21 +576,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       }
     }
 
-    if (isReports) {
-      const fn: any[] = [['Lead', 48], ['Screening', 32], ['Background Check', 24], ['Offer', 18], ['Onboarding', 12], ['Hired', 8]];
-      out.funnel = fn.map(([label, count]: any) => ({ label, count, pct: Math.round(count / 48 * 100), color: '#007AFF' }));
-      out.tthBars = [70, 58, 82, 64, 48, 40].map((h, i) => ({ h, color: i === 5 ? '#34C759' : '#9EC5FF' }));
-      out.recruiters = [['Nina Patel', 14], ['Dana Reed', 11], ['Sam Pike', 7]].map(([name, hires]: any) => ({ name, hires, pct: Math.round(hires / 14 * 100) }));
-      out.sources = [ { label: 'Referral', pct: 40, color: '#007AFF' }, { label: 'Job Board', pct: 30, color: '#5856D6' }, { label: 'Direct', pct: 20, color: '#34C759' }, { label: 'Tenstreet', pct: 10, color: '#FF9F0A' } ];
-      out.sourcesDonut = this.makeDonut(out.sources, 130, 20);
-      out.complianceDonut = this.makeDonut([{ pct: 86, color: '#34C759' }], 130, 20);
-    }
 
-    if (isReports) {
-      const R = session ? live.report() : null;
-      Object.assign(out, R ? { funnel: R.funnel, tthBars: R.tthBars, recruiters: R.recruiters, sources: R.sources, sourcesDonut: this.makeDonut(R.sources.length ? R.sources : [{ pct: 100, color: '#E5E5EA' }], 130, 20), complianceDonut: this.makeDonut([{ pct: R.c.score, color: '#34C759' }], 130, 20) } : {});
-      out.rep = R ? { tth: R.tth == null ? '—' : String(R.tth), fast: R.fast, leads: R.leads, score: R.c.score, ready: `${R.c.ready} of ${R.c.people} people`, tthNote: '' } : { tth: '14', fast: 78, leads: 142, score: 86, ready: '11 of 18 active candidates', tthNote: null };
-    }
 
     if (isIntegrations) { out.integrations = this.integrationsVM(); }
 

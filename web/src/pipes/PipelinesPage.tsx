@@ -23,6 +23,7 @@ import { ListView, SortState } from './ListView';
 import { RecordCard } from './RecordCard';
 import { ActivityBoard, PlanCalendar } from './Planner';
 import { Customize, CustomizeTab } from './Customize';
+import { Automations } from '../auto/Automations';
 import { FilterBar, FilterState, NO_CHIPS, NO_FILTER, Preset, Chips, isFiltered } from './FilterBar';
 import { addStage, editStage, funnels, isFunnel, reorderStage, stageTitle, usePipeConfig } from './config';
 import { COMPANY, isManager, MY_NAME } from '../shell/session';
@@ -66,6 +67,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   const [recruitModal, setRecruitModal] = React.useState<any>(null);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [menuOpen, setMenuOpen] = React.useState(false);
+  const [auto, setAuto] = React.useState(false);
   const [customize, setCustomize] = React.useState<CustomizeTab | null>(null);
 
   React.useEffect(() => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* private mode */ } }, [prefs]);
@@ -149,6 +151,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
     if (st.final === 'lost') return setModal({ kind: 'reason', ids: selIds, stage });
     if (pipe === 'active' && stage === ACTIVE_STAGE.AT_RISK) return setModal({ kind: 'risk', ids: selIds, stage });
     const blocked = selIds.filter((id) => { const r = rec(id); return r && missingForMove(def, r, stage).length > 0; });
+    if (blocked.length && st.strict) { const free = selIds.filter((id) => !blocked.includes(id)); if (free.length) commit(S.bulkMove(pipe, free, stage)); else toast(`${titleOf(st)} needs required steps to be finished first`, 'warning'); setSelected(new Set(blocked)); if (free.length) toast(`${free.length} moved. ${blocked.length} still ${blocked.length === 1 ? 'has' : 'have'} required steps open and stayed selected.`, 'warning'); return; }
     if (blocked.length) return setModal({ kind: 'bulkReq', ids: selIds, stage, blocked: blocked.length });
     commit(S.bulkMove(pipe, selIds, stage)); setSelected(new Set());
   };
@@ -157,13 +160,14 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   /* ───────── shaping the pipeline ───────── */
   const shapeable = def.stages.filter((s) => !s.final && (funnel || !funnels().some((f) => f.stages?.some((x) => x.key === s.name))));
   const removeStage = (key: string) => { if (all.some((r) => stageOf(pipe, r) === key)) setModal({ kind: 'removeStage', stage: key }); else commit(S.deleteStage(def, key)); };
-  const quickAdd = (stage: string, v: { name: string; phone: string }): boolean => {
+  const quickAdd = (stage: string, all: { name: string; phone: string; custom?: any; [k: string]: any }): boolean => {
+    const { name, phone, ...more } = all; const v = { name, phone };
     if (pipe === 'leads') {
-      const res: any = rSvc.addLead({ ...v, stageName: stage, funnel: funnel || undefined });
+      const res: any = rSvc.addLead({ ...v, ...more, stageName: stage, funnel: funnel || undefined });
       if (res.blocked) { toast(`${v.name} is Do-Not-Contact`, 'danger'); return false; }
       if (res.duplicate || res.boomerang) { toast(`${res.dupe.lead.name} already has this phone. Open their record instead.`, 'warning'); return false; }
     } else {
-      const t = new Date().toISOString(); const d = hSvc.addDriver({ name: v.name, phone: v.phone, email: '', position: 'Company Driver', ownerName: MY_NAME, ...(pipe === 'active' ? { lifecycle: 'active', activeStage: stage, activeSince: t, hireDate: t } : pipe === 'inactive' ? { lifecycle: 'inactive', inactiveStage: stage, inactiveStageSince: t, inactiveSince: t } : {}) }, pipe === 'hiring' ? stage : HIRING_STAGE.HIRED);
+      const t = new Date().toISOString(); const d = hSvc.addDriver({ name: v.name, phone: v.phone, email: '', position: 'Company Driver', ...more, ownerName: MY_NAME, ...(pipe === 'active' ? { lifecycle: 'active', activeStage: stage, activeSince: t, hireDate: t } : pipe === 'inactive' ? { lifecycle: 'inactive', inactiveStage: stage, inactiveStageSince: t, inactiveSince: t } : {}) }, pipe === 'hiring' ? stage : HIRING_STAGE.HIRED);
       if (pipe === 'active' && stage === ACTIVE_STAGE.FIRST90) S.startOnboarding(d.id);
     }
     toast(`${v.name} added to ${stageTitle(stage)}`); return true;
@@ -202,6 +206,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
       {!subView && <Hover as="button" type="button" onClick={primary.onClick} data-create style={{ ...primaryBtn, height: 38, padding: '0 16px', order: compact ? 1 : 0 }} hover={{ background: '#0066D6' }}><Icon name="plus" size={16} />{compact ? 'Add' : primary.label}</Hover>}
       {!subView && <FilterBar def={def} f={prefs.f} q={q} onQ={setQ} onChange={(f) => set({ f, stat: { ...prefs.stat, [pipe]: null } })} presets={prefs.presets} onPresets={(presets) => set({ presets })} compact={compact} />}
       {!compact && <span style={{ flex: 1 }} />}
+      {!subView && <Hover as="button" type="button" onClick={() => setAuto(true)} data-automation aria-label="Automation" style={toolBtn} hover={{ background: '#F2F5F8' }}><Icon name="zap" size={16} />{!compact && 'Automation'}</Hover>}
       {canEdit && !subView && <Hover as="button" type="button" onClick={() => setCustomize('stages')} data-customize aria-label="Customize pipeline" style={toolBtn} hover={{ background: '#F2F5F8' }}><Icon name="settings" size={16} />{!compact && 'Customize'}</Hover>}
       <span style={{ position: 'relative', display: 'inline-flex' }}>
         <Hover as="button" type="button" aria-label="More pipeline tools" aria-haspopup="menu" onClick={() => setMenuOpen((o) => !o)} style={{ ...toolBtn, width: 38, padding: 0, justifyContent: 'center' }} hover={{ background: '#F2F5F8' }}><Icon name="more" size={17} /></Hover>
@@ -270,6 +275,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
       onDelete: () => { commit(S.removeRecord(pipe, peekRec.id)); setPeekId(null); },
       onCustomize: canEdit ? () => setCustomize('fields') : undefined,
     }} />}
+    {auto && <div data-modal-open><Modal title={`Automation in ${def.label}`} subtitle="What should happen by itself in this pipeline." width={760} onClose={() => setAuto(false)}><Automations pipe={def.id} /></Modal></div>}
     {customize && <Customize def={def} tab={customize} commit={commit} onRemoveStage={removeStage} onClose={() => setCustomize(null)} onOpenPipe={(f) => { switchPipe('leads', undefined, f); setCustomize('stages'); }} />}
     {modal?.kind === 'removeStage' && <RemoveStage def={def} stage={modal.stage} n={all.filter((r) => stageOf(pipe, r) === modal.stage).length} onClose={() => setModal(null)} onOk={(to) => { setModal(null); commit(S.deleteStage(def, modal.stage, to)); }} />}
 
@@ -297,7 +303,7 @@ function Modals({ modal, setModal, pipe, def, commit, doHandoff, runAction, crea
   if (modal.kind === 'req' && r) {
     const missing = missingForMove(def, r, modal.stage);
     const st = stageDef(def, modal.stage);
-    return <RequirementsModal name={r.name} target={titleOf(st) || modal.stage} missing={missing} onClose={close} onAction={(a) => runAction(r.id, a)}
+    return <RequirementsModal strict={!!stageDef(def, modal.stage)?.strict} name={r.name} target={titleOf(st) || modal.stage} missing={missing} onClose={close} onAction={(a) => runAction(r.id, a)}
       onConfirm={(override) => { close(); if (modal.handoff) doHandoff(r.id, override); else commit(S.moveRecord(pipe, r.id, modal.stage, { override })); }} />;
   }
   if (modal.kind === 'bulkReq') return <Confirm title={`Move ${many?.length} to ${stageTitle(modal.stage)}?`} body={`${modal.blocked} of ${many?.length} selected still have open requirements for ${stageTitle(modal.stage)}. Move them anyway? Open items are logged on each timeline, and you can undo.`} confirmLabel="Move anyway"

@@ -6,6 +6,7 @@ import smtplib
 from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape
 
 import httpx
 
@@ -181,6 +182,12 @@ async def deliver_email(to, subject, html, text=None, reply_to=None) -> dict:
         except Exception as e:  # noqa: BLE001
             return {"sent": False, "provider": "smtp", "reason": "SMTP error: " + str(e)}
     return {"sent": False, "reason": "Email not configured"}
+
+
+async def deliver_plain(to, subject, body, reply_to=None) -> dict:
+    """An email that is just text, shown with its line breaks."""
+    html = f'<div style="font-family:Arial,sans-serif;white-space:pre-wrap">{escape(body)}</div>'
+    return await deliver_email(to, subject, html, body, reply_to=reply_to)
 
 
 def can_text() -> bool:

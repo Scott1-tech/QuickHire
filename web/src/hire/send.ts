@@ -78,7 +78,7 @@ export async function askEmployer(id: string, employerId: string, to: string): P
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to)) return no('Enter the employer’s email');
   if (!canEmail()) return no('Email isn’t connected yet. Add your email service on the server first.');
   const body = `Hello,\n\n${d.name} has applied to drive for ${d.carrier || COMPANY} and listed ${e.name} as an employer${e.startDate ? ` from ${e.startDate} to ${e.endDate || 'present'}` : ''}.\n\nUnder 49 CFR 391.23 we are asking you to confirm:\n1. Dates of employment and position held\n2. Any accidents in the three years before the application\n3. Drug and alcohol testing history under 49 CFR 40.25, if the driver was subject to testing.\n\nPlease reply to this email within 30 days.\n\n${MY_NAME}\n${COMPANY}`;
-  if (session) { try { const r = await api('POST', '/api/messages/email', { to, subject: `Safety performance history request: ${d.name}`, body }); if (r?.sent === false || r?.simulated) return no(r.reason || 'The email was not sent'); } catch (err: any) { return no(err?.message || 'The email was not sent'); } }
+  if (session) { try { const r = await api('POST', '/messages/email', { to, subject: `Safety performance history request: ${d.name}`, body }); if (r?.sent === false || r?.simulated) return no(r.reason || 'The email was not sent'); } catch (err: any) { return no(err?.message || 'The email was not sent'); } }
   Object.assign(e, { email: to, status: 'requested', requestedAt: new Date().toISOString() }); hire.log(id, 'compliance', `Safety history requested from ${e.name}`, to);
   return { ok: true, message: `Request sent to ${e.name}` };
 }

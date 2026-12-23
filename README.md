@@ -75,7 +75,8 @@ uploaded documents, is kept in Postgres.
 6. Set `PUBLIC_URL` to that address without `/app/`, add the other keys from `.env.example`, and redeploy.
 
 Good to know: one upload can be at most 4.5 MB (phone photos are shrunk automatically);
-e-sign reminders and expiry run once a day (`vercel.json`); uploaded documents count
+e-sign reminders and expiry run once a day (`vercel.json`); automations run while
+anyone has QuickHire open, otherwise once a day (`docs/AUTOMATIONS.md`); uploaded documents count
 towards the database's storage.
 
 ## Application link sending (email + SMS)

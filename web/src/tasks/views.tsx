@@ -1,3 +1,4 @@
+import { sayRepeat, WaitingChip } from './ExtraFields';
 import React from 'react';
 import { Hover } from '../lib/dc';
 import {
@@ -19,8 +20,9 @@ function RelatedCell({ task }: any) {
 }
 function NameMeta({ task }: any) {
   const sub = task.subtasks.length, com = task.comments.length, att = task.attachments.length;
-  if (!sub && !com && !att) return null;
+  if (!sub && !com && !att && !task.repeat && !task.waitsFor?.length) return null;
   return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: T.faint, fontSize: 11.5, flex: 'none' }}>
+    <WaitingChip task={task} />{task.repeat && <span title={sayRepeat(task.repeat)} style={{ display: 'inline-flex' }}><Icon name="repeat" size={12} /></span>}
     {sub > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="listChecks" size={12} />{task.subtasks.filter((s: any) => s.done).length}/{sub}</span>}
     {com > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="message" size={12} />{com}</span>}
     {att > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="paperclip" size={12} />{att}</span>}
@@ -60,8 +62,8 @@ function groupTasks(tasks: any[], grouping: string) {
   if (grouping === 'carrier') { const map: any = {}; tasks.forEach((t) => { const k = t.carrier || 'No carrier'; (map[k] ||= []).push(t); }); return Object.keys(map).map((k) => ({ key: k, label: k, items: map[k] })); }
   if (grouping === 'none') return [{ key: 'all', label: 'All Tasks', items: tasks }];
   // due (default)
-  const order = [['overdue', 'Overdue', '#C62820'], ['today', 'Today', '#0066CC'], ['tomorrow', 'Tomorrow', '#5856D6'], ['week', 'This Week', '#6E6E73'], ['later', 'Later', '#6E6E73'], ['none', 'No Due Date', '#8E8E93']] as any[];
-  return order.map(([k, label, color]) => ({ key: k, label, color, items: tasks.filter((t) => dueInfo(t).group === k) })).filter((g) => g.items.length);
+  const order = [['overdue', 'Overdue', '#C62820'], ['today', 'Today', '#0066CC'], ['tomorrow', 'Tomorrow', '#5856D6'], ['week', 'This Week', '#6E6E73'], ['later', 'Later', '#6E6E73'], ['none', 'No Due Date', '#8E8E93'], ['done', 'Done', '#248A3D']] as any[];
+  return order.map(([k, label, color]) => ({ key: k, label, color, items: tasks.filter((t) => (t.status === 'complete' ? k === 'done' : dueInfo(t).group === k)) })).filter((g) => g.items.length);
 }
 
 export function ListView({ tasks, grouping, selected, onToggle, onToggleMany }: any) {
@@ -103,7 +105,7 @@ export function ListView({ tasks, grouping, selected, onToggle, onToggleMany }: 
               <span onClick={(e) => e.stopPropagation()}><AssigneeSelect value={t.assignee} people={PEOPLE} onChange={(v: string) => ctx.updateTask(t.id, { assignee: v })} /></span>
               <span onClick={(e) => e.stopPropagation()}><PrioritySelect value={t.priority} onChange={(v: string) => ctx.updateTask(t.id, { priority: v })} /></span>
               <span onClick={(e) => e.stopPropagation()}><DueEditor task={t} /></span>
-              <span style={{ minWidth: 0, color: '#3a3a3c' }}><RelatedCell task={t} /></span>
+              <span style={{ minWidth: 0, overflow: 'hidden', color: '#3a3a3c' }}><RelatedCell task={t} /></span>
               <span style={{ color: T.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.carrier || '—'}</span>
               <span><SourceChip source={t.source} /></span>
               <span style={{ display: 'inline-flex', gap: 5, overflow: 'hidden' }}>{t.tags.slice(0, 2).map((tg: string) => <TagChip key={tg} label={tg} />)}{t.tags.length > 2 && <span style={{ color: T.faint, fontSize: 11.5, fontWeight: 600 }}>+{t.tags.length - 2}</span>}</span>
@@ -338,33 +340,3 @@ export function MyWorkView({ tasks, me }: any) {
   </div>;
 }
 
-/* ============================ AUTOMATIONS VIEW ============================ */
-export function AutomationsView({ automations, onToggle }: any) {
-  const ctx = useTasksCtx();
-  return <div>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-      <div><div style={{ fontSize: 16, fontWeight: 650 }}>Automation Rules</div><div style={{ fontSize: 13, color: T.muted, marginTop: 2 }}>Tasks are created automatically when these conditions are met.</div></div>
-      <div style={{ flex: 1 }} />
-      <Btn variant="secondary" icon="plus" onClick={() => ctx.toast('New automation', 'info')}>New Automation</Btn>
-    </div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(420px,1fr))', gap: 14 }}>
-      {automations.map((a: any) => <div key={a.id} style={{ background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14, padding: 18 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-          <span style={{ width: 36, height: 36, flex: 'none', borderRadius: 10, background: a.enabled ? 'rgba(88,86,214,0.12)' : '#F2F2F7', color: a.enabled ? '#5856D6' : T.faint, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="zap" size={18} /></span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#3F3BB8', background: 'rgba(88,86,214,0.10)', borderRadius: 999, padding: '2px 9px' }}>When {a.trigger}</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, color: T.muted, fontSize: 12.5 }}><Icon name="filter" size={13} />{a.condition}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, color: '#3a3a3c', fontSize: 12.5 }}><Icon name="arrowRight" size={13} />{a.action}</div>
-          </div>
-          <Toggle on={a.enabled} onChange={() => onToggle(a.id)} />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, paddingTop: 12, borderTop: `1px solid ${T.hair}` }}>
-          <span style={{ fontSize: 12, color: T.faint }}>{a.enabled ? `Last run ${fmtDate(a.lastRun)}` : 'Disabled'}</span>
-          <Hover as="button" onClick={() => ctx.toast('Edit automation', 'info')} style={{ height: 30, padding: '0 12px', fontSize: 12.5, fontWeight: 600, background: '#fff', border: '1px solid rgba(0,0,0,0.12)', borderRadius: 9, cursor: 'pointer' }} hover={{ background: 'rgba(0,0,0,0.04)' }}>Edit</Hover>
-        </div>
-      </div>)}
-    </div>
-  </div>;
-}

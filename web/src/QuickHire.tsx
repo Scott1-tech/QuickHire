@@ -16,6 +16,7 @@ import DriverProfile from './hire/DriverProfile';
 import CarrierFolders from './hire/CarrierFolders';
 import PipelinesPage from './pipes/PipelinesPage';
 import InsightsPage from './insights/InsightsPage';
+import { ReportsPage } from './insights/ReportsPage';
 import { TopBar } from './shell/TopBar';
 import PhoneDock from './phone/PhoneDock';
 import { requestLeadOpen } from './phone/nav';
@@ -126,7 +127,7 @@ export default class QuickHire extends QuickHireLogic {
             {v.isSettings && this.renderSettings(v)}
             {v.isDrivers && this.renderDrivers(v)}
             {v.isCarriers && this.renderCarriers(v)}
-            {v.isReports && this.renderReports(v)}
+            {v.isReports && <ReportsPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }} />}
             {v.isIntegrations && this.renderIntegrationsPage(v)}
             {v.isTasks && <TasksWorkspace />}
             {v.isCalls && <CallsPage />}
@@ -628,65 +629,6 @@ export default class QuickHire extends QuickHireLogic {
           </div>
         )}
       </>
-    );
-  }
-
-  // ===================== REPORTS =====================
-  renderReports(v: any) {
-    return (
-      <div style={{ maxWidth: 1240, margin: '0 auto', padding: pagePad }}>
-        <PageHeader title="Reports" subtitle="Recruiting and compliance performance · Last 90 days" />
-        <div style={{ ...autoGrid(320, 16), alignItems: 'start' }}>
-          <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
-            <div style={css('font-size:15px; font-weight:650; margin-bottom:16px;')}>Hiring Funnel</div>
-            {v.funnel.map((f: any, i: number) => (
-              <div key={i} style={css('margin-bottom:12px;')}>
-                <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:5px;')}><span style={css('color:#3a3a3c;')}>{f.label}</span><span style={css('font-weight:600; color:#6E6E73;')}>{f.count}</span></div>
-                <div style={css('height:10px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={{ ...css('height:100%; border-radius:999px;'), width: f.pct + '%', background: f.color }}></div></div>
-              </div>
-            ))}
-          </div>
-          <div style={css('display:flex; flex-direction:column; gap:16px;')}>
-            <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
-              <div style={css('font-size:13px; font-weight:650; color:#6E6E73; margin-bottom:6px;')}>Avg. Time to Hire</div>
-              <div style={css('display:flex; align-items:flex-end; gap:8px;')}><span style={css('font-size:38px; font-weight:700; letter-spacing:-0.02em; line-height:1;')}>{v.rep.tth}</span><span style={css('font-size:14px; color:#6E6E73; padding-bottom:5px;')}>days</span>{!session && <span style={css('font-size:12px; font-weight:600; color:#248A3D; padding-bottom:6px;')}>↓ 3 days</span>}</div>
-              <div style={css('display:flex; align-items:flex-end; gap:5px; height:48px; margin-top:14px;')}>
-                {v.tthBars.map((b: any, i: number) => (<div key={i} style={{ ...css('flex:1; border-radius:4px 4px 0 0;'), background: b.color, height: b.h + '%' }}></div>))}
-              </div>
-            </div>
-            <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
-              <div style={css('font-size:13px; font-weight:650; margin-bottom:14px;')}>Signing speed</div>
-              <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:6px;')}><span style={css('color:#6E6E73;')}>Signed within 48h</span><span style={css('font-weight:600;')}>{v.rep.fast == null ? 'No data yet' : v.rep.fast + '%'}</span></div>
-              <div style={css('height:10px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={{ ...css('height:100%; background:#007AFF; border-radius:999px;'), width: (v.rep.fast || 0) + '%' }}></div></div>
-            </div>
-          </div>
-        </div>
-        <div style={{ ...autoGrid(260, 16), marginTop: 16, alignItems: 'start' }}>
-          <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px;')}>
-            <div style={css('font-size:14px; font-weight:650; margin-bottom:16px;')}>Recruiter Performance</div>
-            {v.recruiters.map((r: any, i: number) => (
-              <div key={i} style={css('margin-bottom:13px;')}>
-                <div style={css('display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:5px;')}><span>{r.name}</span><span style={css('font-weight:600; color:#6E6E73;')}>{r.hires} hires</span></div>
-                <div style={css('height:8px; background:#F2F2F7; border-radius:999px; overflow:hidden;')}><div style={{ ...css('height:100%; background:#007AFF; border-radius:999px;'), width: r.pct + '%' }}></div></div>
-              </div>
-            ))}
-          </div>
-          <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px; display:flex; flex-direction:column; align-items:center;')}>
-            <div style={css('font-size:14px; font-weight:650; align-self:flex-start; margin-bottom:8px;')}>Candidate Sources</div>
-            <div style={css('position:relative;')}>{v.sourcesDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:22px; font-weight:700;')}>{v.rep.leads}</div><div style={css('font-size:11px; color:#8E8E93;')}>candidates</div></div></div>
-            <div style={css('display:flex; flex-direction:column; gap:6px; width:100%; margin-top:14px;')}>
-              {v.sources.map((s: any, i: number) => (
-                <div key={i} style={css('display:flex; align-items:center; gap:8px; font-size:12px;')}><span style={{ ...css('width:9px; height:9px; border-radius:3px;'), background: s.color }}></span><span style={css('flex:1; color:#3a3a3c;')}>{s.label}</span><span style={css('font-weight:600; color:#6E6E73;')}>{s.pct}%</span></div>
-              ))}
-            </div>
-          </div>
-          <div style={css('background:#fff; border:1px solid rgba(0,0,0,0.07); border-radius:14px; padding:18px; display:flex; flex-direction:column; align-items:center;')}>
-            <div style={css('font-size:14px; font-weight:650; align-self:flex-start; margin-bottom:8px;')}>Compliance Readiness</div>
-            <div style={css('position:relative; margin-top:6px;')}>{v.complianceDonut}<div style={css('position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;')}><div style={css('font-size:26px; font-weight:700; color:#248A3D;')}>{v.rep.score}%</div><div style={css('font-size:11px; color:#8E8E93;')}>ready</div></div></div>
-            <div style={css('font-size:12.5px; color:#6E6E73; text-align:center; margin-top:14px; line-height:1.5;')}>{v.rep.ready} are<br />fully compliant and ready.</div>
-          </div>
-        </div>
-      </div>
     );
   }
 

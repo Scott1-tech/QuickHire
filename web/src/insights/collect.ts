@@ -9,8 +9,7 @@ import { store as phoneStore, isRcMode } from '../phone/store';
 import { store as esignStore } from '../esign/store';
 import { getStore as commsStore } from '../comms/store';
 import { svc as shellSvc } from '../shell/store';
-import { externalTasks } from '../tasks/bus';
-import { SEED_TASKS } from '../tasks/data';
+import { loadTasks } from '../tasks/persist';
 import { LEAD_STAGE } from '../pipes/stages';
 import { makeDataset, type RawData } from './dataset';
 import { runRules } from './rules';
@@ -19,8 +18,7 @@ import type { Dataset, Issue } from './types';
 import { DAY, HOUR, MIN } from './util';
 
 export function rawFromStores(): RawData {
-  const seen = new Set<string>();
-  const tasks = [...externalTasks(), ...SEED_TASKS].filter((t: any) => t && !seen.has(String(t.id)) && seen.add(String(t.id)));
+  const tasks = loadTasks();
   let phone: Dataset['phone'] = { mode: 'demo', status: 'off' };
   try { phone = isRcMode() ? { mode: 'ringcentral', status: phoneStore.rc.status, error: phoneStore.rc.error } : { mode: 'demo', status: 'off' }; } catch { /* phone unavailable */ }
   return {

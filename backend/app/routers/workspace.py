@@ -1,24 +1,30 @@
 """Sync API: teammates push their changes and pull everyone else's."""
 import json
+import time
 from html import escape
 
 from fastapi import APIRouter, Depends, Request
 
-from .. import messaging
+from .. import automation, config, messaging
 from .. import workspace as ws
 from ..db import async_session
 from ..deps import require_user
 from ..errors import error
 from ..files import file_stream
 from ..esign.engine import EMAIL
-from ..esign.service import shared_view, staff_edit
+from ..esign.service import shared_view, spawn, staff_edit
 from ..models import WsItem
 
 router = APIRouter()
+_ticked = 0.0
 
 
 @router.get("/api/workspace/changes")
 async def pull(since: int = 0, _user=Depends(require_user)):
+    global _ticked
+    if config.SERVERLESS and time.monotonic() - _ticked > 20:
+        _ticked = time.monotonic()  # nothing runs between requests there, so people being online drives it
+        spawn(automation.everything())
     return await ws.changes(max(0, since))
 
 
