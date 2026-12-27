@@ -50,7 +50,7 @@ const { start, setup, PW } = require('./helpers.cjs');
     await b.getByText('Newly Added').first().waitFor(); check('a teammate’s new lead appears by itself', true);
 
     await nav(a, 'Settings'); await a.getByRole('button', { name: 'Companies', exact: true }).click();
-    await a.locator('[data-company="Beta Freight LLC"]').getByRole('button', { name: 'Pause' }).click(); await a.getByRole('dialog').getByRole('button', { name: 'Pause' }).click(); await a.getByText('Paused').waitFor();
+    await a.locator('[data-company="Beta Freight LLC"]').getByRole('button', { name: 'Pause' }).click(); await a.getByRole('dialog').getByRole('button', { name: 'Pause' }).click(); await a.getByText('Paused', { exact: true }).waitFor();
     check('a paused company is locked out', (await b.evaluate(async () => (await fetch('/api/workspace/changes')).status)) === 401);
     const phone = await t.person({ width: 390, height: 800 }); await phone.goto(url + '/app/'); await phone.locator('input[type=email]').fill('bob@beta.example'); await phone.locator('input[type=password]').fill(PW); await phone.keyboard.press('Enter');
     await phone.getByText('paused', { exact: false }).waitFor(); check('and is told why', true); await shot(phone, 'paused');
