@@ -1,5 +1,6 @@
 import * as live from './live';
 import { COMPANY, session } from './shell/session';
+import { settingsKey, settingsSection, settingsSections } from './shell/settingsNav';
 import { remind as remindSigner, missedNote } from './esign/remote';
 import { stageTitle } from './pipes/config';
 import { fmtDay } from './pipes/lifecycle';
@@ -7,7 +8,7 @@ import React from 'react';
 import {
   CARRIERS, CARRIER_LIST, TASKS, DRIVERS_TBL, TRUCKS_TBL, CANDS, STAGES, STAGE_TITLES,
   STAGE_DOT, THREADS, TEMPLATES, PACKAGES, AGREEMENTS, COMP_ROWS, INTEGRATIONS,
-  SETTINGS_NAV, AVATAR_COLORS, ICONS,
+  AVATAR_COLORS, ICONS,
 } from './data';
 import { svc as hireSvc, store as hireStore } from './hire/store';
 import { ShortcutEngine, GO_KEYS } from './shell/shortcuts';
@@ -44,7 +45,6 @@ export class QuickHireLogic extends React.Component<any, any> {
   AGREEMENTS = AGREEMENTS;
   COMP_ROWS = COMP_ROWS;
   INTEGRATIONS = INTEGRATIONS;
-  SETTINGS_NAV = SETTINGS_NAV;
   AVATAR_COLORS = AVATAR_COLORS;
   ICONS = ICONS;
 
@@ -169,6 +169,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       this.setState((s: any) => ({ page: 'pipelines', pipesFocus: page === 'recruiting' ? 'leads' : 'hiring', pipesNonce: (s.pipesNonce || 0) + 1, paletteOpen: false }));
       return;
     }
+    if (page === 'integrations' && session) { this.go('settings:connections'); return; }
     if (page === 'pipelines') { this.setState({ page, pipesFocus: null, paletteOpen: false }); return; }
     this.setState({ page, paletteOpen: false });
   }
@@ -278,7 +279,8 @@ export class QuickHireLogic extends React.Component<any, any> {
       ['dashboard', 'Dashboard', 'dashboard'], ['pipelines', 'Pipelines', 'funnel'], ['drivers', 'Drivers', 'drivers'],
       ['compliance', 'Compliance', 'compliance'], ['docusign', 'e-Signature', 'docusign'],
       ['messages', 'Messages', 'messages'], ['calls', 'Calls', 'phone'], ['anna', 'Anna', 'spark'], ['tasks', 'Tasks', 'tasks'], ['insights', 'Insights', 'insights'], ['reports', 'Reports', 'reports'],
-      ['integrations', 'Integrations', 'wand'], ['settings', 'Settings', 'settings'],
+      // a real workspace has its connections in Settings
+      ...(session ? [] : [['integrations', 'Integrations', 'wand']]), ['settings', 'Settings', 'settings'],
     ];
     const pageGroup = ['profile', 'pipeline', 'recruiting'].includes(S.page) ? 'pipelines' : S.page;
     const badges: Record<string, string> = session ? live.badges() : { compliance: '4', messages: '2', docusign: '5' };
@@ -512,8 +514,8 @@ export class QuickHireLogic extends React.Component<any, any> {
     }
 
     if (isSettings) {
-      out.settingsNav = this.SETTINGS_NAV.map((l: string) => { const k = l.toLowerCase().replace(/[^a-z]/g, ''); const active = S.settingsSection === k; return { label: l, active, onClick: () => this.setState({ settingsSection: k }), style: { display: 'block', width: '100%', textAlign: 'left', padding: '9px 10px', marginBottom: '2px', fontSize: '13.5px', fontWeight: active ? 600 : 500, borderRadius: '8px', border: 'none', cursor: 'pointer', background: active ? 'rgba(0,122,255,0.10)' : 'transparent', color: active ? '#007AFF' : '#3a3a3c' } }; });
-      const sec = S.settingsSection;
+      out.settingsNav = settingsSections.map((l: string) => { const k = settingsKey(l); const active = settingsSection(S.settingsSection) === k; return { label: l, active, onClick: () => this.setState({ settingsSection: k }), style: { display: 'block', width: '100%', textAlign: 'left', padding: '9px 10px', marginBottom: '2px', fontSize: '13.5px', fontWeight: active ? 600 : 500, borderRadius: '8px', border: 'none', cursor: 'pointer', background: active ? 'rgba(0,122,255,0.10)' : 'transparent', color: active ? '#007AFF' : '#3a3a3c' } }; });
+      const sec = settingsSection(S.settingsSection);
       out.setIntegrations = sec === 'integrations';
       out.setGeneric = sec !== 'integrations';
       out.integrations = this.integrationsVM();

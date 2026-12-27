@@ -5,6 +5,8 @@ import re
 
 import httpx
 
+from .. import connections
+
 API_URL = "https://api.anthropic.com/v1/messages"
 
 MODELS = {
@@ -16,7 +18,7 @@ _JSON_RE = re.compile(r"\{[\s\S]*\}|\[[\s\S]*\]")
 
 
 def anna_configured(api_key: str | None = None) -> bool:
-    return bool(api_key if api_key is not None else os.environ.get("ANTHROPIC_API_KEY"))
+    return bool(api_key if api_key is not None else connections.get("ANTHROPIC_API_KEY"))
 
 
 async def call_claude(
@@ -29,7 +31,7 @@ async def call_claude(
     cache_system: bool = False,
     tools=None,
 ) -> dict:
-    key = api_key if api_key is not None else os.environ.get("ANTHROPIC_API_KEY")
+    key = api_key if api_key is not None else connections.get("ANTHROPIC_API_KEY")
     if not key:
         raise RuntimeError("ANTHROPIC_API_KEY not configured")
 

@@ -20,9 +20,6 @@ RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 EMAIL_FROM = os.environ.get("EMAIL_FROM") or os.environ.get("SMTP_FROM") or f"{COMPANY_NAME} <onboarding@resend.dev>"
 REPLY_TO_EMAIL = os.environ.get("REPLY_TO_EMAIL", "")
 SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "safety@ncxpress.com")
-TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "")
-TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "")
-TWILIO_FROM = os.environ.get("TWILIO_FROM", "")
 LINK_TTL_DAYS = int(os.environ.get("LINK_TTL_DAYS", "14"))
 
 NOTIFY_EMAIL = os.environ.get("NOTIFY_EMAIL", "")
@@ -65,7 +62,9 @@ def email_enabled() -> bool:
 
 
 def sms_enabled() -> bool:
-    return bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM)
+    """The current company can text with Twilio."""
+    from . import connections
+    return connections.has("twilio")
 
 # E-sign: address of an RFC 3161 timestamp service that vouches for signing times
 ESIGN_TSA_URL = os.environ.get("ESIGN_TSA_URL", "")

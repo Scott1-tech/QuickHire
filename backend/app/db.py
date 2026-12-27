@@ -1,19 +1,16 @@
-"""Async SQLAlchemy engine + session factory and table bootstrap.
+"""Database engine, sessions, and the rule that keeps companies apart.
 
-The original app stored everything as nested JSON. To stay faithful to those
-shapes (the frontend consumes them verbatim) each entity is one row with a
-JSONB ``data`` column holding the full record, plus a couple of indexed
-columns (``id``, ``token``) used for lookups. This keeps the data layer a thin
-mirror of the old ``readAll()/upsert()`` helpers while running on Postgres.
+Every query on a company's table is limited to the current company here, in one
+place, and every new row is stamped with it. See app/tenancy.py.
 """
 import os
 from uuid import uuid4
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, Session, with_loader_criteria
 
-from . import config
+from . import config, tenancy
 
 
 class Base(DeclarativeBase):
@@ -51,9 +48,43 @@ if config.DATABASE_IS_SQLITE:
 async_session = async_sessionmaker(engine, expire_on_commit=False)
 
 
-async def init_db() -> None:
-    # Import models so they register on Base.metadata before create_all.
-    from . import models  # noqa: F401
+# ── one company at a time ────────────────────────────────────────────────────
+ALL_COMPANIES = {"all_companies": True}
 
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+
+@event.listens_for(Session, "do_orm_execute")
+def _only_this_company(state) -> None:
+    from .models import Owned
+    if state.is_column_load or state.is_relationship_load or state.execution_options.get("all_companies"):
+        return
+    if not (state.is_select or state.is_update or state.is_delete):
+        return
+    org = tenancy.current_or_none()
+    if org is None and any(issubclass(m.class_, Owned) for m in state.all_mappers):
+        raise tenancy.NoCompany("A company's data was read without saying whose")
+    org = org or ""  # a query we could not look into finds nothing
+    state.statement = state.statement.options(with_loader_criteria(Owned, lambda cls: cls.org_id == org, include_aliases=True))
+
+
+@event.listens_for(Session, "before_flush")
+def _stamp_company(session, _context, _instances) -> None:
+    from .models import Owned
+    for row in session.new:
+        if isinstance(row, Owned):
+            if row.org_id is None:
+                row.org_id = tenancy.current()
+            elif row.org_id != tenancy.current():
+                raise tenancy.NoCompany("A row was written for another company")
+    for row in session.dirty:
+        if isinstance(row, Owned) and row.org_id != tenancy.current():
+            raise tenancy.NoCompany("A row of another company was changed")
+
+
+async def one(s, model, *key, lock: bool = False):
+    """The current company's row with this id. ``lock`` keeps others from changing it until commit."""
+    return await s.get(model, (tenancy.current(), *key), with_for_update=lock or None, populate_existing=lock)
+
+
+async def init_db() -> None:
+    from . import migrate
+    await migrate.run(engine)

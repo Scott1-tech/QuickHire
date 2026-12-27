@@ -8,6 +8,7 @@ import re
 import httpx
 
 from . import config
+from .anna_settings import env_key
 
 _ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 _JSON_RE = re.compile(r"\{[\s\S]*\}")
@@ -20,7 +21,7 @@ async def _anthropic(model: str, max_tokens: int, messages: list, system: str | 
     async with httpx.AsyncClient(timeout=60) as client:
         res = await client.post(
             _ANTHROPIC_URL,
-            headers={"x-api-key": config.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "Content-Type": "application/json"},
+            headers={"x-api-key": env_key(), "anthropic-version": "2023-06-01", "Content-Type": "application/json"},
             json=body,
         )
     if not res.is_success:
@@ -31,7 +32,7 @@ async def _anthropic(model: str, max_tokens: int, messages: list, system: str | 
 
 
 async def call_molly(step_def: dict, step_state: dict, candidate_name: str) -> dict:
-    if not config.ANTHROPIC_API_KEY:
+    if not env_key():
         raise RuntimeError("ANTHROPIC_API_KEY not configured")
     prompt = (
         "You are Molly, an AI hiring compliance assistant for a CDL trucking company.\n"

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from .. import anna, config
+from .. import anna, config, tenancy
 from ..anna_settings import (
     anthropic_key,
     clear_settings,
@@ -154,10 +154,11 @@ async def anna_scan(request: Request):
     body = await request.json()
     if not body.get("dataUrl"):
         raise error(400, "dataUrl is required.")
-    if not config.ANTHROPIC_API_KEY:
-        raise error(503, "Document scanning requires ANTHROPIC_API_KEY.")
+    key = await anthropic_key()
+    if not key:
+        raise error(503, "Reading documents needs an Anthropic key. Add it in Anna's settings.")
     try:
-        return await anna.extract_from_document({"dataUrl": body.get("dataUrl"), "docType": body.get("docType"), "apiKey": config.ANTHROPIC_API_KEY})
+        return await anna.extract_from_document({"dataUrl": body.get("dataUrl"), "docType": body.get("docType"), "apiKey": key})
     except Exception as e:  # noqa: BLE001
         raise error(502, str(e))
 
@@ -387,7 +388,7 @@ async def anna_packet(pid: str, request: Request):
     review = p.get("review") or {}
     packet = {
         "generatedAt": _now(),
-        "company": config.COMPANY_NAME,
+        "company": tenancy.company_name(),
         "driver": p.get("driver"),
         "selectedCarrier": p.get("carrier"),
         "recommendations": p.get("recommendations"),
@@ -469,7 +470,7 @@ async def anna_compliance(pid: str, request: Request):
             carrier={"id": carrier["id"], "name": carrier["name"], "requirements": carrier.get("structuredRequirements") or {}},
             driver=p["driver"],
             records=records,
-            opts={**(await _anna_opts()), "narrate": bool(config.ANTHROPIC_API_KEY)},
+            opts={**(await _anna_opts()), "narrate": bool(await anthropic_key())},
         )
         p["compliance"] = compliance
         src_label = ", ".join(f"{sx['type']}:{'sim' if sx.get('simulated') else 'live'}" for sx in (p.get("complianceSources") or []))

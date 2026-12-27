@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import automation, config, lead_board
+from . import automation, companies, config, lead_board, tenancy
 from .db import init_db
 from .esign.service import housekeeping_loop, settle
 from .routers import anna as anna_router
@@ -22,6 +22,7 @@ from .routers import auth as auth_router
 from .routers import calls as calls_router
 from .routers import candidates as candidates_router
 from .routers import carriers as carriers_router
+from .routers import company as company_router
 from .routers import config as config_router
 from .routers import cron as cron_router
 from .routers import docusign as docusign_router
@@ -31,6 +32,12 @@ from .routers import insights as insights_router
 from .routers import leads as leads_router
 from .routers import misc as misc_router
 from .routers import workspace as workspace_router
+
+
+async def _publish_waiting() -> None:
+    for org in await companies.active():
+        async with companies.working_for(org):
+            await lead_board.publish_waiting()
 
 
 async def _init_db_with_retry() -> None:
@@ -45,7 +52,7 @@ async def _init_db_with_retry() -> None:
     """
     for attempt in range(1, 6):
         try:
-            await asyncio.wait_for(init_db(), timeout=15)
+            await asyncio.wait_for(init_db(), timeout=600 if not config.DATABASE_IS_SQLITE else 60)
             print("Database initialized.")
             break
         except Exception as e:  # noqa: BLE001
@@ -57,7 +64,7 @@ async def _init_db_with_retry() -> None:
               "Check DATABASE_URL points to a reachable Postgres; DB-backed API calls will fail until it recovers.")
         return
     try:
-        await lead_board.publish_waiting()
+        await _publish_waiting()
     except Exception as e:  # noqa: BLE001
         print(f"WARNING: waiting leads could not be added to the pipeline: {e}")
 
@@ -75,7 +82,8 @@ async def lifespan(app: FastAPI):
     if not config.ADMIN_PASSWORD:
         print("WARNING: ADMIN_PASSWORD not set — whoever opens the app first can create the owner account.")
     print(f"Email: {'Resend' if config.RESEND_API_KEY else ('SMTP fallback' if config.SMTP_HOST else 'NOT configured (links shown in dashboard)')}")
-    print(f"SMS:   {'Twilio' if config.sms_enabled() else 'NOT configured'}")
+    with tenancy.acting_as(tenancy.HOME):
+        print(f"SMS:   {'Twilio' if config.sms_enabled() else 'NOT configured'}")
     if not config.ANTHROPIC_API_KEY:
         print("NOTE: ANTHROPIC_API_KEY not set — Molly AI disabled; Anna runs in deterministic mode.")
     print(f"Link TTL: {config.LINK_TTL_DAYS} days")
@@ -125,6 +133,7 @@ async def http_exception_handler(request, exc: StarletteHTTPException):
 
 # ── API routers (registered before static so they take precedence) ───────────
 app.include_router(auth_router.router)
+app.include_router(company_router.router)
 app.include_router(workspace_router.router)
 app.include_router(esign_router.router)
 app.include_router(cron_router.router)

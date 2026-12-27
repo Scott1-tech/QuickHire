@@ -12,9 +12,9 @@ const ROLE: Record<string, string> = { owner: 'Owner', manager: 'Manager', recru
 const roles = () => Object.entries(ROLE).filter(([k]) => k !== 'owner' || MY_ROLE === 'owner').map(([value, label]) => ({ value, label }));
 const card: React.CSSProperties = { background: '#fff', border: `1px solid ${T.border}`, borderRadius: 14, overflow: 'hidden', marginBottom: 18 };
 
-export function LinkBox({ link }: { link: string }) {
+export function LinkBox({ link, label = 'Invitation link' }: { link: string; label?: string }) {
   const [ok, setOk] = React.useState(false);
-  return <div style={{ display: 'flex', gap: 8 }}><Input readOnly value={link} aria-label="Invitation link" data-testid="invite-link" onFocus={(e: any) => e.target.select()} style={{ flex: 1 }} /><SmallBtn icon={ok ? 'check' : 'copy'} label={ok ? 'Copied' : 'Copy'} onClick={() => { void navigator.clipboard?.writeText(link).then(() => setOk(true)); }} style={{ height: 38 }} /></div>;
+  return <div style={{ display: 'flex', gap: 8 }}><Input readOnly value={link} aria-label={label} data-testid="invite-link" onFocus={(e: any) => e.target.select()} style={{ flex: 1 }} /><SmallBtn icon={ok ? 'check' : 'copy'} label={ok ? 'Copied' : 'Copy'} onClick={() => { void navigator.clipboard?.writeText(link).then(() => setOk(true)); }} style={{ height: 38 }} /></div>;
 }
 
 function Invite({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -63,7 +63,7 @@ export function TeamPanel() {
       </div>; })}</section>
     <section style={{ ...card, padding: '4px 18px' }}>
       <SettingRow label="Your password" desc={`Signed in as ${session!.user.email}`}><SmallBtn label="Change password" onClick={() => setModal('password')} /></SettingRow>
-      <SettingRow label="Email and text messages" desc={`Email is ${session!.email ? 'connected' : 'not connected'}. Texting is ${session!.sms ? 'connected' : 'not connected'}. The person who runs your server sets these up.`}><Icon name={session!.email && session!.sms ? 'checkCircle' : 'alert'} size={18} /></SettingRow>
+      <SettingRow label="Email and text messages" desc={`Email is ${session!.email ? 'connected' : 'not connected'}. Texting is ${session!.sms ? 'connected' : 'not connected'}. Texting is set up in Connections, email by the person who runs the server.`}><Icon name={session!.email && session!.sms ? 'checkCircle' : 'alert'} size={18} /></SettingRow>
     </section>
     {modal === 'invite' && <Invite onClose={() => setModal(null)} onDone={() => void refresh()} />}{modal === 'password' && <Password onClose={() => setModal(null)} />}
     {link && <Modal title={`Link for ${link.who}`} subtitle="Email isn’t connected on the server yet." width={480} onClose={() => setLink(null)}><LinkBox link={link.link} /></Modal>}

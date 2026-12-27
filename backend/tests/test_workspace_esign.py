@@ -14,24 +14,16 @@ from app import accounts, config, messaging
 from app.esign import engine, service
 from app.main import app
 from app.routers import auth as auth_routes
+from tests.conftest import as_home, wipe
 
 PW = "correct horse battery"
 
 
 @pytest.fixture(scope="module", autouse=True)
 def schema():
-    from sqlalchemy import create_engine
-
-    from app.db import Base
-    eng = create_engine(config.DATABASE_URL.replace("+aiosqlite", ""))
-    Base.metadata.create_all(eng)
+    wipe()
     yield
-    # Leave the shared test database account-free: other suites expect it open.
-    with eng.begin() as c:
-        for t in ("users", "auth_sessions"):
-            c.exec_driver_sql(f"DELETE FROM {t}")
-    accounts._has_users = False
-    eng.dispose()
+    wipe()
 
 
 @pytest.fixture(autouse=True)
@@ -306,12 +298,12 @@ def test_expiry_and_automatic_reminders(owner, outbox):
         async with service.edit("env_exp", "t") as env:
             env.update(kw)
         await service.housekeeping()
-    owner.portal.call(lambda: age(sentAt=engine.in_days(-3)))
+    owner.portal.call(lambda: as_home(age)(sentAt=engine.in_days(-3)))
     assert outbox[-1]["subject"].startswith("Reminder:")
     n = len(outbox)
     owner.portal.call(service.housekeeping)
     assert len(outbox) == n  # not again until two more days pass
-    owner.portal.call(lambda: age(expiresAt=engine.in_days(-1)))
+    owner.portal.call(lambda: as_home(age)(expiresAt=engine.in_days(-1)))
     assert owner.get(f"/api/sign/{link_in(outbox[0])}").json()["needs"] == ["code"]
     assert owner.post("/api/esign/envelopes/env_exp/remind").status_code == 409
 
@@ -333,7 +325,7 @@ def test_formula(expr, want):
 def test_inbound_texts_need_twilios_signature(owner, monkeypatch):
     import hashlib
     import hmac
-    monkeypatch.setattr(config, "TWILIO_AUTH_TOKEN", "tok")
+    monkeypatch.setenv("TWILIO_AUTH_TOKEN", "tok")
     form = {"From": "+19725550142", "To": "+12145550100", "Body": "I can start Monday", "MessageSid": "SM1"}
     texts = lambda: [i["data"]["body"] for i in owner.get("/api/workspace/changes?since=0").json()["items"] if i["c"] == "comms.messages"]  # noqa: E731
     assert owner.post("/api/twilio/inbound", data=form, headers={"X-Twilio-Signature": "forged"}).status_code == 200 and texts() == []

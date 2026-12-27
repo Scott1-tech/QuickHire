@@ -107,6 +107,32 @@ candidate — no manual matching.
   Campaign before it will reliably deliver business SMS to US numbers. Complete this in
   the Twilio console — flagging it since delivery may be blocked/throttled until done.
 
+## Several companies on one server
+
+Every company has its own workspace, team, phone numbers and lead sources. The first
+account you create belongs to the company that runs the server. Its owners see
+**Settings → Companies**, where they add a company and invite its owner. They cannot
+see inside another company's workspace.
+
+How the separation works (`backend/app/tenancy.py`, `backend/app/db.py`):
+
+- Every table with company data has an `org_id`. One listener adds it to every query and
+  stamps it on every new row, so a route cannot forget it. Code that has not said which
+  company it works for gets an error instead of data.
+- `backend/tests/test_companies.py` fills one company with data, opens every page as
+  another, and fails if anything shows.
+- Webhooks have an address per company (`/api/in/<key>/…`, shown in **Settings →
+  Connections**). The older addresses still work for the company that runs the server.
+- Keys entered in Connections are encrypted with `SECRET_KEY`.
+
+Upgrading from a single-company version happens by itself at the first start: the data is
+copied into the new tables, and the old tables are left as they were.
+
+Leads and drivers live in the `people` table. What screens search and count by (stage,
+owner, next step, phone…) is copied into indexed columns on every save
+(`backend/app/people.py`). To run the backend tests against Postgres as well, set
+`TEST_DATABASE_URL` to an empty database. `web/e2e/` holds the browser tests.
+
 ## Environment variables
 
 See [`.env.example`](./.env.example). Key ones:

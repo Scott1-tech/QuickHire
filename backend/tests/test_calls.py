@@ -6,14 +6,14 @@ from app import ringcentral
 from app.calls import from_log, stopped_numbers, us_number
 from app.deps import require_user
 from app.routers import calls as calls_router
-from tests.test_leads import _create_schema  # noqa: F401
+from tests.conftest import as_home, signed_in
 
 
 @pytest.fixture
 def client():
     from app.main import app
 
-    app.dependency_overrides[require_user] = lambda: None
+    app.dependency_overrides[require_user] = signed_in
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.pop(require_user)
@@ -40,8 +40,8 @@ def live(monkeypatch, client):
 
     monkeypatch.setattr(ringcentral, "is_configured", lambda: True)
     monkeypatch.setattr(ringcentral, "_api", api)
-    calls_router._cache.update(at=0.0, calls=[], voicemails=[], error="")
-    calls_router._texts.update(at=0.0, items=[])
+    calls_router._all_calls.clear()
+    calls_router._all_texts.clear()
     return fake
 
 
@@ -61,7 +61,7 @@ def test_history_reports_ringcentral_trouble_and_needs_login(client, live):
     assert (got["voicemails"][0]["durationSec"], got["voicemails"][0]["unread"]) == (12, True)
     client.app.dependency_overrides.pop(require_user)
     assert client.get("/api/calls").status_code == 401
-    client.app.dependency_overrides[require_user] = lambda: None
+    client.app.dependency_overrides[require_user] = signed_in
 
 
 def test_audio_never_leaves_ringcentral(client, live):
@@ -115,6 +115,6 @@ def test_texts_respect_do_not_contact(client, live):
             await ws.write(s, "recruit.leads", "dnc-lead", {"id": "dnc-lead", "phone": "(512) 555-0666", "consent": {"doNotContact": True}}, "t")
             await s.commit()
 
-    client.portal.call(opt_out)
+    client.portal.call(as_home(opt_out))
     assert client.post("/api/calls/texts", json={"to": "512-555-0666", "text": "hi"}).json()["reason"] == "do_not_contact"
     assert live.sent == []

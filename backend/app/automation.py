@@ -13,57 +13,40 @@ import time
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 
-from . import accounts, config, lead_board, messaging, store
+from . import accounts, companies, config, lead_board, messaging, people, store, tenancy
 from . import workspace as ws
-from .db import async_session
+from .db import ALL_COMPANIES, async_session, one
 from .definitions import now_iso
-from .esign.engine import IN_FLIGHT, parse
-from .models import AutomationRule, AutomationRun, WsItem
+from .esign.engine import IN_FLIGHT
+from .models import AutomationRule, AutomationRun, EsignEnvelope, Paper, Person
+from .people import CLOSED, DRIVERS, LEADS, contact_at, place
+from .people import ts as _ts
 
-LEADS, DRIVERS, ENVELOPES, TASKS = "recruit.leads", "hire.drivers", "esign.envelopes", "tasks.items"
+ENVELOPES, TASKS = "esign.envelopes", "tasks.items"
 EVENTS = {"enter", "created", "signed", "declined"}
 TIMED = {"stuck", "quiet", "expiring", "unsigned"}
 ON_ENVELOPE = {"signed", "declined", "unsigned"}
 ACTIONS = {"task", "text", "email", "assign", "sign"}
 CONTACTING = {"text", "email", "sign"}
-CLOSED = {"Not qualified", "Moved to Hiring", "Archived", "Withdrawn / Rejected", "Quit / Terminated", "Do not rehire"}
 WORDS = {"first", "name", "recruiter", "company", "stage"}
 UNDO_SECONDS = 60
 LOOP_SECONDS = 20
 FRESH = 24 * 3600  # older changes come from an import or a long offline spell, not from someone working
 STALE = 600
-SCAN_EVERY, SCAN_LIMIT, BATCH = 300, 300, 40
+SCAN_EVERY, PAGE, PAGES = 300, 300, 20
+LATE = 600  # look back this far each time, for records that were still being saved
+BATCH, AT_ONCE, BUDGET = 80, 8, 15  # runs read at a time, done side by side, and seconds spent per round
 TEXT_HOURS = (8, 21)
 _scanned = 0.0
 _ticking = asyncio.Lock()
 
 
 # ── reading records ──────────────────────────────────────────────────────────
-def _ts(iso) -> float:
-    d = parse(iso) if iso else None
-    return d.timestamp() if d else 0.0
-
-
-def place(collection: str, d: dict) -> tuple[str, str, str]:
-    """(pipeline, stage, in it since) of a lead or driver."""
-    if collection == LEADS:
-        return d.get("funnel") or "leads", d.get("stageName") or "", d.get("stageSince") or ""
-    if d.get("lifecycle") == "active":
-        return "active", d.get("activeStage") or "", d.get("activeSince") or ""
-    if d.get("lifecycle") == "inactive":
-        return "inactive", d.get("inactiveStage") or "", d.get("inactiveStageSince") or ""
-    return "hiring", d.get("stage") or "", d.get("stageSince") or ""
-
-
 def _live(d: dict | None) -> bool:
     return bool(d) and not d.get("archived") and not d.get("example") and not d.get("convertedTo")
-
-
-def _last_contact(d: dict) -> float:
-    seen = [_ts(a.get("at")) for a in d.get("activities") or [] if a.get("type") in ("comm", "call", "text", "email", "anna")]
-    return max([*seen, _ts(d.get("lastContactAt")), _ts(d.get("createdAt") or d.get("appliedAt"))], default=0.0)
 
 
 def _expiring(d: dict, name: str) -> list[tuple[str, float]]:
@@ -158,16 +141,17 @@ def _out(r: AutomationRule) -> dict:
 async def save_rule(rid: str, raw: dict, by: str) -> dict:
     data, enabled = clean(raw), raw.get("enabled") is not False
     async with async_session() as s:
-        row = await s.get(AutomationRule, rid)
+        row = await one(s, AutomationRule, rid)
         old = row.data if row else {}
         restarted = not row or (enabled and not row.enabled) or old.get("when") != data["when"]
         data.update(createdBy=old.get("createdBy") or by, createdAt=old.get("createdAt") or now_iso(), updatedBy=by, updatedAt=now_iso(),
                     activeFrom=time.time() if restarted else old.get("activeFrom", 0))
-        if row:
-            row.data, row.enabled = data, enabled
-        else:
-            row = AutomationRule(id=rid, data=data, enabled=enabled)
+        if not row:
+            row = AutomationRule(id=rid)
             s.add(row)
+        if restarted or (data["existing"] and not old.get("existing")):
+            row.scanned, row.scanned_id = 0 if data["existing"] else data["activeFrom"], ""
+        row.data, row.enabled = data, enabled
         await s.commit()
         return _out(row)
 
@@ -185,18 +169,17 @@ async def _enabled(s) -> list[dict]:
 
 # ── noticing ─────────────────────────────────────────────────────────────────
 async def _queue(s, rule: dict, collection: str, iid: str, d: dict, occasion: str, note: str = "") -> int:
+    insert = (sqlite if config.DATABASE_IS_SQLITE else postgresql).insert
     new = 0
     for i, action in enumerate(rule["actions"]):
         key = hashlib.sha256(f"{rule['id']}|{collection}|{iid}|{occasion}|{i}".encode()).hexdigest()[:40]
-        if await s.get(AutomationRun, key):
-            continue
         # leave time to undo a move; a new lead can be shared out at once
         hold = 0 if rule["when"]["type"] != "enter" and action["do"] in ("task", "assign") else UNDO_SECONDS
         t = time.time()
-        s.add(AutomationRun(id=key, rule_id=rule["id"], status="waiting", due=t + max(hold, rule.get("wait", 0) * 60), updated=t, data={
+        done = await s.execute(insert(AutomationRun).values(org_id=tenancy.current(), id=key, rule_id=rule["id"], status="waiting", due=t + max(hold, rule.get("wait", 0) * 60), updated=t, data={
             "rule": rule["name"], "c": collection, "record": iid, "name": d.get("name") or d.get("driverName") or d.get("title") or "", "do": action["do"],
-            "occasion": occasion, "note": note, "at": now_iso()}))
-        new += 1
+            "occasion": occasion, "note": note, "at": now_iso()}).on_conflict_do_nothing())
+        new += done.rowcount or 0
     return new
 
 
@@ -217,12 +200,20 @@ async def observe(s, collection: str, iid: str, before: dict | None, after: dict
         return
     pipe, stage, since = place(collection, after)
     entered = not before or place(collection, before)[:2] != (pipe, stage)
-    if not entered:
-        return
-    created = _ts(after.get("createdAt") or after.get("appliedAt"))
+    created, t = _ts(after.get("createdAt") or after.get("appliedAt")), time.time()
     for rule in await _enabled(s):
         w = rule["when"]
-        if w["type"] not in ("enter", "created") or w["pipe"] != pipe:
+        if w["type"] in ON_ENVELOPE or w["pipe"] != pipe:
+            continue
+        if w["type"] in TIMED:
+            # someone just entered a date that is already due; the scan has gone past it
+            if before or created >= t - FRESH:
+                was = {m[0] for m in _matches(rule, collection, iid, before, t)} if before else set()
+                for occasion, _since, note in _matches(rule, collection, iid, after, t):
+                    if occasion not in was and (before or w["type"] == "expiring"):
+                        await _queue(s, rule, collection, iid, after, occasion, note)
+            continue
+        if not entered:
             continue
         start = max(rule.get("activeFrom", 0) - 120, time.time() - FRESH)
         if w["type"] == "enter" and w["stage"] == stage and _ts(since) >= start:
@@ -249,35 +240,81 @@ def _matches(rule: dict, collection: str, iid: str, d: dict, t: float) -> list[t
         return []
     if kind == "stuck" and (not w["stage"] or w["stage"] == stage) and _ts(since) and _ts(since) + days <= t:
         return [(f"stuck:{stage}:{since}", _ts(since) + days, "")]
-    if kind == "quiet" and (last := _last_contact(d)) and last + days <= t:
+    if kind == "quiet" and (last := contact_at(d)) and last + days <= t:
         return [(f"quiet:{int(last)}", last + days, "")]
     if kind == "expiring":
         return [(f"expiring:{name}:{int(exp)}", exp - days, f"{name} expires {datetime.fromtimestamp(exp, timezone.utc):%b %-d, %Y}") for name, exp in _expiring(d, w["doc"]) if exp - days <= t < exp]
     return []
 
 
-async def matching(rule: dict) -> list[tuple[str, str, dict, tuple[str, float, str]]]:
-    """Everyone a time-based rule applies to at this moment."""
-    cols = (ENVELOPES,) if rule["when"]["type"] in ON_ENVELOPE else (LEADS, DRIVERS)
+def _due(rule: dict, lo: float, hi: float):
+    """(query, column) for what this rule waits for, coming due after ``lo`` and up to ``hi``.
+
+    Each kind reads a small stretch of one index, however many people there are.
+    """
+    w, days = rule["when"], rule["when"]["days"] * 86400
+    kind = w["type"]
+    if kind == "unsigned":
+        col, move = EsignEnvelope.sent, -days
+        q = select(EsignEnvelope).where(EsignEnvelope.open, col > 0)
+    elif kind == "expiring":
+        col, move = Paper.exp, days
+        q = select(Paper).where(Paper.pipe == w["pipe"], col > time.time(), *([Paper.name == w["doc"]] if w["doc"] else []))
+    else:
+        col, move = (Person.since if kind == "stuck" else Person.contact), -days
+        stage = Person.stage == w["stage"] if kind == "stuck" and w["stage"] else Person.stage.not_in(CLOSED)
+        q = select(Person).where(Person.live, Person.example.is_(False), Person.pipe == w["pipe"], stage, col > 0)
+    return q.where(col > lo + move, col <= hi + move), col, move
+
+
+def _name(row) -> str:
+    return f"{row.person_id}|{row.key}" if isinstance(row, Paper) else row.id
+
+
+async def _read(s, rows: list) -> list[tuple[str, str, dict]]:
+    """The records behind what ``_due`` found."""
+    if rows and isinstance(rows[0], Paper):
+        found = {p.id: p.data for p in (await s.execute(select(Person).where(Person.collection == DRIVERS, Person.id.in_({r.person_id for r in rows})))).scalars()}
+        return [(DRIVERS, r.person_id, found.get(r.person_id) or {}) for r in rows]
+    return [(ENVELOPES if isinstance(r, EsignEnvelope) else r.collection, r.id, r.data or {}) for r in rows]
+
+
+async def reach(rule: dict) -> tuple[int, list[str]]:
+    """How many a time-based rule applies to right now, and the first few names."""
+    q, col, _ = _due(rule, 0 if rule["when"]["type"] != "expiring" else time.time() - rule["when"]["days"] * 86400, time.time())
     async with async_session() as s:
-        rows = (await s.execute(select(WsItem).where(WsItem.collection.in_(cols), WsItem.deleted.is_(False)))).scalars().all()
-    t = time.time()
-    return [(r.collection, r.id, r.data, m) for r in rows if r.data for m in _matches(rule, r.collection, r.id, r.data, t)]
+        n = (await s.execute(select(func.count()).select_from(q.subquery()))).scalar() or 0
+        first = await _read(s, list((await s.execute(q.order_by(col).limit(5))).scalars()))
+    return n, [d.get("name") or d.get("driverName") or d.get("title") or "" for _, _, d in first]
 
 
 async def scan() -> None:
+    """Queue what has come due since last time, for each time-based rule of this company."""
     async with async_session() as s:
-        rules = [r for r in await _enabled(s) if r["when"]["type"] in TIMED]
-    for rule in rules:
-        due = [m for m in await matching(rule) if rule.get("existing") or m[3][1] >= rule.get("activeFrom", 0)]
-        async with ws.LOCK, async_session() as s:
-            await ws.hold(s)
-            new = 0
-            for collection, iid, d, (occasion, _since, note) in due:
-                new += await _queue(s, rule, collection, iid, d, occasion, note)
-                if new >= SCAN_LIMIT:
+        rules = [(r.id, _out(r)) for r in (await s.execute(select(AutomationRule).where(AutomationRule.enabled))).scalars() if r.data["when"]["type"] in TIMED]
+    for rid, rule in rules:
+        for _ in range(PAGES):
+            async with ws.writing() as s:
+                await people.only_one(s, f"scan:{rid}")  # another copy of the app may be at it
+                row = await one(s, AutomationRule, rid, lock=True)
+                if not row or not row.enabled:
                     break
-            await s.commit()
+                now, last = time.time(), row.scanned_id
+                q, col, move = _due(rule, row.scanned if last else max(0.0, row.scanned - LATE) if row.scanned else -1e12, now)
+                key = Paper.person_id + "|" + Paper.key if rule["when"]["type"] == "expiring" else EsignEnvelope.id if rule["when"]["type"] == "unsigned" else Person.id
+                if last:  # go on exactly where the last page stopped
+                    q, col, move = _due(rule, -1e12, now)
+                    q = q.where(or_(col > row.scanned + move, and_(col == row.scanned + move, key > last)))
+                rows = list((await s.execute(q.order_by(col, key).limit(PAGE))).scalars())
+                for collection, iid, d in {(c, i): (c, i, d) for c, i, d in await _read(s, rows)}.values():
+                    for occasion, _since, note in _matches(rule, collection, iid, d, now):
+                        await _queue(s, rule, collection, iid, d, occasion, note)
+                full = len(rows) == PAGE
+                row.scanned = getattr(rows[-1], col.key) - move if full else now
+                row.scanned_id = _name(rows[-1]) if full else ""
+                await s.commit()
+            if not full:
+                break
 
 
 # ── doing ────────────────────────────────────────────────────────────────────
@@ -296,7 +333,7 @@ class Later(Exception):
 
 async def _set(run_id: str, status: str, detail: str = "", due: float | None = None, **extra) -> None:
     async with async_session() as s:
-        row = await s.get(AutomationRun, run_id)
+        row = await one(s, AutomationRun, run_id)
         if row:
             row.status, row.updated, row.data = status, time.time(), {**row.data, "detail": detail, "doneAt": now_iso(), **extra}
             if due:
@@ -313,7 +350,7 @@ async def _claim(run_id: str, old: str, new: str = "working") -> bool:
 
 async def _get(collection: str, iid: str) -> dict | None:
     async with async_session() as s:
-        row = await s.get(WsItem, (collection, iid))
+        row = await one(s, ws.table(collection), collection, iid)
         return row.data if row and not row.deleted else None
 
 
@@ -337,7 +374,7 @@ def _owner_code(collection: str, d: dict | None, users: list) -> str:
 
 async def _fill(body: str, collection: str, d: dict, users: list) -> str:
     code = _owner_code(collection, d, users)
-    company = d.get("carrier") or (await store.kv_get("workspace:name")) or config.COMPANY_NAME
+    company = d.get("carrier") or await companies.name()
     names = {"name": d.get("name") or "", "first": (str(d.get("name") or "").split() or ["there"])[0], "company": company, "stage": place(collection, d)[1],
              "recruiter": next((u.name.split()[0] for u in users if u.code == code and u.name), "") or f"the {company} team"}
     return re.sub(r"\{(\w+)\}", lambda m: str(names.get(m.group(1), "")), body)
@@ -355,7 +392,7 @@ def _still(run: dict, rule: dict, d: dict) -> None:
     _pipe, stage, since = place(run["c"], d)
     if kind in ("enter", "stuck") and run["occasion"] != f"{kind}:{stage}:{since}":
         raise Skip("Moved on before it ran")
-    if kind == "quiet" and run["occasion"] != f"quiet:{int(_last_contact(d))}":
+    if kind == "quiet" and run["occasion"] != f"quiet:{int(contact_at(d))}":
         raise Skip("Someone was in touch in the meantime")
     if kind == "expiring" and run["occasion"] not in {f"expiring:{n}:{int(e)}" for n, e in _expiring(d, "")}:
         raise Skip("The document was renewed in the meantime")
@@ -380,9 +417,8 @@ def _text_time(tz: str) -> None:
 
 async def _note(collection: str, iid: str, title: str, detail: str = "", patch=None, message: dict | None = None) -> None:
     """Record on the person's timeline what was done for them."""
-    async with ws.LOCK, async_session() as s:
-        await ws.hold(s)
-        row = await s.get(WsItem, (collection, iid))
+    async with ws.writing() as s:
+        row = await ws.hold(s, collection, iid)
         if row and not row.deleted and row.data:
             event = {"id": f"a_{store.new_uuid()[:12]}", "type": "automation", "title": title, "detail": detail[:1500], "at": now_iso(), "user": "Automation"}
             d = {**row.data, "activities": [event, *(row.data.get("activities") or [])]}
@@ -396,12 +432,8 @@ async def _note(collection: str, iid: str, title: str, detail: str = "", patch=N
 
 async def _least_busy(s, users: list) -> object | None:
     team = [u for u in users if u.status == "active" and u.role == "recruiter"] or [u for u in users if u.status == "active"]
-    rows = (await s.execute(select(WsItem).where(WsItem.collection == LEADS, WsItem.deleted.is_(False)))).scalars().all()
-    load = {u.code: 0 for u in team}
-    for r in rows:
-        if _live(r.data) and r.data.get("stageName") not in CLOSED and r.data.get("ownerId") in load:
-            load[r.data["ownerId"]] += 1
-    return min(team, key=lambda u: (load[u.code], u.code)) if team else None
+    load = dict((await s.execute(select(Person.owner, func.count()).where(Person.live, Person.pipe == "leads", Person.stage.not_in(CLOSED), Person.owner.in_([u.code for u in team])).group_by(Person.owner))).tuples().all())
+    return min(team, key=lambda u: (load.get(u.code, 0), u.code)) if team else None
 
 
 async def _do(run_id: str, run: dict, rule: dict, action: dict) -> str:
@@ -426,8 +458,7 @@ async def _do(run_id: str, run: dict, rule: dict, action: dict) -> str:
                 "recordKind": {LEADS: "lead", DRIVERS: "driver"}.get(collection), "recordId": pid or None, "carrier": who.get("carrier") or None, "source": "automation", "tags": [],
                 "checklist": [], "subtasks": [], "comments": [], "attachments": [], "watching": False, "createdBy": rule["name"], "createdDate": today.isoformat(),
                 "activity": [{"id": "a0", "text": "created this task", "who": rule["name"], "time": now_iso()}]}
-        async with ws.LOCK, async_session() as s:
-            await ws.hold(s)
+        async with ws.writing() as s:
             await ws.write(s, TASKS, tid, task, "Automation")
             await s.commit()
         if pid:
@@ -472,8 +503,8 @@ async def _run(run_id: str) -> None:
     if not await _claim(run_id, "waiting"):
         return  # another copy of the app has it
     async with async_session() as s:
-        row = await s.get(AutomationRun, run_id)
-        rule_row = await s.get(AutomationRule, row.rule_id)
+        row = await one(s, AutomationRun, run_id)
+        rule_row = await one(s, AutomationRule, row.rule_id)
         run = dict(row.data)
     try:
         rule = _out(rule_row) if rule_row else None
@@ -501,30 +532,53 @@ def _is(run_id: str, rule: dict, run: dict, action: dict) -> bool:
 
 
 async def run_due() -> None:
-    t = time.time()
-    async with async_session() as s:
-        await s.execute(update(AutomationRun).where(AutomationRun.status == "working", AutomationRun.updated < t - STALE).values(status="failed", updated=t))
-        await s.commit()
-        ids = (await s.execute(select(AutomationRun.id).where(AutomationRun.status == "waiting", AutomationRun.due <= t).order_by(AutomationRun.due).limit(BATCH))).scalars().all()
-    for rid in ids:
-        await _run(rid)
+    """Do everything of this company that is due, a few side by side."""
+    stop, lane = time.monotonic() + BUDGET, asyncio.Semaphore(1 if config.DATABASE_IS_SQLITE else AT_ONCE)
+
+    async def go(rid: str) -> None:
+        async with lane:
+            await _run(rid)
+    while time.monotonic() < stop:
+        async with async_session() as s:
+            ids = (await s.execute(select(AutomationRun.id).where(AutomationRun.status == "waiting", AutomationRun.due <= time.time()).order_by(AutomationRun.due).limit(BATCH))).scalars().all()
+        await asyncio.gather(*(go(rid) for rid in ids))
+        if len(ids) < BATCH:
+            break
+
+
+async def _each(orgs, work) -> None:
+    """One company after another; trouble in one does not stop the next."""
+    for org in orgs:
+        try:
+            async with companies.working_for(org):
+                await work()
+        except Exception as e:  # noqa: BLE001
+            print(f"WARNING: automations of {org} could not run: {type(e).__name__}: {e}")
 
 
 async def tick() -> None:
-    """Look for what is due. Safe to call often and from several copies at once."""
+    """Look for what is due, in every company. Safe to call often and from several copies at once."""
     global _scanned
     if _ticking.locked():
         return
     async with _ticking:
+        running = set(await companies.active())
         if time.monotonic() - _scanned >= SCAN_EVERY or not _scanned:
             _scanned = time.monotonic()
-            await scan()
-        await run_due()
+            async with async_session() as s:
+                orgs = (await s.execute(select(AutomationRule.org_id).where(AutomationRule.enabled).distinct(), execution_options=ALL_COMPANIES)).scalars().all()
+            await _each(sorted(running & set(orgs)), scan)
+        t = time.time()
+        async with async_session() as s:
+            await s.execute(update(AutomationRun).where(AutomationRun.status == "working", AutomationRun.updated < t - STALE).values(status="failed", updated=t), execution_options={**ALL_COMPANIES, "synchronize_session": False})
+            await s.commit()
+            orgs = (await s.execute(select(AutomationRun.org_id).where(AutomationRun.status == "waiting", AutomationRun.due <= t).distinct(), execution_options=ALL_COMPANIES)).scalars().all()
+        await _each(sorted(running & set(orgs)), run_due)
 
 
 async def _weekly() -> None:
-    from . import weekly  # it reads records with the helpers above
-    await weekly.tick()
+    from . import weekly  # it uses this module
+    await _each(await weekly.subscribers(), weekly.tick)
 
 
 async def everything() -> None:
@@ -554,7 +608,7 @@ async def next_job(user) -> dict | None:
         if d and time.time() - row.updated < 120 and _owner_code(row.data["c"], d, users) not in ("", user.code):
             continue
         async with async_session() as s:
-            rule_row = await s.get(AutomationRule, row.rule_id)
+            rule_row = await one(s, AutomationRule, row.rule_id)
         if not await _claim(row.id, "job"):
             continue
         try:
@@ -571,7 +625,7 @@ async def next_job(user) -> dict | None:
 
 async def finish_job(run_id: str, ok: bool, detail: str, skipped: bool = False) -> None:
     async with async_session() as s:
-        row = await s.get(AutomationRun, run_id)
+        row = await one(s, AutomationRun, run_id)
         if not row or row.status != "working" or row.data.get("do") != "sign":
             return
         run = row.data

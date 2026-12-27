@@ -17,8 +17,8 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, Depends, Request
 
-from .. import config, messaging, ringcentral
-from ..deps import require_admin
+from .. import accounts, config, connections, messaging, ringcentral
+from ..deps import receiving, require_admin
 from ..errors import error
 from ..store import add_optout, find_by_id, kv_delete, kv_get, kv_set, new_uuid
 
@@ -54,6 +54,11 @@ _EMAIL_DEFAULT = [
     {"id": "em3", "emailAddress": "compliance@quickhire.com", "label": "Compliance", "provider": "Outlook", "assignedUser": "Dana Reed", "assignedTeam": "Compliance", "receiveEmails": True, "sendEmails": True, "sharedInbox": True, "defaultOutbound": False, "signature": "QuickHire Compliance", "active": True},
 ]
 
+async def _example(default: list) -> list:
+    """Made-up numbers and inboxes are for looking around, never for a real company."""
+    return [] if await accounts.has_users() else default
+
+
 K_RC, K_EMAIL, K_MSGS, K_WATCH = "integ:rc_numbers", "integ:email_inboxes", "integ:messages", "integ:fmcsa_watchlist"
 
 
@@ -77,20 +82,20 @@ def _msg(driver_id, channel, direction, frm, to, body, status, **extra) -> dict:
 async def rc_status():
     return {"type": "ringcentral", "connected": ringcentral.is_configured(),
             "status": "connected" if ringcentral.is_configured() else "demo",
-            "accountId": os.environ.get("RINGCENTRAL_ACCOUNT_ID", "~"),
-            "extensionId": os.environ.get("RINGCENTRAL_EXTENSION_ID", "~"),
+            "accountId": connections.get("RINGCENTRAL_ACCOUNT_ID", "~"),
+            "extensionId": connections.get("RINGCENTRAL_EXTENSION_ID", "~"),
             "webhookStatus": "active", "lastSyncAt": _now()}
 
 
 @router.get("/api/ringcentral/numbers", dependencies=[Depends(require_admin)])
 async def rc_numbers():
-    return await _get(K_RC, _RC_DEFAULT)
+    return await _get(K_RC, await _example(_RC_DEFAULT))
 
 
 @router.patch("/api/ringcentral/numbers/{nid}/settings", dependencies=[Depends(require_admin)])
 async def rc_patch(nid: str, request: Request):
     body = await request.json()
-    nums = await _get(K_RC, _RC_DEFAULT)
+    nums = await _get(K_RC, await _example(_RC_DEFAULT))
     found = None
     for n in nums:
         if n["id"] == nid:
@@ -108,7 +113,7 @@ async def rc_patch(nid: str, request: Request):
 async def rc_sync():
     """Pull the account's real phone numbers from RingCentral and merge them into
     the stored config, preserving per-number routing toggles by phone number."""
-    stored = await _get(K_RC, _RC_DEFAULT)
+    stored = await _get(K_RC, await _example(_RC_DEFAULT))
     live = await ringcentral.list_phone_numbers()
     if not live:
         return {"ok": True, "simulated": True, "numbers": stored, "message": "RingCentral not configured — set RINGCENTRAL_* env vars."}
@@ -201,8 +206,8 @@ async def rc_embed_config_get():
     """Org-wide softphone config. The Client ID is public (it is in the widget's
     script URL), so returning it is safe; no secret is ever stored here."""
     cfg = await _get(K_RC_EMBED, {})
-    if not cfg.get("client_id") and os.environ.get("RINGCENTRAL_EMBED_CLIENT_ID"):
-        cfg = {**cfg, "client_id": os.environ["RINGCENTRAL_EMBED_CLIENT_ID"]}
+    if not cfg.get("client_id") and (client_id := connections.get("RINGCENTRAL_EMBED_CLIENT_ID")):
+        cfg = {**cfg, "client_id": client_id}
     return _embed_out(cfg)
 
 
@@ -264,8 +269,10 @@ async def driver_messages(did: str):
 
 
 @router.post("/api/ringcentral/webhook")
-async def rc_webhook(request: Request):
+@router.post("/api/in/{key}/ringcentral")
+async def rc_webhook(request: Request, key: str = ""):
     """Inbound SMS / call / voicemail notifications from RingCentral."""
+    await receiving(key)
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
@@ -277,7 +284,7 @@ async def rc_webhook(request: Request):
         return Response(status_code=200, headers={"Validation-Token": vt})
     # Optional hardening: when the subscription was created with a verification
     # token, RingCentral echoes it on every notification — reject anything else.
-    expected = os.environ.get("RINGCENTRAL_WEBHOOK_TOKEN", "")
+    expected = connections.get("RINGCENTRAL_WEBHOOK_TOKEN")
     if expected and not hmac.compare_digest(request.headers.get("verification-token", ""), expected):
         raise error(401, "Invalid verification token")
     if not isinstance(body, dict):
@@ -315,13 +322,13 @@ async def email_status():
 
 @router.get("/api/email/inboxes", dependencies=[Depends(require_admin)])
 async def email_inboxes():
-    return await _get(K_EMAIL, _EMAIL_DEFAULT)
+    return await _get(K_EMAIL, await _example(_EMAIL_DEFAULT))
 
 
 @router.patch("/api/email/inboxes/{iid}/settings", dependencies=[Depends(require_admin)])
 async def email_patch(iid: str, request: Request):
     body = await request.json()
-    boxes = await _get(K_EMAIL, _EMAIL_DEFAULT)
+    boxes = await _get(K_EMAIL, await _example(_EMAIL_DEFAULT))
     found = None
     for b in boxes:
         if b["id"] == iid:
@@ -337,7 +344,7 @@ async def email_patch(iid: str, request: Request):
 @router.post("/api/email/test-send", dependencies=[Depends(require_admin)])
 async def email_test(request: Request):
     body = await request.json()
-    to = body.get("to") or config.NOTIFY_EMAIL
+    to = body.get("to") or messaging.notify_email()
     if _email_connected() and to:
         res = await messaging.deliver_email(to, "QuickHire email test", "<p>This is a QuickHire test email.</p>")
         return {"ok": res.get("ok", False), "simulated": False, **res}
@@ -364,7 +371,11 @@ async def driver_emails(did: str):
 
 
 @router.post("/api/email/webhook")
-async def email_webhook(request: Request):
+@router.post("/api/in/{key}/email")
+async def email_webhook(request: Request, key: str = ""):
+    if not key and await accounts.has_users():
+        raise error(404, "Use the address shown in Settings")  # anyone could write to the inbox otherwise
+    await receiving(key)
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001

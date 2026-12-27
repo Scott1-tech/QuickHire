@@ -10,7 +10,7 @@ import secrets
 
 from fastapi.responses import StreamingResponse
 
-from . import config
+from . import config, tenancy
 from . import workspace as ws
 
 _DATAURL_RE = re.compile(r"^data:(.+?);base64,(.*)$", re.DOTALL)
@@ -41,7 +41,7 @@ async def read_file(stored: str | None) -> bytes | None:
     if stored.startswith(_IN_DB):
         blob = await ws.get_blob(stored[len(_IN_DB):])
         return blob.bytes if blob else None
-    path = resolve_file(stored)
+    path = resolve_file(stored) if tenancy.is_home() else None  # from before there were several companies
     if not path or not os.path.isfile(path):
         return None
     with open(path, "rb") as fh:

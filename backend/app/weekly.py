@@ -4,14 +4,14 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from . import accounts, config, messaging, store
-from .automation import CLOSED, DRIVERS, ENVELOPES, LEADS, _last_contact, _live, _ts
-from .db import async_session
+from . import accounts, companies, config, messaging, store
+from .db import ALL_COMPANIES, async_session, one
 from .definitions import now_iso
-from .models import AutomationRun, WsItem
+from .models import KV, AutomationRun, EsignEnvelope, Person
+from .people import CLOSED, LEADS
 
 KEY, HOUR = "report:weekly", 7
 
@@ -19,6 +19,13 @@ KEY, HOUR = "report:weekly", 7
 async def settings() -> dict:
     raw = await store.kv_get(KEY)
     return json.loads(raw) if raw else {"enabled": False, "to": [], "tz": "America/Chicago"}
+
+
+async def subscribers() -> list[str]:
+    """Companies that ever set this up."""
+    on = set(await companies.active())
+    async with async_session() as s:
+        return sorted(on & set((await s.execute(select(KV.org_id).where(KV.key == KEY), execution_options=ALL_COMPANIES)).scalars()))
 
 
 async def save(b: dict) -> dict:
@@ -35,17 +42,19 @@ async def save(b: dict) -> dict:
     return out
 
 
-def summarize(rows: list[tuple[str, dict]], end: float) -> dict:
+async def summarize(end: float) -> dict:
     """Counts for the seven days before ``end`` and the seven before those."""
-    week = 7 * 86400
-    people = [(c, d) for c, d in rows if d and not d.get("example")]
+    week, real = 7 * 86400, Person.example.is_(False)
 
-    def count(collection, field, ok=lambda _d: True):
-        at = [_ts(d.get(field)) for c, d in people if c == collection and ok(d)]
-        return sum(end - week <= t < end for t in at), sum(end - 2 * week <= t < end - week for t in at)
-    waiting = [d["name"] for c, d in people if c == LEADS and _live(d) and d.get("stageName") not in CLOSED and _last_contact(d) == _ts(d.get("createdAt"))]
-    return {"lines": [("New leads", *count(LEADS, "createdAt")), ("Applications", *count(DRIVERS, "appliedAt")), ("Hired", *count(DRIVERS, "hireDate", lambda d: d.get("lifecycle") in ("active", "inactive"))),
-                      ("Documents signed", *count(ENVELOPES, "completedAt", lambda d: d.get("status") == "completed"))], "waiting": waiting}
+    async with async_session() as s:
+        async def count(col, *where):
+            return [(await s.execute(select(func.count()).where(col >= lo, col < lo + week, *where))).scalar() or 0 for lo in (end - week, end - 2 * week)]
+        lines = [("New leads", *await count(Person.created, Person.collection == LEADS, real)), ("Applications", *await count(Person.applied, real)),
+                 ("Hired", *await count(Person.hired, real)), ("Documents signed", *await count(EsignEnvelope.completed))]
+        quiet = (Person.live, real, Person.pipe == "leads", Person.stage.not_in(CLOSED), Person.contact == Person.created)
+        n = (await s.execute(select(func.count()).select_from(Person).where(*quiet))).scalar() or 0
+        first = (await s.execute(select(Person).where(*quiet).order_by(Person.contact).limit(5))).scalars().all()
+    return {"lines": lines, "waiting": [p.data.get("name") or "" for p in first], "waitingCount": n}
 
 
 def write(s: dict, start: datetime, stop: datetime, company: str) -> tuple[str, str]:
@@ -54,8 +63,8 @@ def write(s: dict, start: datetime, stop: datetime, company: str) -> tuple[str, 
         return f"{name}: {now} ({change} the week before)"
     out = [f"{company}, {start:%b} {start.day} to {stop:%b} {stop.day}", "", *(line(*x) for x in s["lines"])]
     if s["waiting"]:
-        more = len(s["waiting"]) - 5
-        out += ["", f"{len(s['waiting'])} open leads have never been contacted: {', '.join(s['waiting'][:5])}{f' and {more} more' if more > 0 else ''}."]
+        more = s["waitingCount"] - len(s["waiting"])
+        out += ["", f"{s['waitingCount']} open leads have never been contacted: {', '.join(s['waiting'])}{f' and {more:,} more' if more > 0 else ''}."]
     if config.PUBLIC_URL:
         out += ["", f"See the people behind these numbers: {config.PUBLIC_URL}/app/reports"]
     return f"Last week at {company}: {s['lines'][2][1]} hired, {s['lines'][0][1]} new leads", "\n".join(out)
@@ -71,7 +80,7 @@ async def tick(now: datetime | None = None) -> bool:
         return False
     rid = f"weekly:{now:%G-%V}"
     async with async_session() as s:
-        if await s.get(AutomationRun, rid):
+        if await one(s, AutomationRun, rid):
             return False
         s.add(AutomationRun(id=rid, rule_id="weekly", status="working", due=time.time(), updated=time.time(), data={"rule": "Monday report", "name": "Weekly report", "do": "email", "c": "", "record": "", "at": now_iso()}))
         try:
@@ -79,16 +88,14 @@ async def tick(now: datetime | None = None) -> bool:
         except IntegrityError:
             return False  # another copy of the app is sending it
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    async with async_session() as s:
-        rows = [(r.collection, r.data) for r in (await s.execute(select(WsItem).where(WsItem.collection.in_((LEADS, DRIVERS, ENVELOPES)), WsItem.deleted.is_(False)))).scalars().all()]
-    company = (await store.kv_get("workspace:name")) or config.COMPANY_NAME
-    subject, body = write(summarize(rows, midnight.timestamp()), midnight - timedelta(days=7), midnight - timedelta(days=1), company)
+    company = await companies.name()
+    subject, body = write(await summarize(midnight.timestamp()), midnight - timedelta(days=7), midnight - timedelta(days=1), company)
     missed = []
     for u in await accounts.all_users():
         if u.code in cfg["to"] and u.status == "active" and not (await messaging.deliver_plain(u.email, subject, body)).get("sent"):
             missed.append(u.name)
     async with async_session() as s:
-        row = await s.get(AutomationRun, rid)
+        row = await one(s, AutomationRun, rid)
         row.status, row.updated, row.data = "failed" if missed else "done", time.time(), {**row.data, "detail": f"Not delivered to {', '.join(missed)}" if missed else f"Sent to {len(cfg['to'])}"}
         await s.commit()
     return True

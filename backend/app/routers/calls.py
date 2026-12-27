@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request
 
-from .. import ringcentral
+from .. import ringcentral, tenancy
 from ..calls import OUTCOMES, from_log, from_text, from_voicemail, stopped_numbers, us_number
 from ..deps import require_user
 from ..errors import error
@@ -24,8 +24,16 @@ router = APIRouter(prefix="/api/calls", dependencies=[Depends(require_user)])
 _NOTE = "callnote:"
 _HISTORY_DAYS = 30
 _CACHE_SECONDS = 20  # RingCentral allows few call-log reads a minute, and the whole team shares them
-_texts: dict = {"at": 0.0, "items": []}
-_cache: dict = {"at": 0.0, "calls": [], "voicemails": [], "error": ""}
+_all_texts: dict[str, dict] = {}  # by company
+_all_calls: dict[str, dict] = {}
+
+
+def _texts() -> dict:
+    return _all_texts.setdefault(tenancy.current(), {"at": 0.0, "items": []})
+
+
+def _cache() -> dict:
+    return _all_calls.setdefault(tenancy.current(), {"at": 0.0, "calls": [], "voicemails": [], "error": ""})
 
 
 def _now() -> str:
@@ -71,16 +79,16 @@ def _wrap_up(body: dict) -> dict:
 
 
 async def _refresh_history() -> None:
-    if time.monotonic() - _cache["at"] < _CACHE_SECONDS and _cache["at"]:
+    if time.monotonic() - _cache()["at"] < _CACHE_SECONDS and _cache()["at"]:
         return
     since = _since()
     problems = []
     for key, fetch, convert in (("calls", ringcentral.call_log, from_log), ("voicemails", ringcentral.voicemails, from_voicemail)):
         try:
-            _cache[key] = [convert(r) for r in await fetch(since)]
+            _cache()[key] = [convert(r) for r in await fetch(since)]
         except RingCentralError as e:
             problems.append(str(e))
-    _cache.update(at=time.monotonic(), error=problems[0] if problems else "")
+    _cache().update(at=time.monotonic(), error=problems[0] if problems else "")
 
 
 @router.get("")
@@ -90,7 +98,7 @@ async def history():
         return {"connected": False, "error": "", "calls": [], "voicemails": []}
     await _refresh_history()
     notes = {k: _json(v) for k, v in (await kv_prefix(_NOTE)).items()}
-    return {"connected": True, "error": _cache["error"], "calls": [{**c, **notes.get(c["id"], {})} for c in _cache["calls"]], "voicemails": _cache["voicemails"]}
+    return {"connected": True, "error": _cache()["error"], "calls": [{**c, **notes.get(c["id"], {})} for c in _cache()["calls"]], "voicemails": _cache()["voicemails"]}
 
 
 @router.get("/texts")
@@ -99,15 +107,15 @@ async def texts():
     if not ringcentral.is_configured():
         return {"connected": False, "error": "", "texts": []}
     problem = ""
-    if not _texts["at"] or time.monotonic() - _texts["at"] > _CACHE_SECONDS:
+    if not _texts()["at"] or time.monotonic() - _texts()["at"] > _CACHE_SECONDS:
         try:
-            _texts["items"] = [from_text(m) for m in await ringcentral.text_messages(_since())]
-            for number in stopped_numbers(_texts["items"]):
+            _texts()["items"] = [from_text(m) for m in await ringcentral.text_messages(_since())]
+            for number in stopped_numbers(_texts()["items"]):
                 await add_optout(number)
         except RingCentralError as e:
             problem = str(e)
-        _texts["at"] = time.monotonic()
-    return {"connected": True, "error": problem, "texts": sorted(_texts["items"], key=lambda t: str(t["at"]))}
+        _texts()["at"] = time.monotonic()
+    return {"connected": True, "error": problem, "texts": sorted(_texts()["items"], key=lambda t: str(t["at"]))}
 
 
 @router.post("/texts")
@@ -128,7 +136,7 @@ async def send_text(request: Request):
         sent = from_text({"direction": "Outbound", "to": [{"phoneNumber": to}], "subject": text, "creationTime": _now(), **await ringcentral.send_text(to, text)})
     except RingCentralError as e:
         return _refuse("ringcentral", str(e))
-    _texts["items"].append(sent)
+    _texts()["items"].append(sent)
     return {"ok": True, "text": sent}
 
 
@@ -137,7 +145,7 @@ async def read_texts(request: Request):
     ids = (await _body(request)).get("ids")
     if not isinstance(ids, list) or len(ids) > 50 or not all(isinstance(i, str) and re.fullmatch(r"\d{1,30}", i) for i in ids):
         raise error(400, "Expected up to 50 message ids.")
-    known = {t["id"]: t for t in _texts["items"] if t["unread"]}
+    known = {t["id"]: t for t in _texts()["items"] if t["unread"]}
     if ringcentral.is_configured():
         for i in ids:
             if i in known:
@@ -175,7 +183,7 @@ async def audio(kind: str, media_id: str):
     if kind == "voicemail":
         try:
             await ringcentral.mark_message_read(media_id)
-            next((v.update(unread=False) for v in _cache["voicemails"] if v["id"] == media_id), None)
+            next((v.update(unread=False) for v in _cache()["voicemails"] if v["id"] == media_id), None)
         except RingCentralError:
             pass  # playing it matters more than the read mark
     if not content_type.startswith("audio/"):

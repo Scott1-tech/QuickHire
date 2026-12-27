@@ -4,19 +4,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _create_schema():
-    from sqlalchemy import create_engine
-
-    from app import config as cfg
-    from app import models  # noqa: F401
-    from app.db import Base
-
-    eng = create_engine(cfg.DATABASE_URL.replace("+aiosqlite", ""))
-    Base.metadata.create_all(eng)
-    eng.dispose()
-
-
 @pytest.fixture
 def client():
     from app.main import app

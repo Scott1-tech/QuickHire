@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, Header, HTTPException, Request
 
-from . import accounts, config
+from . import accounts, companies, config, tenancy
 
 
 def _same_origin(request: Request) -> bool:
@@ -20,10 +20,12 @@ def _same_origin(request: Request) -> bool:
 
 
 async def current_user(request: Request):
-    """The signed-in teammate, or None."""
+    """The signed-in teammate, or None. From here on the request works for their company."""
     user = await accounts.user_for_session(request.cookies.get(accounts.COOKIE))
     if user and not _same_origin(request):
         raise HTTPException(status_code=403, detail="Cross-site request refused")
+    if user and not await companies.enter(user.org_id):
+        return None
     return user
 
 
@@ -39,18 +41,41 @@ async def require_manager(user=Depends(require_user)):
     return user
 
 
+async def receiving(key: str = "") -> str:
+    """An outside service sent us something. Its address says for which company; the
+    old addresses without a key belong to the company that runs the server."""
+    org = await companies.by_key(key) if key else tenancy.HOME
+    if not org or not await companies.enter(org):
+        raise HTTPException(status_code=404, detail="Unknown address")
+    return org
+
+
+def runs_the_server(user) -> bool:
+    """Owners of the company that runs this server also look after the other companies."""
+    return bool(user) and user.org_id == tenancy.HOME and user.role == "owner"
+
+
+async def require_operator(user=Depends(require_user)):
+    if not runs_the_server(user):
+        raise HTTPException(status_code=403, detail="Only the people who run this server can do that")
+    return user
+
+
 async def require_admin(x_admin_token: str | None = Header(default=None), request: Request = None) -> None:
     """Staff-only routes: a signed-in teammate, or the ADMIN_PASSWORD header.
 
     With no password set the dashboard is open only until the first account is
-    created; from then on every staff route needs a sign-in.
+    created; from then on every staff route needs a sign-in. The password belongs
+    to the company that runs the server and opens nothing of the others.
     """
     # Constant-time compare to avoid leaking the token via response timing.
     if config.ADMIN_PASSWORD and isinstance(x_admin_token, str) and hmac.compare_digest(x_admin_token.encode(), config.ADMIN_PASSWORD.encode()):
+        await companies.enter(tenancy.HOME)
         return
     if request is not None and await current_user(request):
         return
     if not config.ADMIN_PASSWORD and (request is None or not await accounts.has_users()):
+        await companies.enter(tenancy.HOME)
         return
     raise HTTPException(status_code=401, detail="Unauthorized")
 

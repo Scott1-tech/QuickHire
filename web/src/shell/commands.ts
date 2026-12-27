@@ -20,7 +20,7 @@ import * as S from '../pipes/service';
 import { stageOf, pipeOfDriver, planMove, lifecycleLabel } from '../pipes/lifecycle';
 import { PIPE_META } from '../pipes/lifecycle';
 import { PipeKey } from '../pipes/stages';
-import { SETTINGS_NAV } from '../data';
+import { settingsKey, settingsSections } from './settingsNav';
 import { GO_KEYS } from './shortcuts';
 
 export type Group = 'Recent' | 'Actions' | 'Pages' | 'Drivers' | 'Leads' | 'Carriers' | 'Tasks' | 'Envelopes' | 'Documents' | 'Settings' | 'Move';
@@ -40,7 +40,6 @@ export interface Cmd {
   recentAs?: { title: string; subtitle?: string; icon?: string };
 }
 
-const settingsKey = (label: string) => label.toLowerCase().replace(/[^a-z]/g, '');
 const PAGE_ICON: Record<string, string> = { dashboard: 'layout', pipelines: 'filter', drivers: 'truck', compliance: 'shield', docusign: 'sign', messages: 'message', calls: 'phone', anna: 'sparkles', tasks: 'listChecks', reports: 'barChart', integrations: 'zap', settings: 'settings', insights: 'trendingUp', carriers: 'building' };
 
 /** Remember what was opened so it shows under "Recent" next time. */
@@ -94,7 +93,7 @@ export function buildCommands(query = ''): Cmd[] {
   out.push({ id: 'page:carriers', title: 'Carriers', subtitle: 'Carrier folders', icon: 'building', group: 'Pages', keywords: ['go to', 'carrier folders', 'dot', 'mc'], run: () => nav.go('carriers'), recentAs: { title: 'Carriers', subtitle: 'Page' } });
 
   /* settings sections */
-  SETTINGS_NAV.forEach((label: string) => { const key = settingsKey(label); out.push({ id: 'set:' + key, title: `Settings → ${label}`, icon: 'settings', group: 'Settings', keywords: ['settings', 'configure', label], run: () => nav.openSettings(key), recentAs: { title: `Settings → ${label}` } }); });
+  settingsSections.forEach((label: string) => { const key = settingsKey(label); out.push({ id: 'set:' + key, title: `Settings → ${label}`, icon: 'settings', group: 'Settings', keywords: ['settings', 'configure', label], run: () => nav.openSettings(key), recentAs: { title: `Settings → ${label}` } }); });
 
   /* drivers (hiring / active / inactive) */
   (hStore.drivers || []).filter((d: any) => !d.archived).forEach((d: any) => {

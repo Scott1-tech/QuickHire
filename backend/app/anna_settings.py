@@ -11,13 +11,18 @@ Two notions of "key":
 - ``anthropic_key()`` — an Anthropic key specifically, for the Anthropic-only
   flows (document scanning, carrier-spec extraction, compliance narration).
 """
-from . import config
+from . import config, tenancy
 from .anna.llm import PROVIDERS
 from .store import kv_delete, kv_get, kv_set
 
 _KV_KEY = "anna.anthropicApiKey"  # kept for backward compat with previously stored keys
 _KV_PROVIDER = "anna.provider"
 _KV_MODEL = "anna.model"
+
+
+def env_key() -> str:
+    """The key in the server's environment is paid for by the company that runs it."""
+    return config.ANTHROPIC_API_KEY if tenancy.is_home() else ""
 
 
 async def stored_key() -> str | None:
@@ -42,16 +47,16 @@ async def effective_key() -> str:
     if k:
         return k
     if (await effective_provider()) == "anthropic":
-        return config.ANTHROPIC_API_KEY or ""
+        return env_key()
     return ""
 
 
 async def anthropic_key() -> str:
     """An Anthropic key for the Anthropic-only flows, regardless of selected provider."""
     if (await effective_provider()) == "anthropic":
-        return (await stored_key()) or config.ANTHROPIC_API_KEY or ""
+        return (await stored_key()) or env_key()
     # OpenAI is selected: only an env Anthropic key can still power Anthropic-only features.
-    return config.ANTHROPIC_API_KEY or ""
+    return env_key()
 
 
 async def effective_model() -> str | None:
@@ -61,7 +66,7 @@ async def effective_model() -> str | None:
 async def key_source() -> str | None:
     if await stored_key():
         return "ui"
-    if (await effective_provider()) == "anthropic" and config.ANTHROPIC_API_KEY:
+    if (await effective_provider()) == "anthropic" and env_key():
         return "env"
     return None
 

@@ -1,5 +1,9 @@
 # Connecting QuickHire integrations
 
+> **Each company connects its own accounts** in **Settings → Connections** (needs
+> `SECRET_KEY` on the server). The environment variables below are only for the company
+> that runs the server.
+
 QuickHire reads all integration credentials from **environment variables** on
 the server (Railway → *Variables*, or `docker run --env-file`). The backend does
 **not** read a `.env` file at runtime, so set them in your deployment

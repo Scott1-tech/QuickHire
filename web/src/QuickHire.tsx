@@ -29,6 +29,8 @@ import { MyDay } from './shell/MyDay';
 import { GetStartedCard } from './shell/GetStarted';
 import { TaskDrawer } from './shell/TaskDrawer';
 import { TeamSettings, PreferencesSettings } from './shell/SettingsPanels';
+import { CompaniesPanel, CompanyPanel, ConnectionsPanel, PhonePanel } from './shell/CompanyPanels';
+import { settingsSection } from './shell/settingsNav';
 import { getPrefs } from './shell/prefs';
 import { SegTabs } from './tasks/lib';
 import { PageHeader, primaryCss, ghostCss } from './shell/PageHeader';
@@ -420,11 +422,12 @@ export default class QuickHire extends QuickHireLogic {
 
   // ===================== SETTINGS =====================
   renderSettings(v: any) {
-    const sec = this.state.settingsSection;
+    const sec = settingsSection(this.state.settingsSection);
     const intg = ['ringcentral', 'email', 'fmcsa', 'leadsources'].includes(sec);
     const isAnnaAi = sec === 'annaai';
     const narrow = v.narrow;
-    const own = sec === 'usersroles' ? <TeamSettings /> : sec === 'preferences' ? <PreferencesSettings /> : null;
+    const own = sec === 'usersroles' ? <TeamSettings /> : sec === 'preferences' ? <PreferencesSettings /> : !session ? null
+      : sec === 'company' ? <CompanyPanel /> : sec === 'connections' ? <ConnectionsPanel /> : sec === 'companies' ? <CompaniesPanel /> : sec === 'phone' ? <PhonePanel /> : null;
     return (
       <div style={{ display: 'flex', flexDirection: narrow ? 'column' : 'row', height: narrow ? 'auto' : '100%', minHeight: '100%' }}>
         {narrow

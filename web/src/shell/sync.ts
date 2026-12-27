@@ -17,7 +17,7 @@ export type SyncState = 'saved' | 'saving' | 'offline' | 'signed_out' | 'error';
 const META = 'qh_sync_v1';
 const shadow = new Map<string, Entry>();
 const seen = new Map<string, string | null>(); // store key -> raw text already compared
-let since = 0;
+let since = '0'; // where the server said to go on from
 let pushing = false;
 let retryAt = 0;
 let status: SyncState = 'saved';
@@ -72,7 +72,7 @@ export function absorb(items: Change[]) {
     for (const i of items) {
       if (!s.cols.includes(i.c)) continue;
       const key = k(i.c, i.id); const sh = shadow.get(key); const m = now.get(i.c)!; const mine = m.get(i.id);
-      if (sh && sh.rev > i.rev) continue;
+      if (sh && sh.rev >= i.rev) continue; // already have this version
       shadow.set(key, { rev: i.rev, data: i.data });
       const edited = !equal(i.c, mine, sh?.data);
       if (i.data == null) { if (!edited) m.delete(i.id); else if (mine != null) shadow.delete(key); } // deleted there, edited here: keep the edit
@@ -126,8 +126,8 @@ export async function pullNow(): Promise<void> {
   if (status === 'signed_out') return;
   try {
     for (;;) {
-      const r = await api('GET', `/workspace/changes?since=${since}`);
-      absorb(r.items); since = Math.max(since, r.rev);
+      const r = await api('GET', `/workspace/changes?since=${encodeURIComponent(since)}`);
+      absorb(r.items); since = r.rev;
       if (!r.more) break;
     }
     if (status === 'offline') { retryAt = 0; setStatus('saving'); await pushNow(); }
@@ -143,7 +143,7 @@ export async function loadWorkspace() {
   const meta = readMeta();
   if (meta.uid !== session!.user.id) { clearLocalData(); meta.dirty = {}; }
   const all: Change[] = [];
-  for (;;) { const r = await api('GET', `/workspace/changes?since=${since}`); all.push(...r.items); since = Math.max(since, r.rev); if (!r.more) break; }
+  for (;;) { const r = await api('GET', `/workspace/changes?since=${encodeURIComponent(since)}`); all.push(...r.items); since = r.rev; if (!r.more) break; }
   const latest = new Map(all.map((i) => [k(i.c, i.id), i]));
   for (const [key, i] of latest) shadow.set(key, { rev: i.rev, data: i.data });
   for (const s of SLICES) {
@@ -182,4 +182,4 @@ export function startSync() {
 }
 
 /** Test helper. */
-export function __resetSyncForTests() { shadow.clear(); seen.clear(); since = 0; status = 'saved'; pushing = false; retryAt = 0; }
+export function __resetSyncForTests() { shadow.clear(); seen.clear(); since = '0'; status = 'saved'; pushing = false; retryAt = 0; }

@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 
 import httpx
 
+from .. import tenancy
+
 
 class ConsentError(Exception):
     def __init__(self, missing):
@@ -63,7 +65,7 @@ class _Adapter:
         self.map_response = map_response
 
     def configured(self) -> bool:
-        return bool(os.environ.get(f"{self.env_prefix}_API_URL") and os.environ.get(f"{self.env_prefix}_API_KEY"))
+        return bool(tenancy.is_home() and os.environ.get(f"{self.env_prefix}_API_URL") and os.environ.get(f"{self.env_prefix}_API_KEY"))
 
     async def pull(self, driver: dict | None = None, opts: dict | None = None) -> dict:
         driver = driver or {}

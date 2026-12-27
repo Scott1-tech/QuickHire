@@ -12,9 +12,9 @@ from html import escape
 
 from sqlalchemy import select, update
 
-from .. import accounts, config, messaging, store
+from .. import accounts, companies, config, messaging, people, store, tenancy
 from .. import workspace as ws
-from ..db import async_session
+from ..db import ALL_COMPANIES, async_session, one
 from ..models import EsignEnvelope, EsignLink
 from . import disclosure, engine, pdf
 
@@ -42,13 +42,21 @@ async def settle(timeout: float = 45) -> None:
 
 
 # ── storage ──────────────────────────────────────────────────────────────────
+def when_sent(env: dict) -> float:
+    return people.ts(env.get("sentAt"))
+
+
+def when_done(env: dict) -> float:
+    return people.ts(env.get("completedAt"))
+
+
 async def _save(s, env: dict, by: str) -> None:
-    row = await s.get(EsignEnvelope, env["id"])
+    row = await one(s, EsignEnvelope, env["id"])
     is_open = env["status"] in engine.IN_FLIGHT or (env["status"] == "completed" and not env.get("signedBlobId"))
-    if row:
-        row.data, row.open = env, is_open
-    else:
-        s.add(EsignEnvelope(id=env["id"], data=env, open=is_open))
+    if not row:
+        row = EsignEnvelope(id=env["id"])
+        s.add(row)
+    row.data, row.open, row.sent, row.completed = env, is_open, when_sent(env), when_done(env)
     await ws.write(s, COLLECTION, env["id"], shared_view(env), by)
 
 
@@ -83,7 +91,7 @@ def unmask(new: list[dict], old: list[dict]) -> None:
 @asynccontextmanager
 async def edit(eid: str, by: str):
     """Load an envelope, let the caller change it, save it. One at a time."""
-    async with ws.LOCK, async_session() as s:
+    async with ws.writing() as s:
         row = (await s.execute(select(EsignEnvelope).where(EsignEnvelope.id == eid).with_for_update())).scalars().first()
         if not row:
             yield None
@@ -97,14 +105,14 @@ async def edit(eid: str, by: str):
 
 async def load(eid: str) -> dict | None:
     async with async_session() as s:
-        row = await s.get(EsignEnvelope, eid)
+        row = await one(s, EsignEnvelope, eid)
         return copy.deepcopy(row.data) if row else None
 
 
 async def staff_edit(s, eid: str, pushed: dict | None) -> dict | None:
     """Workspace pushes may file a sent envelope, never rewrite it. Returns the
     record to keep, or None when the envelope is still a private draft."""
-    row = await s.get(EsignEnvelope, eid)
+    row = await one(s, EsignEnvelope, eid)
     if not row:
         return None
     env = copy.deepcopy(row.data)
@@ -120,7 +128,7 @@ async def staff_edit(s, eid: str, pushed: dict | None) -> dict | None:
 # ── links ────────────────────────────────────────────────────────────────────
 async def issue(env: dict, r: dict, kind: str, by: str) -> str:
     token = secrets.token_urlsafe(32)
-    async with ws.LOCK, async_session() as s:
+    async with ws.writing() as s:
         s.add(EsignLink(token_hash=accounts.sha(token), envelope_id=env["id"], recipient_id=r["id"], kind=kind, created_by=by))
         await s.commit()
     return f"{env['baseUrl']}/app/sign/{token}"
@@ -130,19 +138,20 @@ async def revoke(eid: str, rid: str | None = None) -> None:
     q = update(EsignLink).where(EsignLink.envelope_id == eid)
     if rid:
         q = q.where(EsignLink.recipient_id == rid)
-    async with ws.LOCK, async_session() as s:
+    async with ws.writing() as s:
         await s.execute(q.values(revoked=True))
         await s.commit()
 
 
 async def find_link(token: str) -> EsignLink | None:
+    """The signer's personal link. From here on the request works for the company that sent it."""
     async with async_session() as s:
-        row = await s.get(EsignLink, accounts.sha(token))
-    return row if row and not row.revoked else None
+        row = (await s.execute(select(EsignLink).where(EsignLink.token_hash == accounts.sha(token)), execution_options=ALL_COMPANIES)).scalars().first()
+    return row if row and not row.revoked and await companies.enter(row.org_id) else None
 
 
 async def set_link(token_hash: str, **values) -> None:
-    async with ws.LOCK, async_session() as s:
+    async with ws.writing() as s:
         await s.execute(update(EsignLink).where(EsignLink.token_hash == token_hash).values(**values))
         await s.commit()
 
@@ -158,7 +167,7 @@ def _html(title: str, paras: list[str], cta: str, link: str, foot: str) -> str:
 async def notify(env: dict, people: list[dict], kind: str = "invite", by: str = "System") -> list[dict]:
     """Email each person their own link. Returns who could not be reached."""
     missed = []
-    sender = env["sender"].get("name") or config.COMPANY_NAME
+    sender = env["sender"].get("name") or await companies.name()
     for r in people:
         if r["action"] == "in_person":
             continue
@@ -226,13 +235,13 @@ async def create(raw: dict, sender: dict, base: str) -> tuple[dict | None, list[
         return None, list(dict.fromkeys(errs)), []
     days = min(365, max(1, int(raw.get("expireDays") or 30)))
     rem = raw.get("reminders") or {}
-    env["disclosure"] = disclosure.build(str(sender.get("company") or config.COMPANY_NAME), sender["email"], str(raw.get("disclosureExtra") or ""))
+    env["disclosure"] = disclosure.build(str(sender.get("company") or await companies.name()), sender["email"], str(raw.get("disclosureExtra") or ""))
     env.update(version=2, server=True, status="sent", sender=sender, baseUrl=base, sentAt=engine.now(), expireDays=days, expiresAt=engine.in_days(days),
                reminders={"enabled": bool(rem.get("enabled")), "everyDays": max(1, int(rem.get("everyDays") or 3))}, remindersSent=0,
                maxReminders=int(raw.get("maxReminders") or 5), audit=[], comments=[], certificate=None, createdAt=env.get("createdAt") or engine.now())
     engine.record(env, "sent", sender["name"], f"Sent for signature. Expires {env['expiresAt'][:10]}")
     people, _ = engine.advance(env)
-    async with ws.LOCK, async_session() as s:
+    async with ws.writing() as s:
         await _save(s, env, sender["name"])
         await s.commit()
     missed = [] if env.get("selfSign") else await notify(env, people)
@@ -276,11 +285,11 @@ async def after_step(eid: str) -> None:
 
 
 async def _seal_key() -> tuple[bytes, bytes | None]:
-    if os.environ.get("ESIGN_CERT_P12"):  # base64 of your own signing certificate
+    if tenancy.is_home() and os.environ.get("ESIGN_CERT_P12"):  # base64 of your own signing certificate
         return base64.b64decode(os.environ["ESIGN_CERT_P12"]), (os.environ.get("ESIGN_CERT_PASSWORD") or "").encode() or None
     saved = await store.kv_get("esign:seal")
     if not saved:
-        saved = base64.b64encode(await asyncio.to_thread(pdf.new_seal_key, config.COMPANY_NAME)).decode()
+        saved = base64.b64encode(await asyncio.to_thread(pdf.new_seal_key, await companies.name())).decode()
         await store.kv_set("esign:seal", saved)
     return base64.b64decode(saved), None
 
@@ -334,6 +343,18 @@ async def finalize(eid: str) -> None:
 
 
 async def housekeeping() -> None:
+    """Look after the open envelopes of every company."""
+    async with async_session() as s:
+        orgs = (await s.execute(select(EsignEnvelope.org_id).where(EsignEnvelope.open).distinct(), execution_options=ALL_COMPANIES)).scalars().all()
+    for org in sorted(set(orgs) & set(await companies.active())):
+        try:
+            async with companies.working_for(org):
+                await look_after()
+        except Exception as e:  # noqa: BLE001
+            print(f"WARNING: e-sign housekeeping of {org} failed: {type(e).__name__}: {e}")
+
+
+async def look_after() -> None:
     """Expire old envelopes, send scheduled reminders, retry completion."""
     async with async_session() as s:
         ids = (await s.execute(select(EsignEnvelope.id).where(EsignEnvelope.open.is_(True)))).scalars().all()

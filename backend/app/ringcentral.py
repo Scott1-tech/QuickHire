@@ -1,47 +1,66 @@
 """RingCentral integration — SMS send, call logging, communication history.
 
-Set these env vars to enable:
-  RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET,
-  RINGCENTRAL_JWT_TOKEN  (preferred) or RINGCENTRAL_USERNAME / RINGCENTRAL_PASSWORD,
-  RINGCENTRAL_ACCOUNT_ID (default: ~), RINGCENTRAL_FROM (your RC phone/ext number),
+Each company has its own account (app/connections.py). The company that runs the
+server may set it in the environment instead:
+  RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET, RINGCENTRAL_JWT_TOKEN,
+  RINGCENTRAL_ACCOUNT_ID (default: ~), RINGCENTRAL_FROM (your RC phone number),
   RINGCENTRAL_SERVER (default: https://platform.ringcentral.com)
 """
-import os
+import time
 
 import httpx
 
-SERVER = os.environ.get("RINGCENTRAL_SERVER", "https://platform.ringcentral.com")
-CLIENT_ID = os.environ.get("RINGCENTRAL_CLIENT_ID", "")
-CLIENT_SECRET = os.environ.get("RINGCENTRAL_CLIENT_SECRET", "")
-JWT_TOKEN = os.environ.get("RINGCENTRAL_JWT_TOKEN", "")
-RC_FROM = os.environ.get("RINGCENTRAL_FROM", "")
-ACCOUNT_ID = os.environ.get("RINGCENTRAL_ACCOUNT_ID", "~")
+from . import connections
 
-_cached_token: dict = {}
+_tokens: dict[tuple, dict] = {}  # by account, so companies never share one
+
+
+def _server() -> str:
+    return connections.get("RINGCENTRAL_SERVER", "https://platform.ringcentral.com")
+
+
+def _account() -> str:
+    return f"{_server()}/restapi/v1.0/account/{connections.get('RINGCENTRAL_ACCOUNT_ID', '~')}"
+
+
+def _from() -> str:
+    return connections.get("RINGCENTRAL_FROM")
 
 
 def is_configured() -> bool:
-    return bool(CLIENT_ID and CLIENT_SECRET and (JWT_TOKEN) and RC_FROM)
+    return connections.has("ringcentral")
 
 
 async def _get_access_token() -> str:
     """Obtain a short-lived access token via JWT grant."""
-    global _cached_token
-    import time
-    if _cached_token.get("token") and _cached_token.get("expires_at", 0) > time.time() + 60:
-        return _cached_token["token"]
-
+    who, jwt = (connections.get("RINGCENTRAL_CLIENT_ID"), connections.get("RINGCENTRAL_CLIENT_SECRET")), connections.get("RINGCENTRAL_JWT_TOKEN")
+    key = (_server(), *who, jwt)
+    held = _tokens.get(key)
+    if held and held["expires_at"] > time.time() + 60:
+        return held["token"]
     async with httpx.AsyncClient(timeout=15) as client:
         r = await client.post(
-            f"{SERVER}/restapi/oauth/token",
-            data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": JWT_TOKEN},
-            auth=(CLIENT_ID, CLIENT_SECRET),
+            f"{_server()}/restapi/oauth/token",
+            data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": jwt},
+            auth=who,
         )
         r.raise_for_status()
         data = r.json()
-    import time
-    _cached_token = {"token": data["access_token"], "expires_at": time.time() + data.get("expires_in", 3600)}
-    return _cached_token["token"]
+    _tokens[key] = {"token": data["access_token"], "expires_at": time.time() + data.get("expires_in", 3600)}
+    return data["access_token"]
+
+
+async def check() -> tuple[bool, str]:
+    """Whether RingCentral accepts this company's keys."""
+    try:
+        await _get_access_token()
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code in (400, 401, 403):
+            return False, "RingCentral did not accept the Client ID, Client Secret or JWT."
+        return False, f"RingCentral answered with an error ({e.response.status_code})."
+    except httpx.HTTPError:
+        return False, "RingCentral could not be reached. Try again in a minute."
+    return True, "RingCentral accepted the keys."
 
 
 async def send_sms(to: str, text: str) -> dict:
@@ -51,8 +70,8 @@ async def send_sms(to: str, text: str) -> dict:
     token = await _get_access_token()
     async with httpx.AsyncClient(timeout=20) as client:
         r = await client.post(
-            f"{SERVER}/restapi/v1.0/account/{ACCOUNT_ID}/extension/~/sms",
-            json={"from": {"phoneNumber": RC_FROM}, "to": [{"phoneNumber": to}], "text": text},
+            f"{_account()}/extension/~/sms",
+            json={"from": {"phoneNumber": _from()}, "to": [{"phoneNumber": to}], "text": text},
             headers={"Authorization": f"Bearer {token}"},
         )
         r.raise_for_status()
@@ -85,7 +104,7 @@ async def get_call_history(extension: str = "~", date_from: str = "") -> list:
             params["dateFrom"] = date_from
         async with httpx.AsyncClient(timeout=20) as client:
             r = await client.get(
-                f"{SERVER}/restapi/v1.0/account/{ACCOUNT_ID}/extension/{extension}/call-log",
+                f"{_account()}/extension/{extension}/call-log",
                 params=params,
                 headers={"Authorization": f"Bearer {token}"},
             )
@@ -104,7 +123,7 @@ async def list_phone_numbers() -> list:
         token = await _get_access_token()
         async with httpx.AsyncClient(timeout=20) as client:
             r = await client.get(
-                f"{SERVER}/restapi/v1.0/account/{ACCOUNT_ID}/phone-number",
+                f"{_account()}/phone-number",
                 params={"perPage": 1000},
                 headers={"Authorization": f"Bearer {token}"},
             )
@@ -136,16 +155,16 @@ class RingCentralError(Exception):
         self.status = status
 
 
-_EXT = f"/restapi/v1.0/account/{ACCOUNT_ID}/extension/~"
 
 
 async def _api(method: str, path: str, **kwargs) -> dict:
+    """``path`` is under this company's RingCentral account."""
     try:
         token = await _get_access_token()
         async with httpx.AsyncClient(timeout=20) as client:
-            r = await client.request(method, f"{SERVER}{path}", headers={"Authorization": f"Bearer {token}"}, **kwargs)
+            r = await client.request(method, f"{_account()}{path}", headers={"Authorization": f"Bearer {token}"}, **kwargs)
     except httpx.HTTPStatusError as e:
-        raise RingCentralError("RingCentral didn't accept the app's sign-in. Check the RINGCENTRAL_* settings.", e.response.status_code) from e
+        raise RingCentralError("RingCentral didn't accept the app's sign-in. Check the RingCentral keys in Settings.", e.response.status_code) from e
     except httpx.HTTPError as e:
         raise RingCentralError("RingCentral can't be reached right now.") from e
     if r.status_code == 403:
@@ -162,41 +181,41 @@ async def _api(method: str, path: str, **kwargs) -> dict:
 
 
 async def call_log(date_from: str) -> list[dict]:
-    data = await _api("GET", f"{_EXT}/call-log", params={"type": "Voice", "dateFrom": date_from, "perPage": 250})
+    data = await _api("GET", "/extension/~/call-log", params={"type": "Voice", "dateFrom": date_from, "perPage": 250})
     return data.get("records") or []
 
 
 async def voicemails(date_from: str) -> list[dict]:
-    data = await _api("GET", f"{_EXT}/message-store", params={"messageType": "VoiceMail", "dateFrom": date_from, "perPage": 100})
+    data = await _api("GET", "/extension/~/message-store", params={"messageType": "VoiceMail", "dateFrom": date_from, "perPage": 100})
     return data.get("records") or []
 
 
 async def text_messages(date_from: str) -> list[dict]:
-    data = await _api("GET", f"{_EXT}/message-store", params={"messageType": "SMS", "dateFrom": date_from, "perPage": 500})
+    data = await _api("GET", "/extension/~/message-store", params={"messageType": "SMS", "dateFrom": date_from, "perPage": 500})
     return data.get("records") or []
 
 
 async def send_text(to: str, text: str) -> dict:
-    return await _api("POST", f"{_EXT}/sms", json={"from": {"phoneNumber": RC_FROM}, "to": [{"phoneNumber": to}], "text": text})
+    return await _api("POST", "/extension/~/sms", json={"from": {"phoneNumber": _from()}, "to": [{"phoneNumber": to}], "text": text})
 
 
 async def mark_message_read(message_id: str) -> None:
-    await _api("PUT", f"{_EXT}/message-store/{message_id}", json={"readStatus": "Read"})
+    await _api("PUT", f"/extension/~/message-store/{message_id}", json={"readStatus": "Read"})
 
 
 async def recording_uri(recording_id: str) -> str:
-    return (await _api("GET", f"/restapi/v1.0/account/{ACCOUNT_ID}/recording/{recording_id}")).get("contentUri") or ""
+    return (await _api("GET", f"/recording/{recording_id}")).get("contentUri") or ""
 
 
 async def voicemail_uri(message_id: str) -> str:
-    message = await _api("GET", f"{_EXT}/message-store/{message_id}")
+    message = await _api("GET", f"/extension/~/message-store/{message_id}")
     return next((a.get("uri") or "" for a in message.get("attachments") or [] if a.get("type") == "AudioRecording"), "")
 
 
 async def fetch_audio(uri: str) -> tuple[bytes, str]:
     """Download audio, only ever sending our token to RingCentral itself."""
     host = httpx.URL(uri).host if uri else ""
-    if not host or not (host == httpx.URL(SERVER).host or host.endswith(".ringcentral.com")):
+    if not host or not (host == httpx.URL(_server()).host or host.endswith(".ringcentral.com")):
         raise RingCentralError("That audio isn't available.", 404)
     try:
         token = await _get_access_token()
