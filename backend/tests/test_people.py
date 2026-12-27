@@ -8,7 +8,7 @@ from app.main import app
 from tests.conftest import wipe
 
 L, D = "recruit.leads", "hire.drivers"
-TABLES = ("records", "people", "papers")
+TABLES = ("records", "people", "papers", "applications", "lead_sources")  # waiting applications return to the board at every start
 
 
 def iso(days=0.0):
