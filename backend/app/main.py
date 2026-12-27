@@ -78,8 +78,7 @@ async def lifespan(app: FastAPI):
         return
     # Kick off DB init without awaiting it, so the HTTP server binds immediately.
     db_task = asyncio.create_task(_init_db_with_retry())
-    esign_task = asyncio.create_task(housekeeping_loop())
-    automation_task = asyncio.create_task(automation.loop())
+    jobs = [asyncio.create_task(housekeeping_loop()), asyncio.create_task(automation.loop())] if config.ROLE != "web" else []
     if not config.ADMIN_PASSWORD:
         print("WARNING: ADMIN_PASSWORD not set — whoever opens the app first can create the owner account.")
     print(f"Email: {'Resend' if config.RESEND_API_KEY else ('SMTP fallback' if config.SMTP_HOST else 'NOT configured (links shown in dashboard)')}")
@@ -92,8 +91,8 @@ async def lifespan(app: FastAPI):
         # The first request arrives as soon as we listen: have the tables ready.
         await asyncio.wait({db_task}, timeout=20)
     yield
-    esign_task.cancel()
-    automation_task.cancel()
+    for job in jobs:
+        job.cancel()
     db_task.cancel()
 
 

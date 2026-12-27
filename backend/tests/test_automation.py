@@ -11,7 +11,7 @@ from app import accounts, automation, config, messaging
 from app.db import ALL_COMPANIES, async_session
 from app.main import app
 from app.models import AutomationRun
-from tests.conftest import as_home, wipe
+from tests.conftest import as_home, everything, wipe
 
 
 def iso(days=0.0):
@@ -54,17 +54,17 @@ def rule(client, when, *actions, rid="r1", **kw):
 
 
 def put(client, collection, iid, data):
-    items = {(i["c"], i["id"]): i for i in client.get("/api/workspace/changes").json()["items"]}
+    items = {(i["c"], i["id"]): i for i in everything(client)}
     r = client.post("/api/workspace/push", json={"items": [{"c": collection, "id": iid, "base": items.get((collection, iid), {}).get("rev", 0), "data": data}]}).json()["results"][0]
     assert not r.get("conflict"), r
 
 
 def get(client, collection, iid):
-    return next((i["data"] for i in client.get("/api/workspace/changes").json()["items"] if (i["c"], i["id"]) == (collection, iid)), None)
+    return next((i["data"] for i in everything(client) if (i["c"], i["id"]) == (collection, iid)), None)
 
 
 def items(client, collection):
-    return [i["data"] for i in client.get("/api/workspace/changes").json()["items"] if i["c"] == collection and i["data"]]
+    return [i["data"] for i in everything(client) if i["c"] == collection and i["data"]]
 
 
 def lead(iid, stage="New lead", since=0.0, **kw):

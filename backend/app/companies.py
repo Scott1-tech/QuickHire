@@ -1,11 +1,12 @@
 """The companies on this server, and choosing one to work for."""
+import asyncio
 import secrets
 import time
 from contextlib import asynccontextmanager
 
 from sqlalchemy import func, select, update
 
-from . import connections, tenancy
+from . import config, connections, tenancy
 from .db import ALL_COMPANIES, async_session
 from .definitions import now_iso
 from .models import Company, User
@@ -61,6 +62,21 @@ async def working_for(org_id: str):
         yield
 
 
+async def for_each(orgs, work, what: str) -> None:
+    """Several companies side by side, so a busy one does not hold up the others.
+    Trouble in one does not stop the next."""
+    lane = asyncio.Semaphore(1 if config.DATABASE_IS_SQLITE else 4)
+
+    async def one_company(org: str) -> None:
+        async with lane:
+            try:
+                async with working_for(org):
+                    await work()
+            except Exception as e:  # noqa: BLE001
+                print(f"WARNING: {what} of {org} failed: {type(e).__name__}: {e}")
+    await asyncio.gather(*(asyncio.create_task(one_company(o)) for o in sorted(orgs)))
+
+
 async def create(name: str, contact: str = "") -> Company:
     async with async_session() as s:
         row = Company(id="co_" + secrets.token_hex(8), name=name.strip()[:120], contact=contact, intake_key=secrets.token_urlsafe(18), created_at=now_iso())
@@ -78,7 +94,6 @@ async def change(org_id: str, **fields) -> Company | None:
 
 
 async def name() -> str:
-    from . import config
     row = await get(tenancy.current())
     return (row.name if row else "") or config.COMPANY_NAME
 

@@ -22,4 +22,4 @@ WORKDIR /app/backend
 # Do NOT hardcode/EXPOSE a port: Railway injects its own $PORT and routes the
 # public domain + healthcheck to it. Binding $PORT (with a 3000 fallback for
 # local dev) keeps the app and Railway's router on the same port.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3000}"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-3000} --workers ${WEB_CONCURRENCY:-1}"]

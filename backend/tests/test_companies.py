@@ -11,7 +11,7 @@ from app import workspace as ws
 from app.db import async_session, one
 from app.main import app
 from app.models import Company, Owned, Person, User, WsItem
-from tests.conftest import as_home, wipe
+from tests.conftest import as_home, everything, wipe
 
 PW = "correct horse battery"
 TABLES = ("records", "people", "papers", "rules", "rule_runs", "company_settings", "files", "applications", "lead_sources", "carrier_profiles", "envelopes", "envelope_links", "text_optouts")
@@ -55,7 +55,7 @@ def save(c, col, iid, data, base=0):
 
 
 def seen(c):
-    return {(i["c"], i["id"]): i["data"] for i in c.get("/api/workspace/changes").json()["items"]}
+    return {(i["c"], i["id"]): i["data"] for i in everything(c)}
 
 
 def fill(b):
@@ -199,7 +199,7 @@ def test_two_companies_at_the_same_time(two):
         async def look(org, n):
             with tenancy.acting_as(org):
                 await asyncio.sleep(0.001 * (n % 3))
-                return org, {i["id"] for i in (await ws.changes())["items"] if i["c"] == "tasks.items"}
+                return org, {i["id"] for i in (await ws.older("tasks.items", 0, closed=False))["items"]}
         return await asyncio.gather(*(look(o, n) for n in range(20) for o in (a.org, b.org)))
     for org, ids in a.portal.call(many):
         assert ("same-task" in ids) == (org == b.org)

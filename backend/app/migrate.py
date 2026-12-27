@@ -10,6 +10,7 @@ import time
 from sqlalchemy import JSON, Boolean, Column, Float, Integer, LargeBinary, MetaData, String, Table, Text, inspect, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.schema import CreateColumn
 
 from . import config, people, store, tenancy
 from .definitions import now_iso
@@ -53,12 +54,42 @@ async def run(engine) -> None:
         if not config.DATABASE_IS_SQLITE:
             await conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_ID})
         await conn.run_sync(Base.metadata.create_all)
+        added = await conn.run_sync(_add_columns, Base.metadata)
         await conn.run_sync(lambda c: [i.create(c, checkfirst=True) for t in Base.metadata.sorted_tables for i in t.indexes])  # new ones on older tables
         async with AsyncSession(bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint") as s:
             await _start(s, models, set(await conn.run_sync(lambda c: inspect(c).get_table_names())))
+            if "records" in added or "envelopes" in added:
+                await _describe_again(s, models)
             await s.commit()
     if not config.DATABASE_IS_SQLITE:
         await _fast_search(engine)
+
+
+def _add_columns(conn, metadata) -> set[str]:
+    """Columns that newer versions brought. Each has a default, so old rows stay valid."""
+    changed = set()
+    for t in metadata.sorted_tables:
+        have = {c["name"] for c in inspect(conn).get_columns(t.name)}
+        for c in t.columns:
+            if c.name not in have:
+                conn.execute(text(f'ALTER TABLE {t.name} ADD COLUMN {CreateColumn(c).compile(dialect=conn.dialect)}'))
+                changed.add(t.name)
+    return changed
+
+
+async def _describe_again(s: AsyncSession, m) -> None:
+    """Fill the new columns of rows that were there before them."""
+    from . import workspace as ws
+    from .esign.service import when_next
+    for model, fill in ((m.WsItem, lambda r: ws.describe(r, None if r.deleted else r.data)), (m.EsignEnvelope, lambda r: setattr(r, "next", when_next(r.data)))):
+        for (org,) in (await s.execute(select(m.Company.id))).all():
+            with tenancy.acting_as(org):
+                ids = (await s.execute(select(*(c for c in model.__table__.primary_key.columns if c.name != "org_id")))).all()
+                for i in range(0, len(ids), PAGE):
+                    for r in (await s.execute(select(model).where(model.id.in_({x[-1] for x in ids[i:i + PAGE]})))).scalars():
+                        fill(r)
+                    await s.flush()
+                    s.expunge_all()
 
 
 async def _fast_search(engine) -> None:
@@ -70,6 +101,7 @@ async def _fast_search(engine) -> None:
             for name in ("pg_trgm", "btree_gin"):
                 await conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {name}"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_people_search ON people USING gin (org_id, search gin_trgm_ops)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_records_words ON records USING gin (org_id, words gin_trgm_ops) WHERE words <> ''"))
     except Exception as e:  # noqa: BLE001
         print(f"WARNING: fast search is not available on this database: {type(e).__name__}: {str(e)[:200]}")
 
@@ -108,8 +140,9 @@ async def _rows(s: AsyncSession, table: Table):
 
 
 async def _move(s: AsyncSession, m, home, tables: set[str]) -> dict[str, int]:
+    from . import workspace as ws
     from .automation import TIMED
-    from .esign.service import when_done, when_sent
+    from .esign.service import when_done, when_next, when_sent
 
     n = dict.fromkeys(("teammates", "applications", "carriers", "matches", "opt-outs", "settings", "leads and drivers", "other records", "files", "envelopes", "signing links", "automations", "automation results"), 0)
     codes: dict[str, str] = {}
@@ -146,7 +179,9 @@ async def _move(s: AsyncSession, m, home, tables: set[str]) -> dict[str, int]:
     async for r in old(ITEMS):
         base = {"collection": r["collection"], "id": r["id"], "rev": 1, "changed": now, "deleted": bool(r["deleted"]), "data": r["data"], "updated_by": r["updated_by"] or "", "updated_at": r["updated_at"] or ""}
         if r["collection"] not in people.COLLECTIONS:
-            s.add(m.WsItem(**base))
+            item = m.WsItem(**base)
+            ws.describe(item, None if r["deleted"] else r["data"])
+            s.add(item)
             n["other records"] += 1
             continue
         row, d = m.Person(**base), None if r["deleted"] else r["data"]
@@ -158,7 +193,7 @@ async def _move(s: AsyncSession, m, home, tables: set[str]) -> dict[str, int]:
         await people.file_papers(s, row, d)
         n["leads and drivers"] += 1
     async for r in old(ENVELOPES):
-        s.add(m.EsignEnvelope(id=r["id"], open=bool(r["open"]), data=r["data"], sent=when_sent(r["data"]), completed=when_done(r["data"])))
+        s.add(m.EsignEnvelope(id=r["id"], open=bool(r["open"]), data=r["data"], sent=when_sent(r["data"]), completed=when_done(r["data"]), next=when_next(r["data"])))
         n["envelopes"] += 1
     async for r in old(RULES):
         d = r["data"] or {}
