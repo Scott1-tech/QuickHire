@@ -1,6 +1,9 @@
 /* Customize a pipeline: its stages, what cards show, the team's own fields,
    and the list of pipelines. Changes save as they are made. */
 import React from 'react';
+import { peopleIn } from './large';
+import { isLarge } from '../shell/workset';
+import { showSnack } from '../shell/undo';
 import { T, Icon } from '../tasks/lib';
 import { Modal, Input, Select, Segmented, Field } from '../esign/ui';
 import { PipeDef, openStages, titleOf } from './lifecycle';
@@ -105,7 +108,7 @@ function PipesTab({ def, commit, onOpenPipe }: { def: PipeDef; commit: (r: S.Act
     <div style={{ height: 12 }} /><MenuLabel>Extra lead pipelines</MenuLabel>
     {funnels().length === 0 && <p style={{ fontSize: 13, color: T.muted, margin: '2px 10px 10px' }}>Work a separate group of leads with its own stages, such as owner-operators or a new terminal.</p>}
     {funnels().map((f) => <div key={f.id} style={row}><span style={{ width: 10, height: 10, borderRadius: 3, background: f.color, margin: '0 6px 0 10px' }} /><SaveInput aria-label="Pipeline name" value={f.label || ''} onSave={(label: string) => patchPipe(f.id, { label: label.trim() })} style={{ flex: 1, height: 34 }} />
-      {ask === f.id ? <SmallBtn tone="danger" label="Delete, move leads to Leads" onClick={() => { commit(S.deleteFunnel(f.id)); setAsk(''); if (def.id === f.id) onOpenPipe(null); }} /> : <IconButton icon="trash" tone="danger" label={`Delete ${f.label}`} onClick={() => setAsk(f.id)} />}</div>)}
+      {ask === f.id ? <SmallBtn tone="danger" label="Delete, move leads to Leads" onClick={async () => { if (isLarge() && await peopleIn(f.id).catch(() => 1)) { showSnack('Move the people out of this pipeline first', 'warning'); setAsk(''); return; } commit(S.deleteFunnel(f.id)); setAsk(''); if (def.id === f.id) onOpenPipe(null); }} /> : <IconButton icon="trash" tone="danger" label={`Delete ${f.label}`} onClick={() => setAsk(f.id)} />}</div>)}
     <form onSubmit={(e) => { e.preventDefault(); add(); }} style={{ display: 'grid', gridTemplateColumns: '1fr 180px auto', gap: 8, marginTop: 14 }}>
       <Input value={name} onChange={(e: any) => setName(e.target.value)} placeholder="New pipeline name" aria-label="New pipeline name" /><Select aria-label="Starting stages" value={String(kind)} onChange={(v: string) => setKind(+v)} options={STARTERS.map((s, i) => ({ value: String(i), label: s.label }))} /><SmallBtn label="Create" tone="primary" onClick={add} style={{ height: 38 }} />
     </form>

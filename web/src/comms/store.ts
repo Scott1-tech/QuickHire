@@ -1,3 +1,4 @@
+import { disk } from '../shell/disk';
 import { api as call, COMPANY, memberName, session } from '../shell/session';
 import { svc as shellSvc } from '../shell/store';
 import { store as hireStore } from '../hire/store';
@@ -150,7 +151,7 @@ if (session) {
   store.emailInboxes = [{ ...store.emailInboxes[0], id: 'company', emailAddress: '', label: COMPANY, provider: 'Server', signature: `${MY_NAME} · ${COMPANY}` }];
   store.accounts.forEach((a) => { a.status = a.type === 'email' && session!.email ? 'connected' : 'not_connected'; delete a.connectedAt; delete a.lastSyncAt; delete a.accountId; });
   store.emailTemplates.forEach((t) => { t.subject = t.subject.replace('QuickHire', COMPANY); }); store.smsTemplates.forEach((t) => { t.body = t.body.replace('QuickHire', COMPANY); });
-  try { store.messages = JSON.parse(localStorage.getItem(LS) || '{}').messages || []; } catch { store.messages = []; }
+  try { store.messages = JSON.parse(disk.getItem(LS) || '{}').messages || []; } catch { store.messages = []; }
   Object.defineProperty(store, 'contacts', { get: livePeople });
   window.addEventListener('storage', (e) => { if (e.key === LS && e.newValue) { try { store.messages = JSON.parse(e.newValue).messages || []; people.at = 0; listeners.forEach((l) => l()); } catch { /* ignore */ } } });
 }
@@ -165,7 +166,7 @@ function deliver(m: any, c: any, job: Promise<any>, opts: any) {
 
 /* ---------------- pub/sub ---------------- */
 const listeners = new Set<() => void>();
-const emit = () => { if (session) { try { localStorage.setItem(LS, JSON.stringify({ messages: store.messages.slice(-2000) })); } catch { /* full */ } } listeners.forEach((l) => l()); };
+const emit = () => { if (session) { try { disk.setItem(LS, JSON.stringify({ messages: store.messages })); } catch { /* full */ } } listeners.forEach((l) => l()); };
 export function useComms() {
   const [, force] = React.useReducer((x) => x + 1, 0);
   React.useEffect(() => { listeners.add(force); return () => { listeners.delete(force); }; }, []);

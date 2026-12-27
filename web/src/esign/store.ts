@@ -5,6 +5,7 @@
    /api/docusign/* when a backend serves the SPA. Integrations with the rest of
    QuickHire (activity log, notifications, driver documents) subscribe through
    onEsignEvent() so this module has no import cycles with other stores. */
+import { disk } from '../shell/disk';
 import React from 'react';
 import { esignApi, bg } from './api';
 import { api, session, signerPage, MY_NAME, MY_EMAIL, COMPANY } from '../shell/session';
@@ -64,14 +65,14 @@ export const store: {
 
 const LS_V2 = 'qh_esign_v2';
 const LS_V1 = 'qh_esign_v1';
-const readLS = (k: string) => { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : null; } catch { return null; } };
+const readLS = (k: string) => { try { const r = disk.getItem(k); return r ? JSON.parse(r) : null; } catch { return null; } };
 
 let persistTimer: any = null;
 function persistNow() {
   if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
   if (signerPage) return;
   try {
-    localStorage.setItem(LS_V2, JSON.stringify({ v: 2, envelopes: store.envelopes, templates: store.templates, folders: store.folders, powerforms: store.powerforms, batches: store.batches, settings: store.settings, notifications: store.notifications }));
+    disk.setItem(LS_V2, JSON.stringify({ v: 2, envelopes: store.envelopes, templates: store.templates, folders: store.folders, powerforms: store.powerforms, batches: store.batches, settings: store.settings, notifications: store.notifications }));
     store.storageWarning = undefined;
   } catch {
     store.storageWarning = 'This device is out of storage for e-Sign data. Download and purge old envelopes, or connect the QuickHire backend.';
@@ -270,7 +271,7 @@ export async function migrateLegacyBlobs() {
   }
   if (moved) persistNow();
   const stillLegacy = store.envelopes.some((e) => e.documents.some((d) => d.legacyImages?.length));
-  if (!stillLegacy) { try { localStorage.removeItem(LS_V1); } catch { /* ignore */ } }
+  if (!stillLegacy) { try { disk.removeItem(LS_V1); } catch { /* ignore */ } }
   return moved;
 }
 

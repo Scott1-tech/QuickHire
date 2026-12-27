@@ -3,6 +3,7 @@
    data changes) / "Not a real problem" feedback. Plus goals, source spend, the
    example-history switch and a resolution history log. Local-first
    (localStorage) like the other QuickHire stores; `reconcile` is pure. */
+import { disk } from '../shell/disk';
 import { MY_NAME } from '../shell/session';
 import React from 'react';
 import type { Issue, Severity, Category } from './types';
@@ -120,7 +121,7 @@ export function feedbackByRule(s: InsightsState) {
 const LS = 'qh_insights_v1';
 function load(): InsightsState {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LS) : null;
+    const raw = typeof localStorage !== 'undefined' ? disk.getItem(LS) : null;
     if (!raw) return emptyState();
     const v = JSON.parse(raw); const e = emptyState();
     return { issues: v.issues || {}, history: Array.isArray(v.history) ? v.history : [], goals: { ...e.goals, ...(v.goals || {}), perRecruiter: { ...(v.goals?.perRecruiter || {}) } }, spend: v.spend || {}, settings: { ...e.settings, ...(v.settings || {}) }, notified: v.notified || {} };
@@ -128,7 +129,7 @@ function load(): InsightsState {
 }
 export let state: InsightsState = load();
 const listeners = new Set<() => void>();
-function persist() { try { localStorage.setItem(LS, JSON.stringify(state)); } catch { /* quota / private mode */ } }
+function persist() { try { disk.setItem(LS, JSON.stringify(state)); } catch { /* quota / private mode */ } }
 export function setState(next: InsightsState) { if (next === state) return; state = next; persist(); listeners.forEach((l) => l()); }
 if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === LS && e.newValue) { state = load(); listeners.forEach((l) => l()); } });
 export function subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; }

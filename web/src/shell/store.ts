@@ -1,6 +1,7 @@
 /* App shell store — global Create records, notifications, and activity log.
    Local-first (localStorage) so the top bar's Create / notifications / search
    behave end-to-end and every action is logged, with no backend. */
+import { disk } from './disk';
 import React from 'react';
 import { store as esignStore } from '../esign/store';
 import { MY_NAME } from './session';
@@ -9,8 +10,8 @@ export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)
 const nowIso = () => new Date().toISOString();
 
 const LS = 'qh_shell_v1';
-function load(): any | null { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
-function persist() { try { localStorage.setItem(LS, JSON.stringify({ notifications: store.notifications, activities: store.activities, records: store.records })); } catch { /* quota */ } }
+function load(): any | null { try { const r = disk.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
+function persist() { try { disk.setItem(LS, JSON.stringify({ notifications: store.notifications, activities: store.activities, records: store.records })); } catch { /* quota */ } }
 
 export const store: any = { notifications: [], activities: [], records: [] };
 (function init() {

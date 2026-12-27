@@ -31,6 +31,7 @@ from .routers import integrations as integrations_router
 from .routers import insights as insights_router
 from .routers import leads as leads_router
 from .routers import misc as misc_router
+from .routers import people as people_router
 from .routers import workspace as workspace_router
 
 
@@ -135,6 +136,7 @@ async def http_exception_handler(request, exc: StarletteHTTPException):
 app.include_router(auth_router.router)
 app.include_router(company_router.router)
 app.include_router(workspace_router.router)
+app.include_router(people_router.router)
 app.include_router(esign_router.router)
 app.include_router(cron_router.router)
 app.include_router(config_router.router)

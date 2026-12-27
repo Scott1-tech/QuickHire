@@ -1,4 +1,5 @@
 import React from 'react';
+import { ensurePeople, isLarge } from '../shell/workset';
 import { MY_NAME } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, Avatar, Toggle, useToasts, ToastHost, avatarColor, initials } from '../tasks/lib';
@@ -23,6 +24,9 @@ const fillTpl = (s: string, c: any, sig = '') => (s || '').replace(/{name}/g, c?
 
 export default function MessagesWorkspace() {
   const store = useComms();
+  // a large company: the people behind the newest conversations
+  const talking = isLarge() ? [...new Set<string>(store.messages.slice().sort((a: any, b: any) => String(b.time).localeCompare(String(a.time))).slice(0, 400).map((m: any) => m.contactId).filter(Boolean))] : [];
+  React.useEffect(() => { void ensurePeople(talking).catch(() => {}); }, [talking.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const { toasts, toast } = useToasts();
   // remembered between visits: inbox filter, open conversation and composer channel
   const [filter, setFilter] = usePersistentState('qh_msgs_filter_v1', 'all', (v) => typeof v === 'string');

@@ -31,6 +31,8 @@ import { TaskDrawer } from './shell/TaskDrawer';
 import { TeamSettings, PreferencesSettings } from './shell/SettingsPanels';
 import { CompaniesPanel, CompanyPanel, ConnectionsPanel, PhonePanel } from './shell/CompanyPanels';
 import { settingsSection } from './shell/settingsNav';
+import { isLarge } from './shell/workset';
+import { LargeCompliance, LargeDrivers, LargeInsights, LargeReports, LargeTeamHome } from './shell/LargePages';
 import { getPrefs } from './shell/prefs';
 import { SegTabs } from './tasks/lib';
 import { PageHeader, primaryCss, ghostCss } from './shell/PageHeader';
@@ -124,17 +126,17 @@ export default class QuickHire extends QuickHireLogic {
             {v.isPipelines && <PipelinesPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} initialPipe={this.state.pipesFocus || undefined} nonce={this.state.pipesNonce} />}
             {v.isProfile && this.renderProfile(v)}
             {v.isDocusign && this.renderDocusign(v)}
-            {v.isCompliance && this.renderCompliance(v)}
+            {v.isCompliance && (isLarge() ? <LargeCompliance /> : this.renderCompliance(v))}
             {v.isMessages && this.renderMessages(v)}
             {v.isSettings && this.renderSettings(v)}
-            {v.isDrivers && this.renderDrivers(v)}
+            {v.isDrivers && (isLarge() ? <LargeDrivers /> : this.renderDrivers(v))}
             {v.isCarriers && this.renderCarriers(v)}
-            {v.isReports && <ReportsPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }} />}
+            {v.isReports && isLarge() && <LargeReports />}{v.isReports && !isLarge() && <ReportsPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }} />}
             {v.isIntegrations && this.renderIntegrationsPage(v)}
             {v.isTasks && <TasksWorkspace />}
             {v.isCalls && <CallsPage />}
             {v.isAnna && <AnnaWorkspace go={(page: string, payload?: any) => this.annaGo(page, payload)} />}
-            {v.isInsights && <InsightsPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }} openSettings={(section: string) => this.setState({ page: 'settings', settingsSection: section, paletteOpen: false })} />}
+            {v.isInsights && isLarge() && <LargeInsights />}{v.isInsights && !isLarge() && <InsightsPage go={(p: string) => this.go(p)} openDriver={(id: string) => this.openCand(id)} openLead={(id: string) => { requestLeadOpen(id); this.go('recruiting'); }} openSettings={(section: string) => this.setState({ page: 'settings', settingsSection: section, paletteOpen: false })} />}
           </main>
         </div>
 
@@ -176,7 +178,7 @@ export default class QuickHire extends QuickHireLogic {
     const role = getPrefs().role;
     const view = this.state.homeView || (role === 'recruiter' ? 'myday' : 'overview');
     const switcher = <div data-home-switch style={{ maxWidth: '100%', overflowX: 'auto' }}><SegTabs value={view} onChange={(k: string) => this.setState({ homeView: k })} tabs={[{ key: 'myday', label: 'My day', icon: 'user' }, { key: 'overview', label: 'Team overview', icon: 'layout' }]} /></div>;
-    return view === 'myday' ? <MyDay headerRight={switcher} /> : <TeamHome headerRight={switcher} />;
+    return view === 'myday' ? <MyDay headerRight={switcher} /> : isLarge() ? <LargeTeamHome headerRight={switcher} /> : <TeamHome headerRight={switcher} />;
   }
 
   // ===================== HIRING PIPELINE (legacy design port, unused) =====================

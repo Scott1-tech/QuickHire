@@ -3,6 +3,7 @@
    recipients), corrects sent envelopes and prepares self-signing. Every edit
    autosaves to the draft. */
 import React from 'react';
+import { useRemoteSearch } from '../shell/workset';
 import { T } from '../tasks/lib';
 import { Envelope, Template, EDoc, Field, Recipient, TemplateRole, ACTIONS, RecipientAction, colorForIndex, uid, validateForSend, personMergeData, routingSteps, isDone, actionLabel, Person, canHaveFields  } from './model';
 import { fillMerge } from './model';
@@ -301,7 +302,7 @@ function RecipientsCard({ kind, env, parties, signingOrder, fields, onChange, to
 
 /** Driver/lead search picker. */
 export function PersonPicker({ label = 'Choose driver', icon = 'search', onPick, width = 300 }: { label?: string; icon?: string; onPick: (p: Person) => void; width?: number }) {
-  const [q, setQ] = React.useState('');
+  const [q, setQ] = React.useState(''); const [, seen] = React.useState<unknown>(null); const remote = useRemoteSearch(q); React.useEffect(() => seen(remote.v), [remote.v]);
   return <Dropdown width={width} align="right" trigger={<Btn size="sm" icon={icon} data-testid="person-picker">{label}</Btn>}>
     {(close: any) => {
       const people = listPeople();

@@ -6,6 +6,7 @@ from html import escape
 from fastapi import APIRouter, Depends, Request
 
 from .. import automation, config, messaging
+from .. import people as folk
 from .. import workspace as ws
 from ..deps import require_user
 from ..errors import error
@@ -17,13 +18,31 @@ router = APIRouter()
 _ticked = 0.0
 
 
-@router.get("/api/workspace/changes")
-async def pull(since: str = "0", _user=Depends(require_user)):
+def _keep_going() -> None:
     global _ticked
     if config.SERVERLESS and time.monotonic() - _ticked > 20:
         _ticked = time.monotonic()  # nothing runs between requests there, so people being online drives it
         spawn(automation.everything())
-    return await ws.changes(since)
+
+
+@router.get("/api/workspace/changes")
+async def pull(since: str = "0", people: int = 1, _user=Depends(require_user)):
+    _keep_going()
+    return await ws.changes(since, with_people=bool(people))
+
+
+@router.post("/api/workspace/poll")
+async def poll(request: Request, _user=Depends(require_user)):
+    """For browsers that hold only some people: what is new, and which of theirs changed."""
+    _keep_going()
+    try:
+        b = await request.json()
+        have = b.get("have") or {}
+        assert isinstance(have, dict)
+    except (ValueError, AttributeError, AssertionError):
+        raise error(400, "Invalid request") from None
+    res = await ws.changes(str(b.get("since") or "0"), with_people=False)
+    return {**res, "people": [] if res["more"] else await folk.newer(have)}
 
 
 @router.post("/api/workspace/push")

@@ -1,6 +1,7 @@
 /* The parts of a task that ClickUp users miss first: repeat, waiting on,
    estimate, time tracking, the team's own fields, and picking a real person. */
 import React from 'react';
+import { useRemoteSearch } from '../shell/workset';
 import { T, Icon, Menu, MenuItem, Avatar, fmtDate, iso } from './lib';
 import { CARRIERS, PEOPLE, nameOf } from './data';
 import { MY_ID, session } from '../shell/session';
@@ -69,7 +70,7 @@ export function useTaskFields() { usePipeConfig(); return taskFields(); }
 /** Choose a lead or driver by name, so the task is really linked to them. */
 export function PersonPicker({ value, onPick }: { value: string; onPick: (p: { related: string; relatedType: string; recordKind?: string; recordId?: string; carrier?: string }) => void }) {
   const [q, setQ] = React.useState(value); const [open, setOpen] = React.useState(false); const [at, setAt] = React.useState(0); React.useEffect(() => setQ(value), [value]);
-  const s = q.trim().toLowerCase();
+  const s = q.trim().toLowerCase(); useRemoteSearch(open ? q : '');
   const found = !s ? [] : [...(hire.drivers || []).filter((d: any) => !d.archived).map((d: any) => ({ kind: 'driver', r: d })), ...(recruit.leads || []).filter((l: any) => !l.archived && !l.convertedTo).map((l: any) => ({ kind: 'lead', r: l }))].filter((x) => x.r.name.toLowerCase().includes(s) || String(x.r.phone || '').includes(s)).slice(0, 7);
   const pick = (x: any) => { onPick({ related: x.r.name, relatedType: x.kind === 'lead' ? 'candidate' : 'driver', recordKind: x.kind, recordId: x.r.id, carrier: x.r.carrier || '' }); setQ(x.r.name); setOpen(false); };
   return <div style={{ position: 'relative' }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setOpen(false); if (!q.trim() && value) onPick({ related: '', relatedType: '' }); else setQ(value); } }}>

@@ -4,6 +4,7 @@
    A built-in stage keeps its original name as its key, because the lifecycle
    rules and old records refer to it; renaming only sets the title people see.
    Shared with the team through shell/sync (one record per pipeline). */
+import { disk } from '../shell/disk';
 import React from 'react';
 
 export interface StageCfg { key: string; title?: string; color?: string; maxDays?: number; hidden?: boolean; custom?: boolean; /** nobody enters while required steps are open */ strict?: boolean; /** a lead that arrives here goes on to this lead pipeline */ goesTo?: string }
@@ -15,7 +16,7 @@ export type PipesConfig = Record<string, PipeCfg>;
 export const CONFIG_KEY = 'qh_pipe_config_v1';
 export const PALETTE = ['#2FC6F6', '#007AFF', '#5856D6', '#AF52DE', '#FF2D55', '#FF6B00', '#FFA900', '#9DCF00', '#34C759', '#0FB5AE', '#A8ADB4', '#5D6B7E'];
 
-const read = (): PipesConfig => { try { const v = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+const read = (): PipesConfig => { try { const v = JSON.parse(disk.getItem(CONFIG_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; } };
 let config: PipesConfig = typeof localStorage === 'undefined' ? {} : read();
 const listeners = new Set<() => void>();
 const ping = () => listeners.forEach((l) => l());
@@ -23,7 +24,7 @@ if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { i
 
 export const getConfig = () => config;
 export const pipeCfg = (id: string): PipeCfg => config[id] || { id };
-export function setConfig(next: PipesConfig) { config = next; try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); } catch { /* full */ } ping(); }
+export function setConfig(next: PipesConfig) { config = next; try { disk.setItem(CONFIG_KEY, JSON.stringify(config)); } catch { /* full */ } ping(); }
 export function patchPipe(id: string, patch: Partial<PipeCfg>) { setConfig({ ...config, [id]: { ...pipeCfg(id), ...patch } }); }
 export function usePipeConfig() {
   const [, force] = React.useReducer((x) => x + 1, 0);

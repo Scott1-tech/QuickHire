@@ -75,7 +75,7 @@ function Weeks({ weeks, show }: { weeks: { label: string; people: Who[] }[]; sho
     <span style={{ fontWeight: 650, color: T.text }}>{w.people.length || ''}</span><span style={{ width: '100%', maxWidth: 30, height: `${(w.people.length / max) * 100}px`, minHeight: 2, background: w.people.length ? '#2A78D6' : '#E4E6EA', borderRadius: '4px 4px 0 0', margin: '3px 0 6px' }} /><span style={{ whiteSpace: 'nowrap', height: 16 }}>{i % skip === 0 ? w.label : ''}</span></button>)}</div>;
 }
 
-function WeeklyEmail({ onClose }: { onClose: () => void }) {
+export function WeeklyEmail({ onClose }: { onClose: () => void }) {
   const [v, setV] = React.useState<{ enabled: boolean; to: string[]; canEmail: boolean } | null>(null); const [err, setErr] = React.useState(''); const [busy, setBusy] = React.useState(false);
   React.useEffect(() => { api('GET', '/reports/weekly').then(setV).catch((e) => setErr(e?.message || 'Could not be loaded')); }, []);
   const save = async () => { setBusy(true); setErr(''); try { await api('PUT', '/reports/weekly', { enabled: v!.enabled, to: v!.to, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }); onClose(); } catch (e: any) { setErr(e?.message || 'It could not be saved'); setBusy(false); } };

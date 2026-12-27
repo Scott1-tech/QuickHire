@@ -130,7 +130,10 @@ copied into the new tables, and the old tables are left as they were.
 
 Leads and drivers live in the `people` table. What screens search and count by (stage,
 owner, next step, phone…) is copied into indexed columns on every save
-(`backend/app/people.py`). To run the backend tests against Postgres as well, set
+(`backend/app/people.py`). Companies with more than 1,500
+people (`WHOLE_COMPANY`) are too large for a browser to hold: it then keeps only the people on
+screen and asks `/api/people/…` for boards, lists, search, counts and reports
+(`web/src/shell/workset.ts`). To run the backend tests against Postgres as well, set
 `TEST_DATABASE_URL` to an empty database. `web/e2e/` holds the browser tests.
 
 ## Environment variables

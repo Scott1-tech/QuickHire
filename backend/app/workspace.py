@@ -110,12 +110,12 @@ def _cursor(raw: str) -> tuple[float, str, str]:
         return 0.0, "", ""
 
 
-async def changes(since: str = "0", limit: int = 400) -> dict:
+async def changes(since: str = "0", limit: int = 400, with_people: bool = True) -> dict:
     """Records saved since ``since``, oldest first. ``rev`` is where to go on from."""
     at, c, iid = _cursor(since)
     started, rows = time.time(), []
     async with async_session() as s:
-        for model in (WsItem, Person):
+        for model in (WsItem, Person) if with_people else (WsItem,):
             later = or_(model.changed > at, and_(model.changed == at, or_(model.collection > c, and_(model.collection == c, model.id > iid))))
             rows += (await s.execute(select(model).where(later).order_by(model.changed, model.collection, model.id).limit(limit + 1))).scalars().all()
     rows.sort(key=lambda r: (r.changed, r.collection, r.id))

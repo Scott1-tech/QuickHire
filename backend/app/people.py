@@ -3,6 +3,9 @@
 ``index`` runs on every write, whoever writes, so the columns always match the
 record. Everything here is limited to the current company by app/db.py.
 """
+import asyncio
+import json
+import os
 import re
 import time
 
@@ -103,6 +106,35 @@ async def file_papers(s, row: Person, d: dict | None) -> None:
                 setattr(p, k, v)
 
 
+# ── counts of very large companies ────────────────────────────────────────────
+KEEP, SLOW = 15, 0.05  # seconds a slow answer is reused, and what counts as slow
+_answers: dict[tuple, tuple[float, object]] = {}
+_asking: dict[tuple, asyncio.Future] = {}
+
+
+async def shared(what: str, args, ask):
+    """Many people look at the same totals. A slow one is worked out once and reused
+    for a few seconds; a fast one is always fresh."""
+    key = (id(asyncio.get_running_loop()), tenancy.current(), what, json.dumps(args, sort_keys=True, default=str))
+    held = _answers.get(key)
+    if held and held[0] > time.monotonic():
+        return held[1]
+    if key in _asking:
+        return await asyncio.shield(_asking[key])
+    job = _asking[key] = asyncio.ensure_future(ask())
+    began = time.monotonic()
+    try:
+        value = await asyncio.shield(job)
+    finally:
+        _asking.pop(key, None)
+    if time.monotonic() - began > SLOW:
+        if len(_answers) > 5000:
+            for k in [k for k, v in _answers.items() if v[0] < time.monotonic()]:
+                del _answers[k]
+        _answers[key] = (time.monotonic() + KEEP, value)
+    return value
+
+
 # ── finding ──────────────────────────────────────────────────────────────────
 class Filters:
     """The filters of the pipelines and lists, as conditions the database can use an index for."""
@@ -121,7 +153,9 @@ class Filters:
 
     def where(self) -> list:
         f, out = self.raw, [Person.deleted.is_(False)]
-        if not f.get("archived"):
+        if f.get("gone"):
+            out.append(Person.live.is_(False))
+        elif not f.get("archived"):
             out.append(Person.live)
         if f.get("collection") in COLLECTIONS:
             out.append(Person.collection == f["collection"])
@@ -143,10 +177,11 @@ class Filters:
             if f.get(k):
                 out.append(col)
         start, end = self._day()
-        if f.get("overdue"):
-            out.append(and_(Person.due > 1, Person.due < start))
-        if f.get("today"):
-            out.append(and_(Person.due >= start, Person.due < end))
+        when = [c for k, c in (("overdue", and_(Person.due > 1, Person.due < start)), ("today", and_(Person.due >= start, Person.due < end))) if f.get(k)]
+        if when:
+            out.append(and_(or_(*when), Person.stage.not_in(CLOSED)))
+        if f.get("planned"):
+            out.append(and_(Person.due > 1, Person.stage.not_in(CLOSED)))
         if f.get("noNext"):
             out.append(and_(Person.due == 0, Person.stage.not_in(CLOSED)))
         if f.get("added"):
@@ -181,8 +216,11 @@ async def board(f: Filters, stages: list[str], per: int = 25, skip: int = 0) -> 
     """The top cards of each column and how many there are: just arrived first, then longest in the stage."""
     per, skip = max(1, min(per, 100)), max(0, skip)
     base = f.where()
+    async def totals():
+        async with async_session() as s:
+            return {k: (total, avg) for k, total, avg in (await s.execute(select(Person.stage, func.count(), func.avg(Person.since)).where(*base).group_by(Person.stage))).all()}
+    n = await shared("board", [f.raw, f.me if f.raw.get("mine") else ""], totals)
     async with async_session() as s:
-        n = {k: (total, avg) for k, total, avg in (await s.execute(select(Person.stage, func.count(), func.avg(Person.since)).where(*base).group_by(Person.stage))).all()}
         columns, fresh = {}, f.now - JUST
         for stage in stages[:60]:
             here = [*base, Person.stage == stage]
@@ -206,12 +244,20 @@ async def find(f: Filters, sort: str = "name", down: bool = False, limit: int = 
     order = [col.desc(), Person.id] if down else [col, Person.id]
     async with async_session() as s:
         rows = (await s.execute(select(Person).where(*where).order_by(*order).offset(max(0, skip)).limit(max(1, min(limit, 200))))).scalars().all()
-        total = (await s.execute(select(func.count()).select_from(Person).where(*where))).scalar() if count else None
+
+    async def how_many():
+        async with async_session() as s:
+            return (await s.execute(select(func.count()).select_from(Person).where(*where))).scalar()
+    total = await shared("find", [f.raw, f.me if f.raw.get("mine") else ""], how_many) if count else None
     return {"items": [out(r) for r in rows], "total": total}
 
 
 async def counts(f: Filters, late: dict | None = None) -> dict:
-    """The numbers above a pipeline, in one pass."""
+    """The numbers above a pipeline."""
+    return await shared("counts", [f.raw, late, f.me if f.raw.get("mine") else ""], lambda: _counts(f, late))
+
+
+async def _counts(f: Filters, late: dict | None) -> dict:
     start, end = f._day()
     open_ = Person.stage.not_in(CLOSED)
     late_when = [and_(Person.stage == str(k), Person.since < f.now - (float(v) + 1) * 86400) for k, v in (late or {}).items() if float(v or 0) > 0]
@@ -226,6 +272,10 @@ async def counts(f: Filters, late: dict | None = None) -> dict:
 
 async def pipes() -> dict[str, dict[str, int]]:
     """How many people are in every stage of every pipeline."""
+    return await shared("pipes", None, _pipes)
+
+
+async def _pipes() -> dict[str, dict[str, int]]:
     async with async_session() as s:
         rows = (await s.execute(select(Person.pipe, Person.stage, func.count()).where(Person.live, Person.deleted.is_(False)).group_by(Person.pipe, Person.stage))).all()
     res: dict[str, dict[str, int]] = {}
@@ -266,3 +316,85 @@ async def only_one(s, *keys: str) -> None:
         return  # there, writers already queue
     for key in sorted({k for k in keys if k}):
         await s.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"{tenancy.current()}|{key}"})
+
+
+# ── for large companies ──────────────────────────────────────────────────────
+WHOLE = int(os.environ.get("WHOLE_COMPANY", "1500"))  # up to this many, a browser simply holds everybody
+
+
+async def size() -> int:
+    async with async_session() as s:
+        few = select(Person.id).where(Person.deleted.is_(False)).limit(WHOLE + 1).subquery()
+        return (await s.execute(select(func.count()).select_from(few))).scalar() or 0
+
+
+async def by_ids(ids: list[str]) -> list[dict]:
+    async with async_session() as s:
+        return [out(r) for r in (await s.execute(select(Person).where(Person.id.in_(ids), Person.deleted.is_(False)))).scalars()] if ids else []
+
+
+async def newer(have: dict[str, int]) -> list[dict]:
+    """Those of ``{collection|id: version}`` that were saved since."""
+    keys = {}
+    for k, rev in list(have.items())[:2000]:
+        c, _, iid = str(k).partition("|")
+        if c in COLLECTIONS:
+            keys[c, iid] = rev
+    async with async_session() as s:
+        rows = (await s.execute(select(Person.collection, Person.id, Person.rev).where(Person.collection.in_(COLLECTIONS), Person.id.in_({i for _, i in keys})))).all() if keys else []
+        stale = {(c, i) for c, i, rev in rows if (c, i) in keys and rev != keys[c, i]}
+        found = (await s.execute(select(Person).where(Person.id.in_({i for _, i in stale})))).scalars().all() if stale else []
+    return [out(r) for r in found if (r.collection, r.id) in stale]
+
+
+def _paper_filter(show: str, now: float) -> list:
+    month = now + 30 * 86400
+    missing = or_(Paper.status == "missing", and_(Paper.exp > 0, Paper.exp < now))
+    return {
+        "missing": [missing], "missingcdl": [missing, Paper.name.like("%CDL%")], "missingmed": [missing, Paper.name == "Medical Card"],
+        "expcdl": [Paper.exp > 0, Paper.exp < now, Paper.name.like("%CDL%")], "exp30": [Paper.exp >= now, Paper.exp <= month],
+        "approval": [Paper.status == "pending"],
+    }.get(show, [])
+
+
+async def papers(show: str = "all", q: str = "", limit: int = 50, skip: int = 0) -> dict:
+    """Documents of everyone hired or being hired, with the numbers above the list."""
+    now = time.time()
+    where = _paper_filter(show, now)
+    if q.strip():
+        where = [*where, or_(Paper.person_name.contains(q.strip().lower()[:80], autoescape=True), func.lower(Paper.name).contains(q.strip().lower()[:80], autoescape=True))]
+
+    def n(show_):
+        return func.coalesce(func.sum(case((and_(*_paper_filter(show_, now)), 1), else_=0)), 0)
+    async def totals():
+        async with async_session() as s:
+            return tuple((await s.execute(select(func.count(), n("missing"), n("exp30"), n("approval"), n("missingcdl"), n("missingmed"), n("expcdl")).select_from(Paper))).one())
+    total, missing, soon, pending, cdl, med, gone = await shared("papers", None, totals)
+    async with async_session() as s:
+        rows = (await s.execute(select(Paper).where(*where).order_by(Paper.person_name, Paper.person_id, Paper.key).offset(skip).limit(max(1, limit)))).scalars().all()
+        matching = total if not where else (await s.execute(select(func.count()).select_from(Paper).where(*where))).scalar()
+    return {"items": [{"driverId": r.person_id, "key": r.key, "driver": r.person_name, "carrier": r.carrier, "name": r.name, "status": r.status, "exp": r.exp} for r in rows], "total": matching,
+            "stats": {"all": total, "missing": int(missing), "exp30": int(soon), "approval": int(pending), "missingcdl": int(cdl), "missingmed": int(med), "expcdl": int(gone)}}
+
+
+async def report(lo: float, hi: float, source: str = "", recruiter: str = "") -> dict:
+    return await shared("report", [lo, hi, source, recruiter], lambda: _report(lo, hi, source, recruiter))
+
+
+async def _report(lo: float, hi: float, source: str, recruiter: str) -> dict:
+    base = [Person.deleted.is_(False), Person.example.is_(False)]
+    if source:
+        base.append(Person.source == source)
+    if recruiter:
+        base.append(Person.owner == ("" if recruiter == "none" else recruiter))
+    kinds = {"leads": (Person.created, [Person.collection == LEADS]), "applications": (Person.applied, []), "hires": (Person.hired, [])}
+    res: dict = {"totals": {}, "sources": {}, "recruiters": {}}
+    async with async_session() as s:
+        for kind, (col, extra) in kinds.items():
+            rows = (await s.execute(select(Person.source, Person.owner, func.count()).where(*base, *extra, col >= lo, col < hi).group_by(Person.source, Person.owner))).all()
+            res["totals"][kind] = sum(n for _, _, n in rows)
+            for src, who, n in rows:
+                for group, key in (("sources", src), ("recruiters", who)):
+                    cell = res[group].setdefault(key, {"leads": 0, "applications": 0, "hires": 0})
+                    cell[kind] += n
+    return res

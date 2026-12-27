@@ -3,6 +3,7 @@
    close / archive with a required reason, and the lead stage editor.
    The Leads board itself now lives in Pipelines (src/pipes). */
 import React from 'react';
+import { ensureSame, isLarge } from '../shell/workset';
 import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
@@ -17,8 +18,9 @@ export function RecruitModals({ modal, onClose, toast, onOpen }: any) {
     const [v, setV] = React.useState<any>({ name: '', phone: '', email: '', location: 'Dallas, TX', licenseType: 'Class A', experienceYears: 3, availability: 'immediate', source: isAnna ? 'anna' : 'manual', interest: isAnna ? 'medium' : 'unknown' });
     const [dupe, setDupe] = React.useState<any>(null);
     const set = (key: string, val: any) => setV((s: any) => ({ ...s, [key]: val }));
-    const submit = (force = false) => {
+    const submit = async (force = false) => {
       if (!v.name.trim() || !v.phone.trim()) { toast('Name and phone are required', 'error'); return; }
+      if (isLarge()) { try { await ensureSame(v.phone, v.email); } catch { toast('Could not check for duplicates. Try again.', 'error'); return; } }
       const res = (isAnna ? svc.annaIntake({ ...v, force }) : svc.addLead({ ...v, ...(modal.stageName ? { stageName: modal.stageName } : {}), ...(modal.funnel ? { funnel: modal.funnel } : {}) }, { force }));
       if ((res as any).blocked) { toast('Blocked — this driver is Do-Not-Contact', 'error'); return; }
       if ((res as any).boomerang) { setDupe({ ...(res as any).dupe, boomerang: true }); return; }

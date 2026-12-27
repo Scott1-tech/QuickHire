@@ -15,6 +15,8 @@
    Local-first like the other stores: module-level state, listeners, a
    usePhone() hook and localStorage persistence (config, last 200 calls, pending
    wrap-ups, drafts). Config is also synced to the backend when one exists. */
+import { disk } from '../shell/disk';
+import { ensureSame, isLarge } from '../shell/workset';
 import { fromScreening } from '../recruit/quality';
 import { screeningNotes } from '../recruit/screening';
 import React from 'react';
@@ -101,7 +103,7 @@ const LS = 'qh_phone_v1';
 function snapshot() {
   return { config: store.config, history: store.history.slice(0, HISTORY_MAX), wrapQueue: store.wrapQueue, missedUnseen: store.missedUnseen, calls: store.calls.filter((c) => c.state === 'live') };
 }
-function persistNow() { try { localStorage.setItem(LS, JSON.stringify(snapshot())); } catch { /* quota / private mode */ } }
+function persistNow() { try { disk.setItem(LS, JSON.stringify(snapshot())); } catch { /* quota / private mode */ } }
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 function schedulePersist() { if (persistTimer) clearTimeout(persistTimer); persistTimer = setTimeout(() => { persistTimer = null; persistNow(); }, 250); }
 
@@ -116,7 +118,7 @@ function hydrate(s: any) {
 }
 (function init() {
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(LS) : null;
+    const raw = typeof localStorage !== 'undefined' ? disk.getItem(LS) : null;
     if (!raw) return;
     const s = JSON.parse(raw);
     hydrate(s);
@@ -265,6 +267,10 @@ export function callNumber(phone: string, ctx: CallCtx = {}): Call | null {
   }
   if (busy()) { store.ui = { ...store.ui, open: true, collapsed: false }; emit(); toast('Finish your current call first', 'warning'); return null; }
   const dial = n.e164 || n.digits;
+  if (isLarge() && !(ctx as any).checked) { // not everyone is held here: ask who this is, and whether they may be called
+    void ensureSame(dial).then(() => { invalidateMatches(); callNumber(phone, { ...ctx, checked: true } as CallCtx); }, () => toast('Could not check Do-Not-Contact, so the call was not started. Try again.', 'warning'));
+    return null;
+  }
   const who = resolve(dial, ctx);
   const optedOut = blockedLead(dial) || (recordInfo(who.recordKind, who.recordId)?.dnc ? { name: who.name || '' } : null);
   if (optedOut) {
@@ -628,6 +634,7 @@ function rcUpsert(raw: any, hint: { state?: 'ringing' | 'live' | 'held'; directi
     const number = num.e164 || num.digits || n.remote;
     c = newCall({ direction, number, source: 'rc', ...resolve(number), remoteName: n.remoteName || undefined });
     store.calls.push(c);
+    if (!c.recordId && isLarge()) { const call = c; void ensureSame(number).then(() => { invalidateMatches(); if (!call.recordId) { Object.assign(call, resolve(number)); emit(); } }).catch(() => {}); }
     if (direction === 'inbound' && hint.state === 'ringing') flashTitle(true);
     openSurface();
   }

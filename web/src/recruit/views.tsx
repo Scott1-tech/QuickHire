@@ -1,4 +1,5 @@
 import React from 'react';
+import { findPeople, isLarge, useAsk } from '../shell/workset';
 import { MY_ID } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon } from '../tasks/lib';
@@ -135,6 +136,7 @@ function Table({ cols, rows, highlightLast }: any) {
 export function RecruitArchive({ onOpen, toast }: { onOpen: (id: string) => void; toast: any }) {
   const store = useRecruit(); void store;
   const [q, setQ] = React.useState('');
+  useAsk(isLarge() ? 'archive' + q : null, () => findPeople({ gone: true, collection: 'recruit.leads', q }, { sort: 'since', down: true, limit: 100, count: false }), 600000);
   const archived = svc.visibleLeads(MY_ID).filter((l: any) => l.archived && (!q || l.name.toLowerCase().includes(q.toLowerCase())))
     .sort((a: any, b: any) => +new Date(b.archiveReport?.archivedAt || 0) - +new Date(a.archiveReport?.archivedAt || 0));
   return <div style={{ maxWidth: 1000, margin: '0 auto' }}>

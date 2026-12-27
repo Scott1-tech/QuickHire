@@ -3,6 +3,7 @@
    here; viewing converts the data URL to a Blob URL so PDFs/images open in
    the browser's native viewer. Oversized files degrade gracefully to
    session-only storage instead of failing. */
+import { disk } from './disk';
 import React from 'react';
 import { api, session } from './session';
 
@@ -13,12 +14,12 @@ const MAX_PERSIST_BYTES = 2.5 * 1024 * 1024; // per-file cap for localStorage pe
 
 const uid = () => 'file_' + Math.random().toString(36).slice(2, 9);
 
-function load(): StoredFile[] { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : []; } catch { return []; } }
+function load(): StoredFile[] { try { const r = disk.getItem(LS); return r ? JSON.parse(r) : []; } catch { return []; } }
 function persist() {
   // once the workspace holds the bytes, this browser only remembers the entry
-  if (session) { try { localStorage.setItem(LS, JSON.stringify(files.map((f) => (f.uploaded ? { ...f, dataUrl: '' } : f)))); return; } catch { /* full: fall through */ } }
-  try { localStorage.setItem(LS, JSON.stringify(files.filter((f) => f.persisted))); }
-  catch { /* quota — newest file falls back to session-only */ const last = files.find((f) => f.persisted); if (last) { last.persisted = false; try { localStorage.setItem(LS, JSON.stringify(files.filter((f) => f.persisted))); } catch { /* give up quietly */ } } }
+  if (session) { try { disk.setItem(LS, JSON.stringify(files.map((f) => (f.uploaded ? { ...f, dataUrl: '' } : f)))); return; } catch { /* full: fall through */ } }
+  try { disk.setItem(LS, JSON.stringify(files.filter((f) => f.persisted))); }
+  catch { /* quota — newest file falls back to session-only */ const last = files.find((f) => f.persisted); if (last) { last.persisted = false; try { disk.setItem(LS, JSON.stringify(files.filter((f) => f.persisted))); } catch { /* give up quietly */ } } }
 }
 
 const files: StoredFile[] = load();
