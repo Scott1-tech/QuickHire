@@ -9,15 +9,14 @@ import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 
-from .. import config
+from .. import config, connections, tenancy
+from ..anna_settings import env_key
 from .. import workspace as ws
 from ..ai import screen_heuristic, screen_with_ai
-from ..db import async_session
 from ..definitions import MAIN_DOCS, STEP_IDS, expiring_docs, now_iso
-from ..deps import base_url, require_admin
+from ..deps import base_url, receiving, require_admin
 from ..errors import error
 from ..messaging import mark_optout_activity
-from ..models import WsItem
 from ..store import add_activity, add_optout, find_by_id, read_all, remove_optout, upsert
 
 router = APIRouter()
@@ -31,7 +30,7 @@ async def screen(request: Request):
     requirements, driver = body.get("requirements"), body.get("driver")
     if not requirements or not driver:
         raise error(400, "requirements and driver are required.")
-    if config.ANTHROPIC_API_KEY:
+    if env_key():
         try:
             result = await screen_with_ai(requirements, driver)
             return {**result, "engine": "ai", "model": config.SCREENING_MODEL}
@@ -44,14 +43,14 @@ async def screen(request: Request):
 
 @router.post("/api/telegram/{cid}", dependencies=[Depends(require_admin)])
 async def telegram(cid: str):
-    if not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
+    if not tenancy.is_home() or not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
         raise error(400, "Telegram integration not configured. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID environment variables.")
     c = await find_by_id(cid)
     if not c:
         raise error(404, "Not found")
     submitted = c.get("submittedAt")
     text = (
-        f"*New Application — {config.COMPANY_NAME}*\n\n"
+        f"*New Application — {tenancy.company_name()}*\n\n"
         f"Driver: {c.get('name')}\nEmail: {c.get('email')}\nStage: {c.get('stage')}\n"
         f"Submitted: {submitted if submitted else 'Not yet'}"
     )
@@ -74,17 +73,18 @@ async def telegram(cid: str):
 
 def _from_twilio(request: Request, form) -> bool:
     """Only Twilio can sign with our auth token; anything else is not a message."""
-    if not config.TWILIO_AUTH_TOKEN:
+    secret = connections.get("TWILIO_AUTH_TOKEN")
+    if not secret:
         return False
     text = f"{base_url(request)}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "") + "".join(k + str(form[k]) for k in sorted(form.keys()))
-    want = base64.b64encode(hmac.new(config.TWILIO_AUTH_TOKEN.encode(), text.encode(), hashlib.sha1).digest()).decode()
+    want = base64.b64encode(hmac.new(secret.encode(), text.encode(), hashlib.sha1).digest()).decode()
     return hmac.compare_digest(want.encode(), (request.headers.get("x-twilio-signature") or "").encode())
 
 
 async def _keep_inbound(from_: str, to: str, body: str, sid: str) -> None:
     mid = "in_" + (re.sub(r"[^A-Za-z0-9]", "", sid) or secrets.token_hex(8))
-    async with ws.LOCK, async_session() as s:
-        if await s.get(WsItem, ("comms.messages", mid)):
+    async with ws.writing() as s:
+        if await ws.hold(s, "comms.messages", mid):
             return  # Twilio retries
         await ws.write(s, "comms.messages", mid, {"id": mid, "contactId": "", "channel": "sms", "direction": "inbound", "from": from_, "to": to, "via": "company", "recruiter": "",
                                                   "body": body[:2000], "status": "received", "time": now_iso(), "read": False, "needsReply": True, "attachments": []}, "Twilio")
@@ -92,7 +92,9 @@ async def _keep_inbound(from_: str, to: str, body: str, sid: str) -> None:
 
 
 @router.post("/api/twilio/inbound")
-async def twilio_inbound(request: Request):
+@router.post("/api/in/{key}/twilio")
+async def twilio_inbound(request: Request, key: str = ""):
+    await receiving(key)
     form = await request.form()
     from_ = str(form.get("From") or "")
     text = str(form.get("Body") or "").strip()

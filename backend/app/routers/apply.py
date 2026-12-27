@@ -3,18 +3,22 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
 
-from .. import config
+from .. import tenancy
 from ..definitions import now_iso
 from ..deps import require_admin
 from ..errors import error
 from ..files import decode_and_save, file_stream, read_file
-from ..messaging import send_plain_email
+from ..messaging import notify_email, send_plain_email
 from ..store import _copy_driver_docs as copy_driver_docs
 from ..store import add_activity, find_by_id, find_by_token, read_all, upsert
 
 router = APIRouter()
 
-EXPIRED_MSG = f"This link has expired. Please contact {config.COMPANY_NAME} at {config.SUPPORT_CONTACT} for a new one."
+
+
+def _expired():
+    who = tenancy.contact_email()
+    return error(410, f"This link has expired. Please contact {tenancy.company_name()}{f' at {who}' if who else ''} for a new one.", expired=True)
 
 
 def _link_expired(c: dict) -> bool:
@@ -33,10 +37,10 @@ async def get_apply(token: str):
     if not c:
         raise error(404, "This application link is not valid. Please contact the company for a new one.")
     if c.get("submittedAt"):
-        return {"name": c.get("name"), "email": c.get("email"), "phone": c.get("phone"), "status": "submitted", "companyName": config.COMPANY_NAME}
+        return {"name": c.get("name"), "email": c.get("email"), "phone": c.get("phone"), "status": "submitted", "companyName": tenancy.company_name()}
     if _link_expired(c):
-        raise error(410, EXPIRED_MSG, expired=True)
-    return {"name": c.get("name"), "email": c.get("email"), "phone": c.get("phone"), "status": "pending", "companyName": config.COMPANY_NAME, "expiresAt": c.get("linkExpiresAt")}
+        raise _expired()
+    return {"name": c.get("name"), "email": c.get("email"), "phone": c.get("phone"), "status": "pending", "companyName": tenancy.company_name(), "expiresAt": c.get("linkExpiresAt")}
 
 
 @router.post("/api/apply/{token}")
@@ -47,7 +51,7 @@ async def submit_apply(token: str, request: Request):
     if c.get("submittedAt"):
         raise error(409, "Already submitted.")
     if _link_expired(c):
-        raise error(410, EXPIRED_MSG, expired=True)
+        raise _expired()
 
     body = await request.json()
     application = body.get("application")
@@ -84,9 +88,9 @@ async def submit_apply(token: str, request: Request):
     add_activity(c, "application_submitted", "Driver", "Driver submitted their application.")
     await upsert(c)
 
-    if config.NOTIFY_EMAIL:
+    if notify_email():
         try:
-            await send_plain_email(config.NOTIFY_EMAIL, f"New driver application — {c['name']}",
+            await send_plain_email(notify_email(), f"New driver application — {c['name']}",
                                    f"<p><strong>{c['name']}</strong> ({c['email']}) submitted their driver application.</p><p>View it in the QuickHire workdeck dashboard.</p>")
         except Exception:  # noqa: BLE001
             pass
@@ -102,7 +106,7 @@ async def save_draft(token: str, request: Request):
     if c.get("submittedAt"):
         return {"ok": True, "status": "submitted"}
     if _link_expired(c):
-        raise error(410, EXPIRED_MSG, expired=True)
+        raise _expired()
     body = await request.json()
     c["draft"] = body.get("draft") or {}
     await upsert(c)
@@ -115,17 +119,17 @@ async def request_new_link(token: str, request: Request):
     c = await find_by_token(token)
     if not c:
         raise error(404, "Link not found.")
-    if config.NOTIFY_EMAIL:
+    if notify_email():
         try:
             await send_plain_email(
-                config.NOTIFY_EMAIL,
+                notify_email(),
                 f"Driver requesting new application link — {c.get('name', 'Unknown')}",
                 f"<p><strong>{c.get('name')}</strong> ({c.get('email')}) requested a new application link because theirs expired.</p>"
                 f"<p>Please resend their link from the QuickHire workdeck dashboard.</p>",
             )
         except Exception:  # noqa: BLE001
             pass
-    return {"ok": True, "support": config.SUPPORT_CONTACT}
+    return {"ok": True, "support": tenancy.contact_email()}
 
 
 # ── Legacy compat ────────────────────────────────────────────────────────────

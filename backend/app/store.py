@@ -1,18 +1,17 @@
-"""Data-access layer — a thin async mirror of server.js's JSON helpers.
+"""Applications, carrier requirements, opt-outs and settings of the current company.
 
-Every function opens its own short transaction (like the old read-file /
-write-file helpers), so callers don't have to thread a session through deep
-call chains (e.g. the DocuSign reconcile logic).
+Every function opens its own short transaction, so callers don't have to thread a
+session through deep call chains (e.g. the DocuSign reconcile logic).
 """
 import re
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 
-from .db import async_session
+from .db import ALL_COMPANIES, async_session, one
 from .definitions import empty_checklist, now_iso
-from .models import KV, Candidate, Carrier, OptOut, Portfolio
+from .models import KV, Candidate, Carrier, LeadSource, OptOut, Portfolio
 
 
 def new_uuid() -> str:
@@ -34,7 +33,7 @@ async def is_opted_out(phone) -> bool:
     if not n:
         return False
     async with async_session() as s:
-        row = await s.get(OptOut, n)
+        row = await one(s, OptOut, n)
         return row is not None
 
 
@@ -43,7 +42,7 @@ async def add_optout(phone) -> None:
     if not n:
         return
     async with async_session() as s:
-        if not await s.get(OptOut, n):
+        if not await one(s, OptOut, n):
             s.add(OptOut(phone=n))
             await s.commit()
 
@@ -101,32 +100,78 @@ def add_activity(candidate: dict, type_: str, by: str, note: str, **meta) -> Non
 
 
 # ── Candidate data layer ─────────────────────────────────────────────────────
-async def read_all() -> list[dict]:
+NEWEST = 1000  # the most applications any list looks at
+
+
+async def read_all(limit: int = NEWEST) -> list[dict]:
+    """The newest applications."""
     async with async_session() as s:
-        rows = (await s.execute(select(Candidate))).scalars().all()
+        rows = (await s.execute(select(Candidate).order_by(Candidate.created.desc()).limit(limit))).scalars().all()
     return [migrate(r.data) for r in rows]
+
+
+async def waiting_for_review(limit: int = 200) -> list[dict]:
+    async with async_session() as s:
+        rows = (await s.execute(select(Candidate).where(Candidate.sub_status == "new_unreviewed").order_by(Candidate.created.desc()).limit(limit))).scalars().all()
+    return [migrate(r.data) for r in rows]
+
+
+async def find_same(phone: str = "", email: str = "", source_id: str = "") -> dict | None:
+    """An application we already have from this person, or from this very lead."""
+    async with async_session() as s:
+        if source_id and (seen := await one(s, LeadSource, source_id[:200])):
+            if row := await one(s, Candidate, seen.application_id):
+                return migrate(row.data)
+        ways = [c for c in (Candidate.email == email.strip().lower() if email else None, Candidate.phone == norm_phone(phone) if norm_phone(phone) else None) if c is not None]
+        row = (await s.execute(select(Candidate).where(or_(*ways)).order_by(Candidate.created.desc()).limit(1))).scalars().first() if ways else None
+    return migrate(row.data) if row else None
 
 
 async def find_by_id(cid: str) -> dict | None:
     async with async_session() as s:
-        row = await s.get(Candidate, cid)
+        row = await one(s, Candidate, cid)
     return migrate(row.data) if row else None
 
 
+async def _whose(model, token: str) -> str | None:
+    """The company that sent this link."""
+    if not token:
+        return None
+    async with async_session() as s:
+        return (await s.execute(select(model.org_id).where(model.token == token), execution_options=ALL_COMPANIES)).scalar()
+
+
 async def find_by_token(token: str) -> dict | None:
+    """For the driver who opened their link: finds the company first, then works for it."""
+    from . import companies
+    org = await _whose(Candidate, token)
+    if not org or not await companies.enter(org):
+        return None
     async with async_session() as s:
         row = (await s.execute(select(Candidate).where(Candidate.token == token))).scalars().first()
     return migrate(row.data) if row else None
 
 
+def columns(record: dict) -> dict:
+    return {"token": record.get("token"), "email": str(record.get("email") or "").strip().lower()[:200], "phone": norm_phone(record.get("phone"))[:20],
+            "sub_status": str(record.get("subStatus") or "")[:40], "created": str(record.get("createdAt") or "")[:40], "data": record}
+
+
+def source_ids(record: dict) -> set[str]:
+    return {str((x or {}).get("sourceId") or "")[:200] for x in record.get("sources") or []} - {""}
+
+
 async def upsert(record: dict) -> dict:
     async with async_session() as s:
-        row = await s.get(Candidate, record["id"])
-        if row:
-            row.data = record
-            row.token = record.get("token")
-        else:
-            s.add(Candidate(id=record["id"], token=record.get("token"), data=record))
+        row = await one(s, Candidate, record["id"])
+        if not row:
+            row = Candidate(id=record["id"])
+            s.add(row)
+        for k, v in columns(record).items():
+            setattr(row, k, v)
+        for sid in source_ids(record):
+            if not await one(s, LeadSource, sid):
+                s.add(LeadSource(source_id=sid, application_id=record["id"]))
         await s.commit()
     return record
 
@@ -140,11 +185,15 @@ async def read_carriers() -> list[dict]:
 
 async def find_carrier_by_id(cid: str) -> dict | None:
     async with async_session() as s:
-        row = await s.get(Carrier, cid)
+        row = await one(s, Carrier, cid)
     return row.data if row else None
 
 
 async def find_carrier_by_token(token: str) -> dict | None:
+    from . import companies
+    org = await _whose(Carrier, token)
+    if not org or not await companies.enter(org):
+        return None
     async with async_session() as s:
         row = (await s.execute(select(Carrier).where(Carrier.token == token))).scalars().first()
     return row.data if row else None
@@ -152,7 +201,7 @@ async def find_carrier_by_token(token: str) -> dict | None:
 
 async def upsert_carrier(carrier: dict) -> dict:
     async with async_session() as s:
-        row = await s.get(Carrier, carrier["id"])
+        row = await one(s, Carrier, carrier["id"])
         if row:
             row.data = carrier
             row.token = carrier.get("token")
@@ -164,7 +213,7 @@ async def upsert_carrier(carrier: dict) -> dict:
 
 async def delete_carrier(cid: str) -> bool:
     async with async_session() as s:
-        row = await s.get(Carrier, cid)
+        row = await one(s, Carrier, cid)
         if not row:
             return False
         await s.delete(row)
@@ -181,13 +230,13 @@ async def read_portfolios() -> list[dict]:
 
 async def find_portfolio(pid: str) -> dict | None:
     async with async_session() as s:
-        row = await s.get(Portfolio, pid)
+        row = await one(s, Portfolio, pid)
     return row.data if row else None
 
 
 async def upsert_portfolio(p: dict) -> dict:
     async with async_session() as s:
-        row = await s.get(Portfolio, p["id"])
+        row = await one(s, Portfolio, p["id"])
         if row:
             row.data = p
         else:
@@ -199,13 +248,13 @@ async def upsert_portfolio(p: dict) -> dict:
 # ── Key/value store (small server-side settings, e.g. Anna's API key) ────────
 async def kv_get(key: str) -> str | None:
     async with async_session() as s:
-        row = await s.get(KV, key)
+        row = await one(s, KV, key)
     return row.value if row else None
 
 
 async def kv_set(key: str, value: str) -> None:
     async with async_session() as s:
-        row = await s.get(KV, key)
+        row = await one(s, KV, key)
         if row:
             row.value = value
         else:
@@ -222,7 +271,7 @@ async def kv_prefix(prefix: str) -> dict[str, str]:
 
 async def kv_delete(key: str) -> None:
     async with async_session() as s:
-        row = await s.get(KV, key)
+        row = await one(s, KV, key)
         if row:
             await s.delete(row)
             await s.commit()

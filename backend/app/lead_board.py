@@ -5,15 +5,16 @@ the lead does, and never when any record for that person says Do-Not-Contact.
 """
 import re
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
+from . import people
 from . import workspace as ws
 from .db import async_session
 from .definitions import now_iso
-from .models import WsItem
-from .store import new_uuid, norm_phone, read_all
+from .models import Person
+from .people import LEADS, do_not_contact  # noqa: F401 - part of this module's interface
+from .store import new_uuid, norm_phone, waiting_for_review
 
-LEADS = "recruit.leads"
 NEW, ATTEMPTING, LOST = "New lead", "Attempting contact", "Not qualified"  # LEAD_STAGE in web/src/pipes/stages.ts
 _CLOSED = {LOST, "Moved to Hiring", "Archived"}
 LABELS = {"meta": "Facebook & Instagram", "indeed": "Indeed", "generic": "Zapier", "import": "Import"}
@@ -58,26 +59,17 @@ def to_board(c: dict) -> dict:
     }
 
 
-def _same_person(a: dict, phone: str, email: str) -> bool:
-    p, e = norm_phone(phone), (email or "").strip().lower()
-    return bool((p and norm_phone(a.get("phone") or "") == p) or (e and (a.get("email") or "").strip().lower() == e))
-
-
-async def _rows(s) -> list[WsItem]:
-    return list((await s.execute(select(WsItem).where(WsItem.collection == LEADS))).scalars().all())
-
-
-def _linked(rows: list[WsItem], cid: str) -> WsItem | None:
-    return next((r for r in rows if r.id == cid or (r.data or {}).get("intakeId") == cid), None)
+async def _linked(s, cid: str) -> Person | None:
+    """The card of an online application, even if someone deleted it."""
+    return (await s.execute(select(Person).where(Person.collection == LEADS, or_(Person.id == cid, Person.intake == cid)).order_by(Person.deleted).limit(1))).scalars().first()
 
 
 async def publish(c: dict, again: bool = False) -> None:
     """Show an incoming lead to the team. ``again``: someone QuickHire already knew applied once more."""
-    async with ws.LOCK, async_session() as s:
-        await ws.hold(s)
-        rows = await _rows(s)
-        row = _linked(rows, c["id"])
-        live = [r for r in rows if not r.deleted and r.data]
+    async with ws.writing() as s:
+        # two forms from one driver at the same moment take turns
+        await people.only_one(s, norm_phone(c.get("phone")), (c.get("email") or "").strip().lower())
+        row = await _linked(s, c["id"])
         if row:
             if again and not row.deleted:
                 source = ((c.get("sources") or [{}])[-1] or {}).get("channel") or ""
@@ -88,7 +80,7 @@ async def publish(c: dict, again: bool = False) -> None:
         if again and c.get("subStatus") != "new_unreviewed":
             return  # already being handled as a candidate; the new application is noted there
         lead = to_board(c)
-        twins = [r for r in live if _same_person(r.data, lead["phone"], lead["email"])]
+        twins = await people.twins(s, lead["phone"], lead["email"], LEADS)
         blocked = any((r.data.get("consent") or {}).get("doNotContact") for r in twins)
         open_twin = next((r for r in twins if not r.data.get("archived") and not r.data.get("example") and r.data.get("stageName") not in _CLOSED), None)
         if open_twin and not blocked:
@@ -106,31 +98,25 @@ async def publish(c: dict, again: bool = False) -> None:
 
 async def publish_waiting() -> None:
     """Leads still waiting for review from before they were shown on the pipeline."""
-    async with async_session() as s:
-        rows = await _rows(s)
-    for c in await read_all():
-        if c.get("subStatus") == "new_unreviewed" and c.get("sources") and not _linked(rows, c["id"]):
+    for c in await waiting_for_review():
+        async with async_session() as s:
+            shown = await _linked(s, c["id"])
+        if c.get("sources") and not shown:
             await publish(c)
 
 
 async def find(cid: str) -> dict | None:
     """The team's current record for an intake lead."""
     async with async_session() as s:
-        row = _linked(await _rows(s), cid)
+        row = await _linked(s, cid)
         return row.data if row and not row.deleted else None
-
-
-async def do_not_contact(phone: str, email: str = "") -> bool:
-    async with async_session() as s:
-        return any((r.data.get("consent") or {}).get("doNotContact") and _same_person(r.data, phone, email)
-                   for r in await _rows(s) if not r.deleted and r.data)
 
 
 async def reviewed(cid: str, *, accepted: bool, by: str, owner: str = "", sent: list[str] = (), reason: str = "") -> None:
     """Record a review on the shared lead, keeping whatever teammates changed meanwhile."""
-    async with ws.LOCK, async_session() as s:
-        await ws.hold(s)
-        row = _linked(await _rows(s), cid)
+    async with ws.writing() as s:
+        found = await _linked(s, cid)
+        row = await ws.hold(s, LEADS, found.id) if found else None
         if not row or row.deleted or not row.data:
             return
         lead = {**row.data, "review": False}

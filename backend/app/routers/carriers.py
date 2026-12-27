@@ -3,11 +3,11 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
 
-from .. import config
+from .. import tenancy
 from ..definitions import CARRIER_FIELD_IDS, CARRIER_FORM, now_iso
 from ..deps import base_url, require_admin
 from ..errors import error
-from ..messaging import deliver_email, dispatch_carrier_link
+from ..messaging import deliver_email, dispatch_carrier_link, notify_email
 from ..store import (
     add_activity,
     delete_carrier,
@@ -83,7 +83,11 @@ def _link_expired(c: dict) -> bool:
         return False
 
 
-EXPIRED_MSG = f"This link has expired. Please contact {config.COMPANY_NAME} at {config.SUPPORT_CONTACT} for a new one."
+
+
+def _expired():
+    who = tenancy.contact_email()
+    return error(410, f"This link has expired. Please contact {tenancy.company_name()}{f' at {who}' if who else ''} for a new one.", expired=True)
 
 
 @router.get("/api/carrier-form")
@@ -264,9 +268,9 @@ async def carrier_intake(token: str):
     if not c:
         raise error(404, "This link is not valid. Please contact us for a new one.")
     if _link_expired(c):
-        raise error(410, EXPIRED_MSG, expired=True)
+        raise _expired()
     return {
-        "name": c.get("name"), "ownerName": c.get("ownerName") or "", "companyName": config.COMPANY_NAME,
+        "name": c.get("name"), "ownerName": c.get("ownerName") or "", "companyName": tenancy.company_name(),
         "status": c.get("status"), "sections": CARRIER_FORM, "requirements": c.get("requirements") or {},
         "expiresAt": c.get("linkExpiresAt"),
     }
@@ -278,7 +282,7 @@ async def carrier_intake_submit(token: str, request: Request):
     if not c:
         raise error(404, "This link is not valid. Please contact us for a new one.")
     if _link_expired(c):
-        raise error(410, EXPIRED_MSG, expired=True)
+        raise _expired()
     body = await request.json()
     requirements = body.get("requirements")
     if not requirements or not isinstance(requirements, dict):
@@ -293,9 +297,9 @@ async def carrier_intake_submit(token: str, request: Request):
     add_activity(c, "requirements_submitted", "Carrier", f"Carrier {'submitted' if first_time else 'updated'} their requirements.")
     await upsert_carrier(c)
 
-    if config.NOTIFY_EMAIL:
+    if notify_email():
         try:
-            await deliver_email(config.NOTIFY_EMAIL, f"Carrier requirements received — {c['name']}",
+            await deliver_email(notify_email(), f"Carrier requirements received — {c['name']}",
                                 f"<p><strong>{c['name']}</strong> {'completed' if first_time else 'updated'} their carrier requirements profile.</p><p>View it in the QuickHire carriers dashboard.</p>", "")
         except Exception:  # noqa: BLE001
             pass

@@ -1,19 +1,20 @@
 """Email (Resend → SMTP) + SMS (Twilio) sending, invite templates, and the
 unified link dispatchers. Ported from the email/SMS section of server.js.
 """
+import asyncio
 import base64
 import smtplib
 from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr, parseaddr
 from html import escape
 
 import httpx
 
-from . import config, ringcentral
-from .store import add_activity, add_optout, is_opted_out, new_token, norm_phone, read_all, remove_optout, upsert
+from . import config, connections, ringcentral, tenancy
+from .store import add_activity, add_optout, find_same, is_opted_out, new_token, norm_phone, remove_optout, upsert
 
-EMAIL_SUBJECT = f"Complete Your Driver Application — {config.COMPANY_NAME}"
 
 
 def _first_name(name) -> str:
@@ -25,10 +26,10 @@ def _first_name(name) -> str:
 def invite_html(name, link) -> str:
     return f"""<div style="font-family:'Inter',Arial,sans-serif;color:#1f2937;max-width:600px;margin:0 auto;padding:8px">
     <div style="border-bottom:3px solid #b01d30;padding-bottom:12px;margin-bottom:20px">
-      <h2 style="color:#b01d30;margin:0">{config.COMPANY_NAME}</h2>
+      <h2 style="color:#b01d30;margin:0">{tenancy.company_name()}</h2>
     </div>
     <p>Hi {_first_name(name)},</p>
-    <p>Thank you for your interest in driving with {config.COMPANY_NAME}. The next step is to complete
+    <p>Thank you for your interest in driving with {tenancy.company_name()}. The next step is to complete
        your driver qualification application — it only takes a few minutes.</p>
     <p style="margin:28px 0;text-align:center">
       <a href="{link}" style="background:#b01d30;color:#fff;padding:14px 32px;border-radius:10px;
@@ -38,30 +39,45 @@ def invite_html(name, link) -> str:
       <a href="{link}" style="color:#b01d30;word-break:break-all">{link}</a></p>
     <p style="font-size:13px;color:#6b7280">For your security, this link expires in {config.LINK_TTL_DAYS} days.
        If it expires before you finish, just reply to this email and we'll send you a new one.</p>
-    <p style="font-size:13px;color:#6b7280">Questions? Reply to this email or contact us at {config.SUPPORT_CONTACT}.</p>
-    <p style="margin-top:24px">Safe travels,<br><strong>{config.COMPANY_NAME} — Driver Recruiting</strong></p>
+    <p style="font-size:13px;color:#6b7280">Questions? Reply to this email{_or_contact()}.</p>
+    <p style="margin-top:24px">Safe travels,<br><strong>{tenancy.company_name()} — Driver Recruiting</strong></p>
   </div>"""
 
 
 def invite_text(name, link) -> str:
     return (
         f"Hi {_first_name(name)},\n\n"
-        f"Thank you for your interest in driving with {config.COMPANY_NAME}. The next step is to complete your driver qualification application.\n\n"
+        f"Thank you for your interest in driving with {tenancy.company_name()}. The next step is to complete your driver qualification application.\n\n"
         f"Complete your application here:\n{link}\n\n"
         f"For your security, this link expires in {config.LINK_TTL_DAYS} days. If it expires before you finish, just reply to this email and we'll send you a new one.\n\n"
-        f"Questions? Reply to this email or contact us at {config.SUPPORT_CONTACT}.\n\n"
-        f"Safe travels,\n{config.COMPANY_NAME} — Driver Recruiting"
+        f"Questions? Reply to this email{_or_contact()}.\n\n"
+        f"Safe travels,\n{tenancy.company_name()} — Driver Recruiting"
     )
 
 
 def invite_sms(name, link) -> str:
-    return f"{config.COMPANY_NAME}: Hi {_first_name(name)}, please complete your driver application here: {link} (expires in {config.LINK_TTL_DAYS} days). Reply STOP to opt out."
+    return f"{tenancy.company_name()}: Hi {_first_name(name)}, please complete your driver application here: {link} (expires in {config.LINK_TTL_DAYS} days). Reply STOP to opt out."
+
+
+def _or_contact() -> str:
+    return f" or contact us at {tenancy.contact_email()}" if tenancy.contact_email() else ""
+
+
+def _sender() -> str:
+    """One mailbox sends for everyone, under the name of the company it writes for."""
+    address = parseaddr(config.EMAIL_FROM)[1]
+    return config.EMAIL_FROM if tenancy.is_home() or not address else formataddr((tenancy.company_name(), address))
+
+
+def notify_email() -> str:
+    """Who hears about new applications."""
+    return config.NOTIFY_EMAIL if tenancy.is_home() else tenancy.contact_email()
 
 
 def _smtp_send(to, subject, html, text=None, reply_to=None) -> None:
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
-    msg["From"] = config.EMAIL_FROM
+    msg["From"] = _sender()
     msg["To"] = to
     if reply_to:
         msg["Reply-To"] = reply_to
@@ -80,7 +96,7 @@ def _smtp_send(to, subject, html, text=None, reply_to=None) -> None:
                 pass
         if config.SMTP_USER:
             server.login(config.SMTP_USER, config.SMTP_PASS)
-        server.sendmail(config.EMAIL_FROM, [to], msg.as_string())
+        server.sendmail(parseaddr(config.EMAIL_FROM)[1] or config.EMAIL_FROM, [to], msg.as_string())
     finally:
         server.quit()
 
@@ -95,41 +111,21 @@ async def _resend_send(payload: dict) -> httpx.Response:
 
 
 async def send_email(to, name, link) -> dict:
-    """Invite email: Resend primary, SMTP fallback."""
-    if config.RESEND_API_KEY:
-        try:
-            payload = {
-                "from": config.EMAIL_FROM, "to": [to], "subject": EMAIL_SUBJECT,
-                "html": invite_html(name, link), "text": invite_text(name, link),
-            }
-            if config.REPLY_TO_EMAIL:
-                payload["reply_to"] = config.REPLY_TO_EMAIL
-            r = await _resend_send(payload)
-            if r.is_success:
-                return {"sent": True, "provider": "resend"}
-            return {"sent": False, "provider": "resend", "reason": f"Resend {r.status_code}: {r.text[:120]}"}
-        except Exception as e:  # noqa: BLE001
-            return {"sent": False, "provider": "resend", "reason": "Resend error: " + str(e)}
-    if config.SMTP_HOST:
-        try:
-            _smtp_send(to, EMAIL_SUBJECT, invite_html(name, link), invite_text(name, link), config.REPLY_TO_EMAIL or None)
-            return {"sent": True, "provider": "smtp"}
-        except Exception as e:  # noqa: BLE001
-            return {"sent": False, "provider": "smtp", "reason": "SMTP error: " + str(e)}
-    return {"sent": False, "reason": "Email not configured"}
+    """The invitation to fill in the online application."""
+    return await deliver_email(to, f"Complete Your Driver Application — {tenancy.company_name()}", invite_html(name, link), invite_text(name, link))
 
 
 async def send_plain_email(to, subject, html) -> dict:
     """Plain transactional email (admin notifications)."""
     if config.RESEND_API_KEY:
         try:
-            r = await _resend_send({"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html})
+            r = await _resend_send({"from": _sender(), "to": [to], "subject": subject, "html": html})
             return {"sent": True} if r.is_success else {"sent": False, "reason": f"Resend {r.status_code}"}
         except Exception as e:  # noqa: BLE001
             return {"sent": False, "reason": str(e)}
     if config.SMTP_HOST:
         try:
-            _smtp_send(to, subject, html)
+            await asyncio.to_thread(_smtp_send, to, subject, html)
             return {"sent": True}
         except Exception as e:  # noqa: BLE001
             return {"sent": False, "reason": str(e)}
@@ -138,12 +134,12 @@ async def send_plain_email(to, subject, html) -> dict:
 
 async def _twilio_send(to, body) -> dict:
     try:
-        auth = base64.b64encode(f"{config.TWILIO_ACCOUNT_SID}:{config.TWILIO_AUTH_TOKEN}".encode()).decode()
+        auth = base64.b64encode(f"{connections.get('TWILIO_ACCOUNT_SID')}:{connections.get('TWILIO_AUTH_TOKEN')}".encode()).decode()
         async with httpx.AsyncClient(timeout=30) as client:
             r = await client.post(
-                f"https://api.twilio.com/2010-04-01/Accounts/{config.TWILIO_ACCOUNT_SID}/Messages.json",
+                f"https://api.twilio.com/2010-04-01/Accounts/{connections.get('TWILIO_ACCOUNT_SID')}/Messages.json",
                 headers={"Authorization": "Basic " + auth, "Content-Type": "application/x-www-form-urlencoded"},
-                data={"To": to, "From": config.TWILIO_FROM, "Body": body},
+                data={"To": to, "From": connections.get("TWILIO_FROM"), "Body": body},
             )
         data = {}
         try:
@@ -163,10 +159,10 @@ async def send_sms(to, name, link) -> dict:
 
 # ── Carrier invite (generic deliver helpers) ─────────────────────────────────
 async def deliver_email(to, subject, html, text=None, reply_to=None) -> dict:
-    reply_to = reply_to or config.REPLY_TO_EMAIL or None
+    reply_to = reply_to or (config.REPLY_TO_EMAIL if tenancy.is_home() else tenancy.contact_email()) or None
     if config.RESEND_API_KEY:
         try:
-            payload = {"from": config.EMAIL_FROM, "to": [to], "subject": subject, "html": html, "text": text}
+            payload = {"from": _sender(), "to": [to], "subject": subject, "html": html, "text": text}
             if reply_to:
                 payload["reply_to"] = reply_to
             r = await _resend_send(payload)
@@ -177,7 +173,7 @@ async def deliver_email(to, subject, html, text=None, reply_to=None) -> dict:
             return {"sent": False, "provider": "resend", "reason": "Resend error: " + str(e)}
     if config.SMTP_HOST:
         try:
-            _smtp_send(to, subject, html, text, reply_to)
+            await asyncio.to_thread(_smtp_send, to, subject, html, text, reply_to)
             return {"sent": True, "provider": "smtp"}
         except Exception as e:  # noqa: BLE001
             return {"sent": False, "provider": "smtp", "reason": "SMTP error: " + str(e)}
@@ -213,7 +209,7 @@ def carrier_invite_html(c, link) -> str:
     name = c.get("name") or "your company"
     return f"""<div style="font-family:'Inter',Arial,sans-serif;color:#1f2937;max-width:600px;margin:0 auto;padding:8px">
     <div style="border-bottom:3px solid #b01d30;padding-bottom:12px;margin-bottom:20px">
-      <h2 style="color:#b01d30;margin:0">{config.COMPANY_NAME}</h2>
+      <h2 style="color:#b01d30;margin:0">{tenancy.company_name()}</h2>
     </div>
     <p>Hi {who},</p>
     <p>We work with drivers looking for a great carrier like <strong>{name}</strong>. To match the right
@@ -226,8 +222,8 @@ def carrier_invite_html(c, link) -> str:
     <p style="font-size:13px;color:#6b7280">If the button doesn't work, copy and paste this link into your browser:<br>
       <a href="{link}" style="color:#b01d30;word-break:break-all">{link}</a></p>
     <p style="font-size:13px;color:#6b7280">For your security, this link expires in {config.LINK_TTL_DAYS} days.</p>
-    <p style="font-size:13px;color:#6b7280">Questions? Reply to this email or contact us at {config.SUPPORT_CONTACT}.</p>
-    <p style="margin-top:24px">Thank you,<br><strong>{config.COMPANY_NAME} — Driver Recruiting</strong></p>
+    <p style="font-size:13px;color:#6b7280">Questions? Reply to this email{_or_contact()}.</p>
+    <p style="margin-top:24px">Thank you,<br><strong>{tenancy.company_name()} — Driver Recruiting</strong></p>
   </div>"""
 
 
@@ -238,14 +234,14 @@ def carrier_invite_text(c, link) -> str:
         f"Hi {who},\n\n"
         f"Please complete your carrier requirements profile for {name} so we can match the right drivers to you. It covers your pre-qualifications, pay and equipment.\n\n"
         f"Complete it here:\n{link}\n\n"
-        f"This link expires in {config.LINK_TTL_DAYS} days. Questions? Contact us at {config.SUPPORT_CONTACT}.\n\n"
-        f"Thank you,\n{config.COMPANY_NAME} — Driver Recruiting"
+        f"This link expires in {config.LINK_TTL_DAYS} days. Questions? Reply to this email{_or_contact()}.\n\n"
+        f"Thank you,\n{tenancy.company_name()} — Driver Recruiting"
     )
 
 
 def carrier_invite_sms(c, link) -> str:
     name = c.get("name") or "your company"
-    return f"{config.COMPANY_NAME}: Please complete your carrier requirements for {name} here: {link} (expires in {config.LINK_TTL_DAYS} days). Reply STOP to opt out."
+    return f"{tenancy.company_name()}: Please complete your carrier requirements for {name} here: {link} (expires in {config.LINK_TTL_DAYS} days). Reply STOP to opt out."
 
 
 def _expiry_iso() -> str:
@@ -293,7 +289,7 @@ async def dispatch_carrier_link(c: dict, base: str, regenerate: bool = False) ->
 
     email = sms = None
     if c.get("email"):
-        email = await deliver_email(c["email"], f"Carrier requirements — {c.get('name') or config.COMPANY_NAME}", carrier_invite_html(c, link), carrier_invite_text(c, link))
+        email = await deliver_email(c["email"], f"Carrier requirements — {c.get('name') or tenancy.company_name()}", carrier_invite_html(c, link), carrier_invite_text(c, link))
         add_activity(c, "link_sent", "Recruiter",
                      f"Requirements link {'sent' if email['sent'] else 'FAILED'} via email to {c['email']}{'' if email['sent'] else ' — ' + str(email.get('reason'))}.",
                      channel="email", status="sent" if email["sent"] else "failed", reason=email.get("reason"))
@@ -321,10 +317,8 @@ async def mark_optout_activity(phone, opted_out: bool) -> None:
     n = norm_phone(phone)
     if not n:
         return
-    for c in await read_all():
-        if norm_phone(c.get("phone")) == n:
-            add_activity(c, "sms_optout", "Driver",
-                         "Driver replied STOP — opted out of SMS." if opted_out else "Driver replied START — opted back in to SMS.",
-                         channel="sms", status="opted_out" if opted_out else "opted_in")
-            await upsert(c)
-            return
+    if c := await find_same(phone=n):
+        add_activity(c, "sms_optout", "Driver",
+                     "Driver replied STOP — opted out of SMS." if opted_out else "Driver replied START — opted back in to SMS.",
+                     channel="sms", status="opted_out" if opted_out else "opted_in")
+        await upsert(c)

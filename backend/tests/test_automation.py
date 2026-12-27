@@ -5,12 +5,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, update
+from sqlalchemy import update
 
 from app import accounts, automation, config, messaging
-from app.db import Base, async_session
+from app.db import ALL_COMPANIES, async_session
 from app.main import app
 from app.models import AutomationRun
+from tests.conftest import as_home, wipe
 
 
 def iso(days=0.0):
@@ -19,20 +20,12 @@ def iso(days=0.0):
 
 @pytest.fixture(scope="module")
 def client():
-    eng = create_engine(config.DATABASE_URL.replace("+aiosqlite", ""))
-    Base.metadata.create_all(eng)
-
-    def wipe():
-        with eng.begin() as c:
-            for t in ("users", "auth_sessions", "ws_items", "automation_rules", "automation_runs"):
-                c.exec_driver_sql(f"DELETE FROM {t}")
-        accounts._has_users = False
-    wipe()
+    tables = ("records", "people", "papers", "rules", "rule_runs", "company_settings")
+    wipe(*tables)
     with TestClient(app) as c:
         assert c.post("/api/auth/setup", json={"name": "Olga Owner", "email": "o@x.io", "password": "correct horse battery", "company": "Grand One"}).status_code == 200
         yield c
-    wipe()
-    eng.dispose()
+    wipe(*tables)
 
 
 @pytest.fixture(autouse=True)
@@ -84,7 +77,7 @@ def run(client, later=True):
     async def go():
         if later:
             async with async_session() as s:
-                await s.execute(update(AutomationRun).where(AutomationRun.status == "waiting").values(due=time.time() - 1))
+                await s.execute(update(AutomationRun).where(AutomationRun.status == "waiting").values(due=time.time() - 1), execution_options=ALL_COMPANIES)
                 await s.commit()
         automation._scanned = 0.0
         await automation.tick()
@@ -188,7 +181,7 @@ def test_new_leads_are_shared_out(client):
         for n in ("Ann Abel", "Bob Bell"):
             u = await accounts.create_user(n.split()[0].lower() + "@x.io", n, "recruiter", "correct horse battery")
             await accounts.update_user(u.id, status="active")
-    client.portal.call(add)
+    client.portal.call(as_home(add))
     rule(client, {"type": "created", "pipe": "leads"}, {"do": "assign", "to": "turn"})
     for i in ("h1", "h2"):
         put(client, "recruit.leads", i, lead(i, ownerId="", review=True))
@@ -258,13 +251,12 @@ def test_signed_and_declined_documents(client):
     from app import workspace as ws
 
     async def save(status):
-        async with ws.LOCK, async_session() as s:
-            await ws.hold(s)
+        async with ws.writing() as s:
             await ws.write(s, "esign.envelopes", "env9", {"id": "env9", "title": "Offer", "status": status, "leadId": "a1", "server": True, "sentAt": iso(-3)}, "System")
             await s.commit()
     rule(client, {"type": "declined"}, TASK)
-    client.portal.call(save, "sent")
-    client.portal.call(save, "declined")
+    client.portal.call(as_home(save), "sent")
+    client.portal.call(as_home(save), "declined")
     run(client)
     assert [r[:2] for r in runs(client, "env9")] == [("task", "done")]
 
@@ -276,8 +268,8 @@ def test_monday_email(client, outbox, monkeypatch):
     monkeypatch.setattr(config, "email_enabled", lambda: True)
     monday = datetime(2020, 12, 21, 8, tzinfo=ZoneInfo("America/Chicago"))
     put(client, "recruit.leads", "w1", {**lead("w1"), "createdAt": "2020-12-16T15:00:00Z"})
-    assert client.portal.call(weekly.tick, monday - timedelta(days=1)) is False
-    assert client.portal.call(weekly.tick, monday) is True
-    assert client.portal.call(weekly.tick, monday) is False
+    assert client.portal.call(as_home(weekly.tick), monday - timedelta(days=1)) is False
+    assert client.portal.call(as_home(weekly.tick), monday) is True
+    assert client.portal.call(as_home(weekly.tick), monday) is False
     assert len(outbox) == 1 and outbox[0][0] == "o@x.io"
     assert "Dec 14 to Dec 20" in outbox[0][2] and "New leads: 1 (1 more than the week before)" in outbox[0][2]

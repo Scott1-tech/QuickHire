@@ -4,15 +4,24 @@ import json
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 
+from .. import tenancy
 from ..definitions import now_iso
-from ..deps import base_url, require_admin
+from ..deps import base_url, receiving, require_admin
 from ..docusign import service as docusign
 from ..docusign.documents import DOC_PACKAGES, DOC_TEMPLATES
 from ..errors import error
 from ..store import add_activity, find_by_id, read_all, upsert
 
 router = APIRouter()
-admin = Depends(require_admin)
+
+
+async def _own_account(_ok=Depends(require_admin)):
+    """This older DocuSign connection is set up on the server, for the company that runs it."""
+    if not tenancy.is_home():
+        raise error(404, "Not available")
+
+
+admin = Depends(_own_account)
 
 
 def _strip_html(e: dict) -> dict:
@@ -291,6 +300,7 @@ async def ds_simulate(envelope_id: str, request: Request):
 
 @router.post("/api/docusign/public/{envelope_id}/sign")
 async def ds_public_sign(envelope_id: str):
+    await receiving()
     r = await _advance_simulated(envelope_id, "completed")
     if r.get("error"):
         raise error(404, "Not found")
@@ -299,6 +309,7 @@ async def ds_public_sign(envelope_id: str):
 
 @router.get("/api/docusign/public/{envelope_id}")
 async def ds_public_get(envelope_id: str):
+    await receiving()
     found = await _find_envelope_global(envelope_id)
     if not found or not found["record"].get("simulated"):
         raise error(404, "Not found")
@@ -309,6 +320,7 @@ async def ds_public_get(envelope_id: str):
 
 @router.post("/api/docusign/webhook")
 async def ds_webhook(request: Request):
+    await receiving()
     raw = await request.body()
     parsed = None
     try:

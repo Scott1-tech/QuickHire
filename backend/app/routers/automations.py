@@ -51,8 +51,8 @@ async def preview(request: Request, _user=Depends(require_manager)):
         raise error(400, str(e))
     if rule["when"]["type"] not in automation.TIMED:
         return {"count": 0, "names": []}
-    found = await automation.matching(rule)
-    return {"count": len(found), "names": [d.get("name") or d.get("title") or "" for _, _, d, _ in found[:5]]}
+    count, names = await automation.reach(rule)
+    return {"count": count, "names": names}
 
 
 @router.post("/runs/{run_id}/retry")

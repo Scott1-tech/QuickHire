@@ -6,8 +6,8 @@ from html import escape
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from .. import accounts, config, messaging, store
-from ..deps import base_url, client_ip, current_user, require_manager, require_user
+from .. import accounts, companies, config, messaging, tenancy
+from ..deps import base_url, client_ip, current_user, require_manager, require_operator, require_user, runs_the_server
 from ..errors import error
 
 router = APIRouter()
@@ -50,16 +50,24 @@ async def _team() -> list[dict]:
 
 
 async def _company() -> str:
-    return (await store.kv_get("workspace:name")) or config.COMPANY_NAME
+    return await companies.name()
+
+
+async def _door() -> str:
+    """Whose name the sign-in page shows: nobody's once several companies use it."""
+    if len(await companies.active()) > 1:
+        return ""
+    await companies.enter(tenancy.HOME)
+    return await _company()
 
 
 @router.get("/api/auth/me")
 async def me(user=Depends(current_user)):
     if not await accounts.has_users():
-        return {"needsSetup": True, "setupCode": bool(config.ADMIN_PASSWORD), "company": await _company()}
-    out = {"needsSetup": False, "company": await _company(), "user": accounts.public(user) if user else None}
+        return {"needsSetup": True, "setupCode": bool(config.ADMIN_PASSWORD), "company": await _door()}
+    out = {"needsSetup": False, "company": await _company() if user else await _door(), "user": accounts.public(user) if user else None}
     if user:
-        out["team"] = await _team()
+        out["team"], out["operator"] = await _team(), runs_the_server(user)
         out["email"], out["sms"] = config.email_enabled(), messaging.can_text()
     return out
 
@@ -80,9 +88,10 @@ async def setup(request: Request, response: Response):
     problem = accounts.password_problem(b.get("password"))
     if problem:
         raise error(400, problem)
+    await companies.enter(tenancy.HOME)
     user = await accounts.create_user(email, name, "owner", b["password"])
-    if str(b.get("company") or "").strip():
-        await store.kv_set("workspace:name", str(b["company"]).strip()[:120])
+    if company := str(b.get("company") or "").strip()[:120]:
+        await companies.change(tenancy.HOME, name=company)
     await _sign_in(request, response, user.id)
     return {"user": accounts.public(user), "team": await _team(), "company": await _company()}
 
@@ -94,10 +103,12 @@ async def login(request: Request, response: Response):
     keys = ("mail:" + email, "ip:" + client_ip(request))
     _throttle(*keys)
     user = await accounts.by_email(email)
-    good = accounts.verify_password(str(b.get("password") or "")[:200], user.password_hash if user else None)
+    good = await accounts.verify(str(b.get("password") or "")[:200], user.password_hash if user else None)
     if not good or user.status != "active":
         _failed(*keys)
         raise error(401, "Email or password is not correct.")
+    if not await companies.enter(user.org_id):
+        raise error(403, "This company's account is paused. Contact QuickHire support.")
     _fails.pop(keys[0], None)
     await _sign_in(request, response, user.id)
     return {"user": accounts.public(user)}
@@ -117,13 +128,13 @@ async def change_password(request: Request, response: Response, user=Depends(req
     b = await _body(request)
     key = "pw:" + user.id
     _throttle(key)
-    if not accounts.verify_password(str(b.get("current") or ""), user.password_hash):
+    if not await accounts.verify(str(b.get("current") or ""), user.password_hash):
         _failed(key)
         raise error(403, "Your current password is not correct.")
     problem = accounts.password_problem(b.get("password"))
     if problem:
         raise error(400, problem)
-    await accounts.update_user(user.id, password_hash=accounts.hash_password(b["password"]))
+    await accounts.update_user(user.id, password_hash=await accounts.hash_later(b["password"]))
     await accounts.end_all_sessions(user.id)
     await _sign_in(request, response, user.id)
     return {"ok": True}
@@ -212,7 +223,7 @@ async def change_member(uid: str, request: Request, user=Depends(require_manager
 @router.get("/api/auth/link/{token}")
 async def check_link(token: str):
     u = await accounts.by_link(token)
-    if not u:
+    if not u or not await companies.enter(u.org_id):
         raise error(404, "This link has expired or was already used. Ask for a new one.")
     return {"email": u.email, "name": u.name, "joining": u.status == "invited", "company": await _company()}
 
@@ -221,7 +232,7 @@ async def check_link(token: str):
 async def use_link(token: str, request: Request, response: Response):
     b = await _body(request)
     u = await accounts.by_link(token)
-    if not u:
+    if not u or not await companies.enter(u.org_id):
         raise error(404, "This link has expired or was already used. Ask for a new one.")
     problem = accounts.password_problem(b.get("password"))
     if problem:
@@ -229,7 +240,7 @@ async def use_link(token: str, request: Request, response: Response):
     name = str(b.get("name") or "").strip()[:120] or u.name
     if not name:
         raise error(400, "Enter your name.")
-    await accounts.update_user(u.id, name=name, status="active", password_hash=accounts.hash_password(b["password"]), link_hash=None)
+    await accounts.update_user(u.id, name=name, status="active", password_hash=await accounts.hash_later(b["password"]), link_hash=None)
     await accounts.end_all_sessions(u.id)
     await _sign_in(request, response, u.id)
     return {"ok": True}
@@ -243,10 +254,61 @@ async def forgot(request: Request):
     _throttle(*keys)
     _failed(*keys)
     u = await accounts.by_email(email)
-    if u and u.status == "active" and config.email_enabled():
+    if u and u.status == "active" and config.email_enabled() and await companies.enter(u.org_id):
         link = f"{base_url(request)}/app/join/{await accounts.new_link(u.id, accounts.RESET_TTL)}"
         await messaging.deliver_email(u.email, "Reset your QuickHire password",
                                       _mail(await _company(), "Reset your password", "Use this link within one hour. If you did not ask for it, ignore this email.", "Choose a new password", link),
                                       f"Reset your QuickHire password: {link}")
     # Same answer either way, so this cannot be used to find accounts.
     return {"ok": True, "email": config.email_enabled()}
+
+
+# ── the companies on this server ─────────────────────────────────────────────
+@router.get("/api/companies")
+async def list_companies(_user=Depends(require_operator)):
+    return await companies.overview()
+
+
+@router.post("/api/companies")
+async def add_company(request: Request, user=Depends(require_operator)):
+    """Open an account for a new company and invite its first owner."""
+    b = await _body(request)
+    name, email = str(b.get("name") or "").strip()[:120], str(b.get("email") or "").strip().lower()[:200]
+    if not name:
+        raise error(400, "Enter the company's name.")
+    if not accounts.EMAIL_RE.match(email):
+        raise error(400, "Enter a valid email address for the owner.")
+    if await accounts.by_email(email):
+        raise error(409, "That email already has a QuickHire account.")
+    company = await companies.create(name, email)
+    async with companies.working_for(company.id):
+        owner = await accounts.create_user(email, str(b.get("ownerName") or "")[:120], "owner")
+        sent = await _invite(request, owner, user.name)
+    return {"company": {"id": company.id, "name": company.name, "status": company.status}, **sent}
+
+
+@router.post("/api/companies/{org_id}/invite")
+async def invite_owner_again(org_id: str, request: Request, user=Depends(require_operator)):
+    async with companies.working_for(org_id):
+        owner = next((u for u in await accounts.all_users() if u.role == "owner" and u.status == "invited"), None)
+        if not owner:
+            raise error(409, "The owner has already joined.")
+        return await _invite(request, owner, user.name)
+
+
+@router.patch("/api/companies/{org_id}")
+async def change_company(org_id: str, request: Request, _user=Depends(require_operator)):
+    b = await _body(request)
+    changes = {}
+    if str(b.get("name") or "").strip():
+        changes["name"] = str(b["name"]).strip()[:120]
+    if "status" in b:
+        if b["status"] not in ("active", "suspended") or org_id == tenancy.HOME:
+            raise error(400, "That status is not available.")
+        changes["status"] = b["status"]
+    if not changes:
+        raise error(400, "Nothing to change.")
+    if not await companies.get(org_id):
+        raise error(404, "Company not found.")
+    row = await companies.change(org_id, **changes)
+    return {"id": row.id, "name": row.name, "status": row.status}

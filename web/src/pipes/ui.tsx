@@ -39,7 +39,7 @@ export function IconButton({ icon, label, onClick, size = 30, tone, disabled }: 
     hover={{ background: 'rgba(0,0,0,0.06)' }}><Icon name={icon} size={Math.round(size * 0.52)} /></Hover>;
 }
 
-export function SmallBtn({ label, icon, onClick, tone = 'default', style }: { label: string; icon?: string; onClick: (e: any) => void; tone?: 'default' | 'primary' | 'danger' | 'success'; style?: React.CSSProperties }) {
+export function SmallBtn({ label, icon, onClick, tone = 'default', style, disabled }: { label: string; icon?: string; onClick: (e: any) => void; tone?: 'default' | 'primary' | 'danger' | 'success'; style?: React.CSSProperties; disabled?: boolean }) {
   const tones: any = {
     default: [{ background: '#fff', color: T.text, border: `1px solid rgba(0,0,0,0.10)` }, { background: 'rgba(0,0,0,0.04)' }],
     primary: [{ background: BLUE, color: '#fff', border: '1px solid ' + BLUE }, { background: '#0066D6' }],
@@ -47,7 +47,7 @@ export function SmallBtn({ label, icon, onClick, tone = 'default', style }: { la
     success: [{ background: '#34C759', color: '#fff', border: '1px solid #34C759' }, { background: '#2DB24E' }],
   };
   const [base, hov] = tones[tone];
-  return <Hover as="button" type="button" onClick={(e: any) => { e.stopPropagation(); onClick(e); }} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 30, padding: '0 11px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', ...base, ...style }} hover={hov}>{icon && <Icon name={icon} size={14} />}{label}</Hover>;
+  return <Hover as="button" type="button" disabled={disabled} onClick={(e: any) => { e.stopPropagation(); onClick(e); }} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 30, padding: '0 11px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1, whiteSpace: 'nowrap', ...base, ...style }} hover={disabled ? {} : hov}>{icon && <Icon name={icon} size={14} />}{label}</Hover>;
 }
 
 /** Single bottom snackbar for all feedback; carries Undo when the action can be

@@ -3,30 +3,28 @@ import pytest
 
 from app import lead_board
 from app import workspace as ws
-from app.db import async_session
-from tests.test_leads import _create_schema, client  # noqa: F401
+from tests.conftest import as_home
+from tests.test_leads import client  # noqa: F401
 
 
 def put(client, lead):  # noqa: F811
     async def go():
-        async with ws.LOCK, async_session() as s:
-            await ws.hold(s)
+        async with ws.writing() as s:
             await ws.write(s, "recruit.leads", lead["id"], lead, "teammate")
             await s.commit()
-    client.portal.call(go)
+    client.portal.call(as_home(go))
 
 
 def drop(client, iid):  # noqa: F811
     async def go():
-        async with ws.LOCK, async_session() as s:
-            await ws.hold(s)
+        async with ws.writing() as s:
             await ws.write(s, "recruit.leads", iid, None, "teammate")
             await s.commit()
-    client.portal.call(go)
+    client.portal.call(as_home(go))
 
 
 def find(client, cid):  # noqa: F811
-    return client.portal.call(lead_board.find, cid)
+    return client.portal.call(as_home(lead_board.find), cid)
 
 
 def intake(client, **lead):  # noqa: F811
@@ -89,5 +87,5 @@ def test_a_deleted_lead_stays_deleted(client):  # noqa: F811
     cid = intake(client, full_name="Gus Gone", email="gus@b.com")
     drop(client, cid)
     intake(client, full_name="Gus Gone", email="gus@b.com")
-    client.portal.call(lead_board.publish_waiting)
+    client.portal.call(as_home(lead_board.publish_waiting))
     assert find(client, cid) is None

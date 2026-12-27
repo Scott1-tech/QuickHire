@@ -4,6 +4,7 @@ import os
 
 import app.config as cfg
 from app.db import init_db
+from tests.conftest import as_home
 from app.files import decode_and_save, read_file, resolve_file
 
 
@@ -53,12 +54,12 @@ def test_saved_files_are_kept_in_the_database():
         assert await read_file("db:nope") is None
         assert await decode_and_save("p1", "x", None) is None
         assert await decode_and_save("p1", "x", {"dataUrl": "not-a-data-url"}) is None
-    asyncio.run(go())
+    asyncio.run(as_home(go)())
 
 
 def test_files_saved_on_disk_earlier_still_open(tmp_path, monkeypatch):
     base = _use_uploads(tmp_path, monkeypatch)
     (base / "p1").mkdir()
     (base / "p1" / "old.png").write_bytes(b"old")
-    assert asyncio.run(read_file("p1/old.png")) == b"old"
-    assert asyncio.run(read_file("../../etc/passwd")) is None
+    assert asyncio.run(as_home(read_file)("p1/old.png")) == b"old"
+    assert asyncio.run(as_home(read_file)("../../etc/passwd")) is None

@@ -13,21 +13,6 @@ from app import config as cfg
 from app.routers.apply import _link_expired
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _create_schema():
-    # Create tables synchronously (no event loop) so the async aiosqlite engine
-    # — used only inside the TestClient's loop — never has to create them.
-    from sqlalchemy import create_engine
-
-    from app import models  # noqa: F401  (registers tables on Base.metadata)
-    from app.db import Base
-
-    sync_url = cfg.DATABASE_URL.replace("+aiosqlite", "")
-    eng = create_engine(sync_url)
-    Base.metadata.create_all(eng)
-    eng.dispose()
-
-
 @pytest.fixture
 def client():
     from app.main import app

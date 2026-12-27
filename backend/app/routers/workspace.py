@@ -7,25 +7,23 @@ from fastapi import APIRouter, Depends, Request
 
 from .. import automation, config, messaging
 from .. import workspace as ws
-from ..db import async_session
 from ..deps import require_user
 from ..errors import error
 from ..files import file_stream
 from ..esign.engine import EMAIL
 from ..esign.service import shared_view, spawn, staff_edit
-from ..models import WsItem
 
 router = APIRouter()
 _ticked = 0.0
 
 
 @router.get("/api/workspace/changes")
-async def pull(since: int = 0, _user=Depends(require_user)):
+async def pull(since: str = "0", _user=Depends(require_user)):
     global _ticked
     if config.SERVERLESS and time.monotonic() - _ticked > 20:
         _ticked = time.monotonic()  # nothing runs between requests there, so people being online drives it
         spawn(automation.everything())
-    return await ws.changes(max(0, since))
+    return await ws.changes(since)
 
 
 @router.post("/api/workspace/push")
@@ -40,13 +38,14 @@ async def push(request: Request, user=Depends(require_user)):
             raise error(400, "Unknown collection or invalid id")
         if it.get("data") is not None and (not isinstance(it["data"], dict) or len(json.dumps(it["data"])) > ws.MAX_ITEM):
             raise error(413, f"Record {it['id']} is too large")
-    results = []
-    async with ws.LOCK, async_session() as s:
-        await ws.hold(s)  # so nothing changes between the revision check and the write
-        for it in items:
-            row = await s.get(WsItem, (it["c"], it["id"]))
+    done = {}
+    async with ws.writing() as s:
+        # always in the same order, so two people saving the same records never wait for each other
+        for n, it in sorted(enumerate(items), key=lambda x: (x[1]["c"], x[1]["id"])):
+            results = done[n] = []
+            row = await ws.hold(s, it["c"], it["id"])
             base, data = int(it.get("base") or 0), it.get("data")
-            if row and row.rev != base:
+            if row and row.rev != base and not (row.deleted and not base):
                 results.append({**ws.out(row), "conflict": True})
                 continue
             if it["c"] == "esign.envelopes":
@@ -57,10 +56,10 @@ async def push(request: Request, user=Depends(require_user)):
             if not row and data is None:
                 results.append({"c": it["c"], "id": it["id"], "rev": 0})
                 continue
-            row = await ws.write(s, it["c"], it["id"], data, user.name)
+            row = await ws.write(s, it["c"], it["id"], data, user.name, it.get("x") if isinstance(it.get("x"), dict) else None)
             results.append({"c": it["c"], "id": it["id"], "rev": row.rev})
         await s.commit()
-    return {"results": results}
+    return {"results": [r for n in range(len(items)) for r in done[n]]}
 
 
 @router.put("/api/workspace/blobs/{bid}")

@@ -24,14 +24,13 @@ right side of TCPA.
 import hashlib
 import hmac
 import json
-import os
 import re
 
 import httpx
 
 from .definitions import empty_checklist, now_iso
-from . import accounts, lead_board
-from .store import add_activity, new_token, new_uuid, read_all, upsert
+from . import accounts, connections, lead_board
+from .store import add_activity, find_same, new_token, new_uuid, upsert
 
 # ── Canonical lead field extraction ──────────────────────────────────────────
 # Apps name the same field a dozen ways. We look leads up by a list of aliases
@@ -139,10 +138,10 @@ class Adapter:
     shows_webhook_url = True
 
     def configured(self) -> bool:
-        return all(os.environ.get(k) for k in self.env_keys)
+        return all(connections.get(k) for k in self.env_keys)
 
     def _secret(self) -> str:
-        return os.environ.get(self.env_keys[0], "") if self.env_keys else ""
+        return connections.get(self.env_keys[0]) if self.env_keys else ""
 
     async def verify(self, request, raw: bytes) -> bool:
         """Shared-secret check via ``X-QuickHire-Secret`` header or ``?secret=``.
@@ -182,10 +181,10 @@ class MetaAdapter(Adapter):
 
     def configured(self) -> bool:
         # App-secret alone lets us verify signatures; page token enables fetch.
-        return bool(os.environ.get("META_APP_SECRET"))
+        return bool(connections.get("META_APP_SECRET"))
 
     async def verify(self, request, raw: bytes) -> bool:
-        app_secret = os.environ.get("META_APP_SECRET", "")
+        app_secret = connections.get("META_APP_SECRET")
         if not app_secret:
             return await _open_for_tests()
         sig = request.headers.get("x-hub-signature-256", "")
@@ -195,7 +194,7 @@ class MetaAdapter(Adapter):
         return hmac.compare_digest(sig, expected)
 
     async def _fetch_leadgen(self, leadgen_id: str) -> dict | None:
-        token = os.environ.get("META_PAGE_TOKEN", "")
+        token = connections.get("META_PAGE_TOKEN")
         if not token or not leadgen_id:
             return None
         try:
@@ -313,18 +312,7 @@ async def ingest_lead(lead: dict) -> dict:
     source_id = lead.get("sourceId")
     src = lead.get("source") or "generic"
 
-    all_ = await read_all()
-
-    def matches(c: dict) -> bool:
-        if source_id and any((s or {}).get("sourceId") == source_id for s in (c.get("sources") or [])):
-            return True
-        if email and (c.get("email") or "").lower() == email:
-            return True
-        if phone and c.get("phone") and c.get("phone") == phone:
-            return True
-        return False
-
-    existing = next((c for c in all_ if matches(c)), None)
+    existing = await find_same(phone, email, str(source_id or ""))
     block = _source_block(lead)
 
     if existing:

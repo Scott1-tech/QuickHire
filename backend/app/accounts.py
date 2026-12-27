@@ -1,4 +1,9 @@
-"""User accounts, password hashing, sessions and one-time links."""
+"""User accounts, password hashing, sessions and one-time links.
+
+Signing in, session cookies and invitation links work before we know the company,
+so those few lookups search every company. All others see one company's team.
+"""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -10,9 +15,10 @@ import time
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from .db import async_session
+from . import tenancy
+from .db import ALL_COMPANIES, async_session
 from .definitions import now_iso
-from .models import AuthSession, User
+from .models import AuthSession, Company, User
 
 COOKIE = "qh_session"
 SESSION_TTL = 60 * 60 * 24 * 14
@@ -60,12 +66,21 @@ def public(u: User) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name or u.email, "code": u.code, "role": u.role, "status": u.status}
 
 
+async def hash_later(pw: str) -> str:
+    """Hashing is slow on purpose; do it aside so everyone else's requests go on."""
+    return await asyncio.to_thread(hash_password, pw)
+
+
+async def verify(pw: str, stored: str | None) -> bool:
+    return await asyncio.to_thread(verify_password, pw, stored)
+
+
 async def has_users() -> bool:
     global _has_users
     if _has_users:
         return True
     async with async_session() as s:
-        _has_users = bool((await s.execute(select(func.count()).select_from(User))).scalar())
+        _has_users = (await s.execute(select(User.id).limit(1), execution_options=ALL_COMPANIES)).first() is not None
     return _has_users
 
 
@@ -83,15 +98,16 @@ async def _free_code(s, name: str, email: str) -> str:
 
 async def create_user(email: str, name: str, role: str, password: str | None = None) -> User:
     global _has_users
+    hashed = await hash_later(password) if password else None
     async with async_session() as s:
         u = User(id="u_" + secrets.token_hex(8), email=email.strip().lower(), name=name.strip(), role=role,
                  code=await _free_code(s, name, email), status="active" if password else "invited",
-                 password_hash=hash_password(password) if password else None, created_at=now_iso())
+                 password_hash=hashed, created_at=now_iso())
         s.add(u)
         try:
             await s.commit()
         except IntegrityError as e:
-            raise ValueError("Someone with that email is already on the team.") from e
+            raise ValueError("That email already has a QuickHire account.") from e
     _has_users = True
     return u
 
@@ -103,17 +119,18 @@ async def all_users() -> list[User]:
 
 async def get_user(uid: str) -> User | None:
     async with async_session() as s:
-        return await s.get(User, uid)
+        return (await s.execute(select(User).where(User.id == uid))).scalars().first()
 
 
 async def by_email(email: str) -> User | None:
+    """Any company: this is how someone signs in."""
     async with async_session() as s:
-        return (await s.execute(select(User).where(User.email == email.strip().lower()))).scalars().first()
+        return (await s.execute(select(User).where(User.email == email.strip().lower()), execution_options=ALL_COMPANIES)).scalars().first()
 
 
 async def update_user(uid: str, **fields) -> User | None:
     async with async_session() as s:
-        u = await s.get(User, uid)
+        u = (await s.execute(select(User).where(User.id == uid))).scalars().first()
         if not u:
             return None
         for k, v in fields.items():
@@ -130,7 +147,7 @@ async def new_link(uid: str, ttl: int) -> str:
 
 async def by_link(token: str) -> User | None:
     async with async_session() as s:
-        u = (await s.execute(select(User).where(User.link_hash == sha(token)))).scalars().first()
+        u = (await s.execute(select(User).where(User.link_hash == sha(token)), execution_options=ALL_COMPANIES)).scalars().first()
     if not u or u.status == "disabled" or not u.link_expires or u.link_expires < time.time():
         return None
     return u
@@ -164,5 +181,5 @@ async def user_for_session(token: str | None) -> User | None:
         row = await s.get(AuthSession, sha(token))
         if not row or row.expires < time.time():
             return None
-        u = await s.get(User, row.user_id)
-    return u if u and u.status == "active" else None
+        found = (await s.execute(select(User, Company.status).join(Company, Company.id == User.org_id).where(User.id == row.user_id), execution_options=ALL_COMPANIES)).first()
+    return found[0] if found and found[0].status == "active" and found[1] == "active" else None

@@ -7,35 +7,36 @@ inbox, convert, status, CSV import) is admin-only like the rest of the workdeck.
 import csv
 import io
 import json
-import os
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
 
-from ..deps import base_url, current_user, require_admin
+from ..deps import base_url, current_user, receiving, require_admin
 from ..errors import error
-from .. import lead_board
+from .. import companies, connections, lead_board, tenancy
 from ..leads import get_adapter, ingest_lead, sources_status, to_canonical
 from ..messaging import dispatch_link
-from ..store import add_activity, find_by_id, read_all, upsert
+from ..store import add_activity, find_by_id, upsert, waiting_for_review
 
 router = APIRouter()
 
 
 # ── Public webhook intake ─────────────────────────────────────────────────────
 @router.get("/api/leads/intake/{source}")
-async def intake_verify(source: str, request: Request):
+@router.get("/api/in/{key}/leads/{source}")
+async def intake_verify(source: str, request: Request, key: str = ""):
     """Webhook verification handshake.
 
     Meta does a GET with ``hub.challenge`` when you subscribe a webhook; echo it
     back when the verify token matches. Other sources just get a 200 OK so their
     'test connection' buttons succeed.
     """
+    await receiving(key)
     if get_adapter(source) is None:
         raise error(404, f"Unknown lead source '{source}'.")
     challenge = request.query_params.get("hub.challenge")
     if challenge is not None:
-        expected = os.environ.get("META_VERIFY_TOKEN", "")
+        expected = connections.get("META_VERIFY_TOKEN")
         provided = request.query_params.get("hub.verify_token", "")
         if expected and provided != expected:
             raise error(403, "Verify token mismatch.")
@@ -44,7 +45,9 @@ async def intake_verify(source: str, request: Request):
 
 
 @router.post("/api/leads/intake/{source}")
-async def intake(source: str, request: Request):
+@router.post("/api/in/{key}/leads/{source}")
+async def intake(source: str, request: Request, key: str = ""):
+    await receiving(key)
     adapter = get_adapter(source)
     if adapter is None:
         raise error(404, f"Unknown lead source '{source}'.")
@@ -52,7 +55,7 @@ async def intake(source: str, request: Request):
     raw = await request.body()
     if not await adapter.verify(request, raw):
         if not adapter.configured():
-            raise error(401, f"Set {adapter.env_keys[0]} on the server before connecting this source.")
+            raise error(401, f"Set {adapter.env_keys[0]} on the server before connecting this source." if tenancy.is_home() else "Enter this source's secret in Settings before connecting it.")
         raise error(401, "Signature/secret verification failed.")
 
     try:
@@ -82,7 +85,7 @@ async def intake(source: str, request: Request):
 @router.get("/api/leads/inbox", dependencies=[Depends(require_admin)])
 async def lead_inbox():
     """Unreviewed leads awaiting a recruiter — the review-first queue."""
-    out = [c for c in await read_all() if c.get("subStatus") == "new_unreviewed"]
+    out = await waiting_for_review()
     out.sort(key=lambda c: c.get("createdAt") or "", reverse=True)
     return [{"id": c.get("id"), "name": c.get("name"), "email": c.get("email"), "phone": c.get("phone"),
              "source": c.get("source"), "campaign": ((c.get("sources") or [{}])[0]).get("campaign"),
@@ -191,8 +194,8 @@ async def leads_status(request: Request):
     """Per-source connection cards + the intake URL to paste into Zapier/Meta."""
     base = base_url(request)
     return {"sources": sources_status(),
-            "intakeUrlTemplate": f"{base}/api/leads/intake/{{source}}",
-            "secretConfigured": bool(os.environ.get("LEAD_WEBHOOK_SECRET"))}
+            "intakeUrlTemplate": f"{base}/api/leads/intake/{{source}}" if tenancy.is_home() else f"{base}/api/in/{(await companies.get(tenancy.current())).intake_key}/leads/{{source}}",
+            "secretConfigured": connections.has("leads")}
 
 
 @router.post("/api/leads/test", dependencies=[Depends(require_admin)])

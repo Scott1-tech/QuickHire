@@ -3,7 +3,7 @@ import hmac
 
 from fastapi import APIRouter, Header, HTTPException
 
-from .. import automation, config, lead_board
+from .. import automation, companies, config, lead_board
 from ..esign import service
 
 router = APIRouter()
@@ -17,6 +17,8 @@ async def housekeeping(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=401, detail="Unauthorized")
     await service.housekeeping()
     await service.settle()
-    await lead_board.publish_waiting()
+    for org in await companies.active():
+        async with companies.working_for(org):
+            await lead_board.publish_waiting()
     await automation.everything()
     return {"ok": True}

@@ -8,6 +8,7 @@ from app import config
 from app.database_url import normalize
 from app.db import init_db
 from app.main import app
+from tests.conftest import as_home
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -58,5 +59,5 @@ def test_texts_go_through_ringcentral_without_twilio(monkeypatch):
     monkeypatch.setattr(config, "sms_enabled", lambda: False)
     monkeypatch.setattr(ringcentral, "is_configured", lambda: True)
     monkeypatch.setattr(ringcentral, "send_text", send_text)
-    assert asyncio.run(messaging.deliver_sms("+15125550188", "hi"))["sent"]
+    assert asyncio.run(as_home(messaging.deliver_sms)("+15125550188", "hi"))["sent"]
     assert sent == ["+15125550188"]

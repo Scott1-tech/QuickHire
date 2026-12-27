@@ -5,6 +5,8 @@ import { useComms, svc, fmtWhen } from './store';
 import { FmcsaResearch } from './fmcsa';
 import { api } from './api';
 import { PhoneCallingSettings } from '../phone/PhoneSettings';
+import { isManager, session } from '../shell/session';
+import { appNav } from '../shell/nav';
 
 const OK = '#34C759', WARN = '#FF9500', PRI = '#007AFF';
 
@@ -91,7 +93,7 @@ function LeadSources() {
             <span style={{ width: 40, height: 40, borderRadius: 10, background: m.bg, color: m.fg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flex: 'none' }}>{m.mark}</span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 650 }}>{s.label}</div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}><StatusDot status={s.status} /><span style={{ fontSize: 12.5, color: T.faint }}>{s.status === 'connected' ? 'Connected — live' : 'Demo mode'}</span></div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}><StatusDot status={s.status} /><span style={{ fontSize: 12.5, color: T.faint }}>{s.status === 'connected' ? 'Connected' : session ? 'Not connected' : 'Demo mode'}</span></div>
             </div>
             <Btn variant="secondary" onClick={() => sendTest(s.type)}>{busy === 'test:' + s.type ? 'Sending…' : 'Send test lead'}</Btn>
           </div>
@@ -102,7 +104,8 @@ function LeadSources() {
               <code style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: T.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', background: '#F7F7F8', border: `1px solid ${T.hair}`, borderRadius: 8, padding: '7px 9px' }}>{intakeUrl(s.type)}</code>
               <Btn variant="secondary" onClick={() => copy(intakeUrl(s.type))}>Copy</Btn>
             </div>
-            {(s.envKeys && s.envKeys.length > 0) && <div style={{ fontSize: 11.5, color: T.faint, marginTop: 8 }}>Env: {s.envKeys.join(', ')}{s.type === 'generic' ? ' — send as X-QuickHire-Secret header' : ''}</div>}
+            {session && isManager && s.status !== 'connected' && <div style={{ marginTop: 10 }}><Btn variant="secondary" onClick={() => appNav().openSettings('connections')}>Connect</Btn></div>}
+            {!session && (s.envKeys && s.envKeys.length > 0) && <div style={{ fontSize: 11.5, color: T.faint, marginTop: 8 }}>Env: {s.envKeys.join(', ')}{s.type === 'generic' ? ' — send as X-QuickHire-Secret header' : ''}</div>}
           </div>
         </Card>;
       })}
