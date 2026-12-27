@@ -41,6 +41,8 @@ interface BoardProps extends BoardHandlers {
   selected: Set<string>;
   canEdit: boolean;
   compact: boolean;
+  /** Large companies: the metrics are the server's counts, and more cards come from there. */
+  onMore?: (stage: string) => void;
 }
 const PAGE = 25;
 const CARD = 'text/x-qh-card', STAGE = 'text/x-qh-stage';
@@ -108,16 +110,16 @@ function NewStage({ width, color, onAdd, onCancel }: { width: number; color: str
 
 function Column({ p, st, first, cards, metric, width, now, over, dragging, begin, end, zone, onAddAfter }: any) {
   const [limit, setLimit] = React.useState(PAGE); const [edit, setEdit] = React.useState(false); const [title, setTitle] = React.useState(''); const [hover, setHover] = React.useState(false); const [quick, setQuick] = React.useState(false);
-  const ink = inkOn(st.color); const name = titleOf(st);
+  const ink = inkOn(st.color); const name = titleOf(st); const total = p.onMore ? Math.max(metric?.count || 0, cards.length) : cards.length; const shown = p.onMore ? cards.length : limit;
   if (p.collapsed.includes(st.name)) return <div {...zone} data-stage={st.name} onClick={() => p.onToggleCollapse(st.name)} title={`Show ${name}`} style={{ width: 44, flex: 'none', margin: '0 3px', borderRadius: 8, background: over ? 'rgba(0,122,255,0.12)' : st.color, color: ink, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '10px 0' }}>
-    <b style={{ fontSize: 13 }}>{cards.length}</b><span style={{ writingMode: 'vertical-rl', fontSize: 12.5, fontWeight: 650, whiteSpace: 'nowrap' }}>{name}</span></div>;
+    <b style={{ fontSize: 13 }}>{total}</b><span style={{ writingMode: 'vertical-rl', fontSize: 12.5, fontWeight: 650, whiteSpace: 'nowrap' }}>{name}</span></div>;
   const save = () => { setEdit(false); if (title.trim() && title.trim() !== name) p.editStage(st.name, { title: title.trim() }); };
   const headBtn = (icon: string, label: string, fn: () => void) => <button type="button" aria-label={label} title={label} onClick={(e) => { e.stopPropagation(); fn(); }} style={{ width: 22, height: 22, border: 0, borderRadius: 5, background: 'rgba(255,255,255,0.28)', color: ink, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flex: 'none' }}><Icon name={icon} size={12} /></button>;
   return <section {...zone} data-stage={st.name} aria-label={`${name} column`} style={{ flex: `1 0 ${width}px`, maxWidth: 360, display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid rgba(0,0,0,0.05)', background: over ? (dragging?.kind === 'stage' ? 'rgba(175,82,222,0.10)' : 'rgba(0,122,255,0.08)') : 'transparent' }}>
     <header draggable={p.canEdit && !edit} onDragStart={begin('stage', st.name)} onDragEnd={end} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} style={{ flex: 'none', position: 'relative' }}>
       <div style={{ height: 34, marginLeft: first ? 0 : -9, marginRight: 1, clipPath: arrow(first), background: st.color, color: ink, display: 'flex', alignItems: 'center', gap: 6, padding: `0 16px 0 ${first ? 12 : 22}px`, cursor: p.canEdit ? 'grab' : 'default' }}>
         <span onDoubleClick={() => { if (p.canEdit) { setTitle(name); setEdit(true); } }} title={p.canEdit ? 'Double-click to rename' : name} style={{ fontSize: 13, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</span>
-        <span style={{ fontSize: 12.5, opacity: 0.85 }}>({cards.length})</span><span style={{ flex: 1 }} />
+        <span style={{ fontSize: 12.5, opacity: 0.85 }}>({total.toLocaleString()})</span><span style={{ flex: 1 }} />
         {hover && !edit && <>{p.canEdit && headBtn('pencil', `Edit ${name}`, () => { setTitle(name); setEdit(true); })}{headBtn('chevronLeft', `Fold ${name}`, () => p.onToggleCollapse(st.name))}{p.canEdit && headBtn('plus', `Add a stage after ${name}`, onAddAfter)}</>}
       </div>
       {edit && <div data-testid="edit-stage" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEdit(false); } }} style={{ position: 'absolute', top: 38, left: 6, right: 6, zIndex: 30, background: '#fff', borderRadius: 12, padding: 12, boxShadow: '0 12px 36px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -126,15 +128,15 @@ function Column({ p, st, first, cards, metric, width, now, over, dragging, begin
         <div style={{ display: 'flex', gap: 6 }}><SmallBtn label="Save" tone="primary" onClick={save} /><SmallBtn label="Cancel" onClick={() => setEdit(false)} /><span style={{ flex: 1 }} /><IconButton icon="trash" tone="danger" label={`Remove ${name}`} onClick={() => { setEdit(false); p.removeStage(st.name); }} /></div>
       </div>}
       <div style={{ textAlign: 'center', padding: '9px 8px 7px', fontSize: 12, color: T.muted }}>
-        {metric?.pastSla > 0 ? <b style={{ color: '#C62820' }}>{metric.pastSla} late</b> : cards.length ? 'On time' : 'Empty'}
-        {metric?.avgDays != null && cards.length > 0 && <> · avg {metric.avgDays}d{st.maxDays ? ` of ${st.maxDays}d` : ''}</>}
+        {metric?.pastSla > 0 ? <b style={{ color: '#C62820' }}>{metric.pastSla} late</b> : total ? (p.onMore ? '' : 'On time') : 'Empty'}
+        {metric?.avgDays != null && cards.length > 0 && <>{p.onMore ? 'A' : ' · a'}vg {metric.avgDays}d{st.maxDays ? ` of ${st.maxDays}d` : ''}</>}
       </div>
       <div style={{ padding: '0 5px 8px' }}>{quick ? <QuickAdd def={p.def} onClose={() => setQuick(false)} onAdd={(v) => p.onQuickAdd(st.name, v)} />
         : <button type="button" data-quick-add={st.name} onClick={() => setQuick(true)} style={{ width: '100%', height: 32, border: 0, borderRadius: 8, background: 'rgba(255,255,255,0.75)', color: '#525C69', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>+ Quick add</button>}</div>
     </header>
     <div style={{ flex: 1, minHeight: 60, overflowY: 'auto', padding: '0 5px 96px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {cards.slice(0, limit).map((r: any) => <Card key={r.id} p={p} st={st} r={r} now={now} dragging={dragging?.id === r.id} begin={begin('card', r.id)} end={end} />)}
-      {cards.length > limit && <SmallBtn label={`Show ${Math.min(PAGE, cards.length - limit)} more`} onClick={() => setLimit((l) => l + PAGE)} />}
+      {cards.slice(0, shown).map((r: any) => <Card key={r.id} p={p} st={st} r={r} now={now} dragging={dragging?.id === r.id} begin={begin('card', r.id)} end={end} />)}
+      {total > shown && <SmallBtn label={`Show ${Math.min(PAGE, total - shown)} more`} onClick={() => (p.onMore ? p.onMore(st.name) : setLimit((l) => l + PAGE))} />}
     </div>
   </section>;
 }

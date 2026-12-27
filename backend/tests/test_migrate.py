@@ -3,7 +3,7 @@ import asyncio
 import os
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app import config, db, migrate, models, people, tenancy
@@ -57,9 +57,12 @@ def test_everything_moves_once(old_database):
         await migrate.run(engine)
         first = await snapshot()
         async with engine.begin() as c:  # a later start must not bring old rows back
+            await c.execute(text("DROP INDEX ix_papers_name"))
             await c.execute(text("DELETE FROM records WHERE id = 't1'"))
         await migrate.run(engine)
         again = await snapshot()
+        async with engine.connect() as c:
+            assert "ix_papers_name" in {i["name"] for i in await c.run_sync(lambda x: inspect(x).get_indexes("papers"))}
         await engine.dispose()
         return first, again
 

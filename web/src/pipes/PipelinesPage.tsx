@@ -29,6 +29,8 @@ import { addStage, editStage, funnels, isFunnel, reorderStage, stageTitle, usePi
 import { COMPANY, isManager, MY_NAME } from '../shell/session';
 import { svc as rSvc } from '../recruit/store';
 import { ReasonModal, QuitModal, RequirementsModal, TaskModal, TextModal, NoteModal, AddDriverModal } from './Modals';
+import { peopleIn, useLarge } from './large';
+import { ensurePeople, ensureSame, isLarge } from '../shell/workset';
 import { UndoBar, SnackItem, Popover, MenuRow, MenuLabel, MenuSep, IconButton, SmallBtn, useViewportWidth, BLUE } from './ui';
 
 /* ───────── remembered UI preferences ───────── */
@@ -75,7 +77,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
     if (initialPipe) { setPrefs((p) => ({ ...p, pipe: initialPipe, funnel: null })); setPeekId(null); setSubView(null); setOpenLeadId(null); }
     // The phone's "Open profile" for a lead: picked up after the reset above.
     const fromPhone = takePendingLead();
-    if (fromPhone) { setPrefs((p) => ({ ...p, pipe: 'leads', funnel: null })); setPeekId(null); setSubView(null); setOpenLeadId(fromPhone); }
+    if (fromPhone) { setPrefs((p) => ({ ...p, pipe: 'leads', funnel: null })); setPeekId(null); setSubView(null); setOpenLeadId(fromPhone); void ensurePeople([fromPhone]).catch(() => toast('This lead could not be opened. Try again.', 'warning')); }
   }, [nonce]); // eslint-disable-line
 
   const pipe = prefs.pipe;
@@ -85,11 +87,12 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   const now = Date.now();
   const allLeads = S.allLeads(); const allDrivers = S.allDrivers();
   const stats = pipeStats(def, all, { allLeads, allDrivers, now });
-  const statKey = prefs.stat[pipe];
+  const statKey = isLarge() ? null : prefs.stat[pipe];
   const statTest = statKey ? (stats.find((s) => s.key === statKey)?.test || JUMP_TESTS[statKey]) : undefined;
   const filters: Filters = { ...prefs.f, ...prefs.f.chips, q };
   const visible = all.filter((r) => matchesFilters(def, r, filters, now) && (!statTest || statTest(r)));
-  const metrics = columnMetrics(def, all, funnel ? 0 : S.handedOff(pipe), now);
+  const large = useLarge(def, filters, prefs.view, prefs.sort);
+  const metrics = large ? large.metrics || {} : columnMetrics(def, all, funnel ? 0 : S.handedOff(pipe), now);
   const flow = lifecycleFunnel(allLeads, allDrivers);
   const peekRec = peekId ? all.find((r) => r.id === peekId) || null : null;
   const anyFilter = isFiltered(prefs.f) || !!q || !!statKey;
@@ -159,8 +162,12 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
 
   /* ───────── shaping the pipeline ───────── */
   const shapeable = def.stages.filter((s) => !s.final && (funnel || !funnels().some((f) => f.stages?.some((x) => x.key === s.name))));
-  const removeStage = (key: string) => { if (all.some((r) => stageOf(pipe, r) === key)) setModal({ kind: 'removeStage', stage: key }); else commit(S.deleteStage(def, key)); };
-  const quickAdd = (stage: string, all: { name: string; phone: string; custom?: any; [k: string]: any }): boolean => {
+  const removeStage = async (key: string) => { if (large) { try { const n = await peopleIn(def.id, key); if (n) { toast(`Move the ${n.toLocaleString()} people out of this stage first`, 'warning'); return; } } catch { toast('The server can’t be reached. Try again.', 'warning'); return; } } if (all.some((r) => stageOf(pipe, r) === key)) setModal({ kind: 'removeStage', stage: key }); else commit(S.deleteStage(def, key)); };
+  const quickAdd = (stage: string, v: { name: string; phone: string; custom?: any; [k: string]: any }): boolean => {
+    if (!isLarge()) return addNow(stage, v);
+    void ensureSame(v.phone, v.email).catch(() => {}).then(() => addNow(stage, v)); return true;
+  };
+  const addNow = (stage: string, all: { name: string; phone: string; custom?: any; [k: string]: any }): boolean => {
     const { name, phone, ...more } = all; const v = { name, phone };
     if (pipe === 'leads') {
       const res: any = rSvc.addLead({ ...v, ...more, stageName: stage, funnel: funnel || undefined });
@@ -194,11 +201,11 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
   }
 
   const pad = compact ? 12 : 20;
-  const count = (k: keyof Chips) => all.filter((r) => matchesFilters(def, r, { ...prefs.f, ...NO_CHIPS, mine: prefs.f.chips.mine, [k]: true, q } as Filters, now)).length;
+  const count = (k: keyof Chips) => (large && k in large.counts ? large.counts[k] : all.filter((r) => matchesFilters(def, r, { ...prefs.f, ...NO_CHIPS, mine: prefs.f.chips.mine, [k]: true, q } as Filters, now)).length);
   const COUNTERS: { key: keyof Chips; label: string; color: string }[] = [...(pipe === 'leads' ? [{ key: 'review' as const, label: 'to review', color: '#AF52DE' }] : []), { key: 'overdue', label: 'overdue', color: '#FF5752' }, { key: 'today', label: 'due today', color: '#6FBF00' }, { key: 'noNext', label: 'nothing planned', color: '#E89A00' }, { key: 'pastSla', label: 'too long in stage', color: '#FF5752' }, { key: 'ready', label: 'ready to move', color: '#007AFF' }];
   const bulkBar = selIds.length > 0 && prefs.view === 'board' && <BulkBar n={selIds.length} def={def} onMove={bulkMove} onAssign={(o) => { commit(S.bulkAssign(pipe, selIds, o)); setSelected(new Set()); }} onTask={() => setModal({ kind: 'task', ids: selIds })} onAll={() => setSelected(new Set(visible.map((r) => r.id)))} onClear={() => setSelected(new Set())} />;
   return <div data-testid="pipelines" style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#E9EEF2', padding: `${compact ? 12 : 16}px ${pad}px 0`, minWidth: 0 }}>
-    <PipeTabs pipe={pipe} funnel={funnel} counts={flow.counts} canEdit={canEdit} onPick={(p, fn) => switchPipe(p, undefined, fn)} onAdd={() => setCustomize('pipelines')}
+    <PipeTabs pipe={pipe} funnel={funnel} counts={flow.counts} server={large?.tabs} canEdit={canEdit} onPick={(p, fn) => switchPipe(p, undefined, fn)} onAdd={() => setCustomize('pipelines')}
       onDropCard={(id, p, fn) => { if (p === pipe && p === 'leads') commit(S.moveToFunnel(id, fn), true); else { const to = def.stages.find((s) => s.final === 'handoff' && s.to === p); if (to) requestMove(id, to.name); else toast(`People can’t go straight from ${def.label} to ${S.pipes()[p].label}`, 'warning'); } }} />
     {/* header: pipeline · create · filter · tools */}
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 'none', flexWrap: 'wrap' }}>
@@ -211,10 +218,10 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
       <span style={{ position: 'relative', display: 'inline-flex' }}>
         <Hover as="button" type="button" aria-label="More pipeline tools" aria-haspopup="menu" onClick={() => setMenuOpen((o) => !o)} style={{ ...toolBtn, width: 38, padding: 0, justifyContent: 'center' }} hover={{ background: '#F2F5F8' }}><Icon name="more" size={17} /></Hover>
         <Popover open={menuOpen} onClose={() => setMenuOpen(false)} width={250}>
-          <MenuRow icon="gauge" label="Show statistics" active={prefs.showStats} onClick={() => { setMenuOpen(false); set({ showStats: !prefs.showStats, stat: { ...prefs.stat, [pipe]: null } }); }} />
+          {!large && <MenuRow icon="gauge" label="Show statistics" active={prefs.showStats} onClick={() => { setMenuOpen(false); set({ showStats: !prefs.showStats, stat: { ...prefs.stat, [pipe]: null } }); }} />}
           <MenuSep /><MenuLabel>Recruiting</MenuLabel>
-          <MenuRow icon="layout" label="Recruiter dashboard" onClick={() => { setMenuOpen(false); setSubView('dashboard'); }} />
-          <MenuRow icon="barChart" label="Reports" onClick={() => { setMenuOpen(false); setSubView('reports'); }} />
+          {!large && <MenuRow icon="layout" label="Recruiter dashboard" onClick={() => { setMenuOpen(false); setSubView('dashboard'); }} />}
+          {!large && <MenuRow icon="barChart" label="Reports" onClick={() => { setMenuOpen(false); setSubView('reports'); }} />}
           <MenuRow icon="ban" label="Lead archive" onClick={() => { setMenuOpen(false); setSubView('archive'); }} />
           <MenuRow icon="zap" label="Automations" onClick={() => { setMenuOpen(false); setSubView('automations'); }} />
           <MenuRow icon="sparkles" label="Anna lead intake" onClick={() => { setMenuOpen(false); setRecruitModal({ kind: 'anna' }); }} />
@@ -234,16 +241,17 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
           {COUNTERS.map((c) => { const n = count(c.key); const on = prefs.f.chips[c.key]; return <button key={c.key} type="button" aria-pressed={on} data-chip={c.key} disabled={!n && !on} onClick={() => toggleChip(c.key)} style={{ ...counter, background: on ? '#fff' : 'transparent', opacity: n || on ? 1 : 0.5, cursor: n || on ? 'pointer' : 'default' }}><b style={{ minWidth: 20, height: 20, padding: '0 6px', borderRadius: 99, background: n ? c.color : '#C6CDD3', color: c.key === 'noNext' || c.key === 'today' ? '#1D1D1F' : '#fff', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{n}</b>{c.label}</button>; })}
         </div>
       </div>
-      {prefs.showStats && <div role="group" aria-label={`${def.label} stats`} style={{ display: 'flex', gap: 8, marginBottom: 10, flex: 'none', overflowX: 'auto' }}>
+      {prefs.showStats && !large && <div role="group" aria-label={`${def.label} stats`} style={{ display: 'flex', gap: 8, marginBottom: 10, flex: 'none', overflowX: 'auto' }}>
         {stats.map((s) => { const on = statKey === s.key; const clickable = !!(s.test || s.jump); const tone = { good: '#248A3D', warn: '#A05A00', bad: '#C62820', neutral: T.text }[s.tone || 'neutral'];
           return <button key={s.key} type="button" data-stat={s.key} aria-pressed={on} disabled={!clickable} title={s.hint} onClick={() => { if (s.jump) switchPipe(s.jump.pipe, s.jump.stat); else if (s.test) set({ stat: { ...prefs.stat, [pipe]: on ? null : s.key } }); }} style={{ flex: '1 0 128px', textAlign: 'left', padding: '9px 12px', borderRadius: 10, cursor: clickable ? 'pointer' : 'default', border: `1px solid ${on ? BLUE : 'transparent'}`, background: '#fff', fontFamily: 'inherit' }}>
             <div style={{ fontSize: s.value.length > 8 ? 14.5 : 19, fontWeight: 700, color: on ? BLUE : tone, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.value}</div><div style={{ fontSize: 11.5, color: T.muted }}>{s.label}</div></button>; })}
       </div>}
-      {anyFilter && visible.length === 0 && all.length > 0 && <div role="status" style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10, padding: '9px 13px', marginBottom: 8, background: '#fff', borderRadius: 10, fontSize: 13 }}>No one matches this filter.<button type="button" onClick={clearFilters} style={{ border: 0, background: 'transparent', color: BLUE, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>Show all {all.length}</button></div>}
+      {anyFilter && visible.length === 0 && (large ? !large.busy && large.total === 0 : all.length > 0) && <div role="status" style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10, padding: '9px 13px', marginBottom: 8, background: '#fff', borderRadius: 10, fontSize: 13 }}>No one matches this filter.<button type="button" onClick={clearFilters} style={{ border: 0, background: 'transparent', color: BLUE, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>Show all {all.length}</button></div>}
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {bulkBar}
-        {prefs.view === 'board' && <Board def={def} records={visible} metrics={metrics} collapsed={prefs.collapsed[def.id] || []} selected={selected} canEdit={canEdit} compact={compact}
+        {large?.error && <div role="alert" style={{ padding: '6px 0', fontSize: 13, color: '#B3261E' }}>{large.error}</div>}{large?.busy && <div role="status" style={{ padding: '2px 0 6px', fontSize: 12.5, color: T.muted }}>Loading…</div>}
+        {prefs.view === 'board' && <Board onMore={large ? large.more : undefined} def={def} records={visible} metrics={metrics} collapsed={prefs.collapsed[def.id] || []} selected={selected} canEdit={canEdit} compact={compact}
           onToggleCollapse={(st) => { const cur = prefs.collapsed[def.id] || []; set({ collapsed: { ...prefs.collapsed, [def.id]: cur.includes(st) ? cur.filter((x) => x !== st) : [...cur, st] } }); }}
           onOpen={setPeekId} onMove={requestMove} onCall={(id) => commit(S.call(pipe, id))} onText={(id) => setModal({ kind: 'text', id })} onTask={(id) => setModal({ kind: 'task', id })}
           onPlan={(id, t, d) => commit(S.planNext(pipe, id, t, d))} onDone={(id) => commit(S.completeNextStep(pipe, id))} onHandoff={onHandoff} onDelete={(id) => commit(S.removeRecord(pipe, id))} onFunnel={(id, fn) => commit(S.moveToFunnel(id, fn))}
@@ -252,6 +260,7 @@ export default function PipelinesPage({ go, openDriver, initialPipe, nonce = 0 }
           onSelect={(ids, on) => setSelected((s) => { const n = new Set(s); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; })}
           onOpen={setPeekId} onBulkMove={bulkMove} onBulkAssign={(owner) => { commit(S.bulkAssign(pipe, selIds, owner)); setSelected(new Set()); }} onBulkTask={() => setModal({ kind: 'task', ids: selIds })} />}
         {prefs.view === 'activities' && <ActivityBoard def={def} rows={visible} onOpen={setPeekId} onPlan={(id, t, d) => commit(S.planNext(pipe, id, t, d))} />}
+        {large && prefs.view === 'list' && large.total != null && visible.length < large.total && <div style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0 14px', fontSize: 13, color: T.muted }}>{visible.length.toLocaleString()} of {large.total.toLocaleString()} shown<SmallBtn label="Show 50 more" onClick={() => large.more()} /></div>}
         {prefs.view === 'calendar' && <PlanCalendar def={def} rows={visible} onOpen={setPeekId} onPlan={(id, t, d) => commit(S.planNext(pipe, id, t, d))} />}
       </div>
     </>}
@@ -322,10 +331,10 @@ const toolBtn: React.CSSProperties = { display: 'inline-flex', alignItems: 'cent
 const counter: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 10px', border: 0, borderRadius: 99, fontSize: 12.5, color: '#525C69', cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: 'inherit' };
 
 /** Every pipeline side by side. Drop a card on a tab to send that person there. */
-function PipeTabs({ pipe, funnel, counts, canEdit, onPick, onAdd, onDropCard }: { pipe: PipeKey; funnel: string | null; counts: Record<PipeKey, number>; canEdit: boolean; onPick: (p: PipeKey, funnel: string | null) => void; onAdd: () => void; onDropCard: (id: string, p: PipeKey, funnel: string | null) => void }) {
+function PipeTabs({ pipe, funnel, counts, server, canEdit, onPick, onAdd, onDropCard }: { pipe: PipeKey; funnel: string | null; counts: Record<PipeKey, number>; server?: Record<string, number>; canEdit: boolean; onPick: (p: PipeKey, funnel: string | null) => void; onAdd: () => void; onDropCard: (id: string, p: PipeKey, funnel: string | null) => void }) {
   const P = S.pipes(); const [over, setOver] = React.useState(''); const ref = React.useRef<HTMLDivElement>(null);
   const open = (r: any) => r.stageName !== 'Not qualified';
-  const tabs = [...PIPE_ORDER.map((k) => ({ id: k as string, pipe: k, fn: null as string | null, label: P[k].label, color: P[k].color, n: k === 'leads' ? S.recordsIn('leads').filter(open).length : counts[k] })), ...funnels().map((f) => ({ id: f.id, pipe: 'leads' as PipeKey, fn: f.id as string | null, label: f.label || 'Pipeline', color: f.color || '#007AFF', n: S.recordsIn('leads', f.id).filter(open).length }))];
+  const tabs = [...PIPE_ORDER.map((k) => ({ id: k as string, pipe: k, fn: null as string | null, label: P[k].label, color: P[k].color, n: k === 'leads' ? S.recordsIn('leads').filter(open).length : counts[k] })), ...funnels().map((f) => ({ id: f.id, pipe: 'leads' as PipeKey, fn: f.id as string | null, label: f.label || 'Pipeline', color: f.color || '#007AFF', n: S.recordsIn('leads', f.id).filter(open).length }))].map((t) => (server ? { ...t, n: server[t.id] || 0 } : t));
   const now = funnel || pipe;
   React.useEffect(() => { ref.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [now]);
   return <div ref={ref} role="tablist" aria-label="Pipelines" data-testid="pipe-tabs" style={{ display: 'flex', gap: 4, flex: 'none', overflowX: 'auto', scrollbarWidth: 'none', marginBottom: 12, padding: 4, background: 'rgba(255,255,255,0.55)', borderRadius: 13 }}>

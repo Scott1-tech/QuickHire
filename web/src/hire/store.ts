@@ -1,6 +1,7 @@
 /* Hiring data store — drivers/candidates, hiring steps, documents, activities,
    AI reviews, carriers + carrier-dependent trucks + insurance requirements.
    Local-first (localStorage); seeded from the static CANDS / CARRIER_LIST. */
+import { disk } from '../shell/disk';
 import React from 'react';
 import { CANDS, CARRIER_LIST } from '../data';
 import { stageTitle } from '../pipes/config';
@@ -209,9 +210,9 @@ function upgradeToV2() {
 
 /* ───────── persistence ───────── */
 const LS = 'qh_hire_v1';
-function load(): any | null { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
+function load(): any | null { try { const r = disk.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
 const SCHEMA = 2;
-function persist() { try { localStorage.setItem(LS, JSON.stringify({ schema: SCHEMA, drivers: store.drivers, carriers: store.carriers, trucks: store.trucks })); } catch { /* quota */ } }
+function persist() { try { disk.setItem(LS, JSON.stringify({ schema: SCHEMA, drivers: store.drivers, carriers: store.carriers, trucks: store.trucks })); } catch { /* quota */ } }
 
 export const store: any = { drivers: [], carriers: [], trucks: [] };
 (function init() {

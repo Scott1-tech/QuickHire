@@ -22,6 +22,7 @@ import { stageOf } from '../pipes/lifecycle';
 import { stageTitle } from '../pipes/config';
 import { ME as PIPE_ME, PipeKey } from '../pipes/stages';
 import { appNav } from './nav';
+import { findPeople, isLarge, useAsk } from './workset';
 import { requestIntent } from './intents';
 import { showSnack, showUndo } from './undo';
 import { TimeAgo } from './TimeAgo';
@@ -58,6 +59,8 @@ export function callsToReturn(history: any[], tasks: any[] = []) {
 export function MyDay({ headerRight }: { headerRight?: React.ReactNode }) {
   useRecruit(); useHire(); usePhone(); useComms(); const es = useEsign();
   const tasks = useTaskList();
+  // a large company: bring in the people I look after who need something
+  const mineNow = useAsk(isLarge() ? 'myday' : null, () => Promise.all([findPeople({ mine: true, overdue: true, today: true }, { sort: 'due', limit: 200 }), ...['leads', 'hiring'].map((pipe) => findPeople({ mine: true, pipe, noNext: true }, { sort: 'since', limit: 100 }))]), 60000);
   const nav = appNav();
   const hr = new Date().getHours();
   const greeting = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
@@ -98,6 +101,8 @@ export function MyDay({ headerRight }: { headerRight?: React.ReactNode }) {
 
   return <div data-my-day style={page}>
     <HomeHead title={`${greeting}, ${MY_NAME.split(' ')[0]}`} sub={<>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}. {total ? `${total} thing${total === 1 ? ' needs' : 's need'} you today.` : 'You are caught up.'}</>} right={<>{menu}{headerRight}</>} />
+    {mineNow.error && <div role="alert" style={{ fontSize: 13, color: '#B3261E' }}>Your follow-ups could not be loaded: {mineNow.error}</div>}
+    {mineNow.v?.some((x) => (x.total || 0) > x.items.length) && <div style={{ fontSize: 13, color: T.muted }}>You have more than fits here. Pipelines, My items shows them all.</div>}
     <GetStartedCard />
     <CardGrid cards={shown} />
   </div>;

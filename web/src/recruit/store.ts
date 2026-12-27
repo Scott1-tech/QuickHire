@@ -3,6 +3,7 @@
    pipeline stages, lead cards, structured activity/comms, next actions, consent,
    SLA aging, duplicate detection, close reasons + archive reports, boomerang
    re-entry. Every action is logged. */
+import { disk } from '../shell/disk';
 import React from 'react';
 import { svc as shellSvc } from '../shell/store';
 import { customLeadStages, pipeCfg, stageTitle } from '../pipes/config';
@@ -38,8 +39,8 @@ const defaultStages = () => LEAD_DEFAULT_STAGES.map(([name, maxDays, outcome], i
 /* ── persistence ── */
 const LS = 'qh_recruit_v1';
 const SCHEMA = 2;
-function load(): any | null { try { const r = localStorage.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
-function persist() { try { localStorage.setItem(LS, JSON.stringify({ schema: SCHEMA, stages: store.stages, leads: store.leads, automations: store.automations, meta: store.meta })); } catch { /* quota */ } }
+function load(): any | null { try { const r = disk.getItem(LS); return r ? JSON.parse(r) : null; } catch { return null; } }
+function persist() { try { disk.setItem(LS, JSON.stringify({ schema: SCHEMA, stages: store.stages, leads: store.leads, automations: store.automations, meta: store.meta })); } catch { /* quota */ } }
 
 /* Schema v1 → v2: collapse the 13-stage funnel into New lead · Attempting
    contact · Contacted · Qualified (+ Not qualified / Moved to Hiring). Custom

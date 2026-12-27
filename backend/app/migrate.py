@@ -53,6 +53,7 @@ async def run(engine) -> None:
         if not config.DATABASE_IS_SQLITE:
             await conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_ID})
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(lambda c: [i.create(c, checkfirst=True) for t in Base.metadata.sorted_tables for i in t.indexes])  # new ones on older tables
         async with AsyncSession(bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint") as s:
             await _start(s, models, set(await conn.run_sync(lambda c: inspect(c).get_table_names())))
             await s.commit()

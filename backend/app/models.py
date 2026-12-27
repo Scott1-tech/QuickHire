@@ -211,7 +211,7 @@ class Paper(CompanyRow, Base):
     """One document of one driver: what is missing, and what expires when."""
 
     __tablename__ = "papers"
-    __table_args__ = (Index("ix_papers_exp", "org_id", "exp"), Index("ix_papers_status", "org_id", "status", "person_name", "person_id"))
+    __table_args__ = (Index("ix_papers_exp", "org_id", "exp"), Index("ix_papers_name", "org_id", "person_name", "person_id", "key"), Index("ix_papers_status", "org_id", "status", "person_name", "person_id"))
 
     person_id: Mapped[str] = mapped_column(String, primary_key=True)
     key: Mapped[str] = mapped_column(String, primary_key=True)

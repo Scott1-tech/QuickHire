@@ -2,7 +2,8 @@
    page reloads and everything comes back from the server. */
 import { session } from './session';
 import { clearLocalData, uploadAll } from './sync';
-import { DATA_KEYS } from './slices';
+import { DATA_KEYS, SLICES } from './slices';
+import { disk } from './disk';
 
 /** The example team never signs in, so its work goes to the owner. */
 export function handOver(text: string, me: { name: string; code: string; email: string }): string {
@@ -21,6 +22,7 @@ export function ownCompany(text: string, company: string): string {
 
 export async function prepareWorkspace(kind: 'empty' | 'examples' | 'keep') {
   if (kind !== 'keep') clearLocalData();
+  else for (const { key } of SLICES) { const raw = localStorage.getItem(key); if (raw) disk.setItem(key, raw); }
   // importing the stores fills in whatever is missing with the examples
   await import('../pipes/service');
   const esign = await import('../esign/store');
@@ -36,15 +38,15 @@ export async function prepareWorkspace(kind: 'empty' | 'examples' | 'keep') {
     await uploadPending();
   }
   if (kind === 'empty') {
-    const edit = (key: string, f: (v: any) => any) => localStorage.setItem(key, JSON.stringify(f(JSON.parse(localStorage.getItem(key) || '{}'))));
+    const edit = (key: string, f: (v: any) => any) => disk.setItem(key, JSON.stringify(f(JSON.parse(disk.getItem(key) || '{}'))));
     edit('qh_recruit_v1', (v) => ({ ...v, leads: [] }));
     edit('qh_hire_v1', (v) => ({ ...v, drivers: [], trucks: [], carriers: [{ ...v.carriers?.[0], id: 'c1', name: session!.company, dot: '', mc: '', address: '', phone: '', dba: '', contact: '', email: '', insurance: [], forms: [], notes: '', activities: [] }] }));
     edit('qh_esign_v2', (v) => JSON.parse(ownCompany(JSON.stringify({ ...v, envelopes: [], notifications: [] }), session!.company)));
     edit('qh_shell_v1', () => ({ notifications: [], activities: [], records: [] }));
-    localStorage.setItem('qh_tasks_v1', '[]');
+    disk.setItem('qh_tasks_v1', '[]');
   }
   void esign;
-  for (const key of DATA_KEYS) { const raw = localStorage.getItem(key); if (raw) localStorage.setItem(key, handOver(raw, session!.user)); }
+  for (const key of DATA_KEYS) { const at = SLICES.some((s) => s.key === key) ? disk : localStorage; const raw = at.getItem(key); if (raw) at.setItem(key, handOver(raw, session!.user)); }
   await uploadAll();
   clearLocalData();
 }

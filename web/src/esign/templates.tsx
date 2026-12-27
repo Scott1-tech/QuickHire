@@ -3,6 +3,7 @@
    self-service links (PowerForm-style) that let a driver start a template. */
 import * as remote from './remote';
 import React from 'react';
+import { isLarge, useRemoteSearch } from '../shell/workset';
 import { T } from '../tasks/lib';
 import { mergeLabel, Template, Person, parseRecipientsCsv, CsvRecipient, fmtAgo, actionLabel } from './model';
 import { svc, store, useEsign, PowerForm } from './store';
@@ -114,7 +115,7 @@ export function UseTemplateModal({ tplId, onClose, onCreated, toast }: { tplId?:
 
 function DriverList({ selected, onToggle, single, height = 280, carrierFilter }: { selected: Person[]; onToggle: (p: Person) => void; single?: boolean; height?: number; carrierFilter?: string }) {
   const [q, setQ] = React.useState('');
-  const people = React.useMemo(() => listPeople(), []);
+  const remote = useRemoteSearch(q, {}, 50); const people = React.useMemo(() => listPeople(), [remote.v]);
   const rows = people.filter((p) => (!carrierFilter || (p.carrierInfo?.name || p.carrier || '').startsWith(carrierFilter)) && (!q || `${p.name} ${p.email} ${p.carrier} ${p.phone}`.toLowerCase().includes(q.toLowerCase())));
   const isSel = (p: Person) => selected.some((s) => s.id === p.id && s.kind === p.kind);
   return <div>
@@ -167,7 +168,7 @@ export function BulkSendModal({ tplId, onClose, api }: { tplId?: string; onClose
     {tab === 'drivers' ? <>
       <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <Select value={carrier} onChange={setCarrier} options={[{ value: '', label: 'All carriers' }, ...carriers.map((c) => ({ value: c, label: c }))]} style={{ width: 240, height: 34 }} />
-        <Btn size="sm" onClick={() => setPicked(listPeople().filter((p) => p.email && (!carrier || (p.carrierInfo?.name || p.carrier || '').startsWith(carrier))))}>Select all</Btn>
+        <Btn size="sm" onClick={() => setPicked(listPeople().filter((p) => p.email && (!carrier || (p.carrierInfo?.name || p.carrier || '').startsWith(carrier))))}>{isLarge() ? 'Select everyone shown' : 'Select all'}</Btn>
         {picked.length > 0 && <Btn size="sm" kind="plain" onClick={() => setPicked([])}>Clear ({picked.length})</Btn>}
       </div>
       <DriverList carrierFilter={carrier} selected={picked} onToggle={(p) => setPicked((s) => (s.some((x) => x.id === p.id && x.kind === p.kind) ? s.filter((x) => !(x.id === p.id && x.kind === p.kind)) : [...s, p]))} />

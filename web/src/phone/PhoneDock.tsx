@@ -9,6 +9,7 @@
    missed-call badge; while a call is minimised it becomes a timer pill. */
 import { SCREENING } from '../recruit/screening';
 import React from 'react';
+import { useRemoteSearch } from '../shell/workset';
 import { Hover } from '../lib/dc';
 import { T, Icon, SegTabs, Avatar, ToastHost } from '../tasks/lib';
 import {
@@ -502,7 +503,7 @@ function Dialer() {
 
 /** Typing a name in the dialer finds the person's number. */
 function NameSearch({ q }: { q: string }) {
-  const term = q.trim().toLowerCase();
+  const term = q.trim().toLowerCase(); useRemoteSearch(/\d/.test(term) ? '' : q);
   if (term.length < 2 || /\d/.test(term)) return <span>Type a number, or a driver's name</span>;
   const leads: any[] = (recruitStore.leads || []).filter((l: any) => !l.archived && l.name.toLowerCase().includes(term)).slice(0, 3).map((l: any) => ({ kind: 'lead', id: l.id, name: l.name, phone: l.phone }));
   const drivers: any[] = (hireStore.drivers || []).filter((d: any) => !d.archived && d.name.toLowerCase().includes(term)).slice(0, 3).map((d: any) => ({ kind: 'driver', id: d.id, name: d.name, phone: d.phone }));

@@ -4,6 +4,7 @@
 
    The list = the saved list (or the seed on first run) + any task pushed
    through the bus since, minus tasks an Undo withdrew. */
+import { disk } from '../shell/disk';
 import { SEED_TASKS } from './data';
 import { withRepeats } from './extras';
 import { session } from '../shell/session';
@@ -16,7 +17,7 @@ const listeners = new Set<() => void>();
 const remote = new Set<(list: any[]) => void>();
 
 function read(): any[] | null {
-  try { const r = localStorage.getItem(LS); const v = r ? JSON.parse(r) : null; return Array.isArray(v) ? v : null; } catch { return null; }
+  try { const r = disk.getItem(LS); const v = r ? JSON.parse(r) : null; return Array.isArray(v) ? v : null; } catch { return null; }
 }
 
 export function loadTasks(): any[] {
@@ -31,7 +32,7 @@ export function saveTasks(list: any[]) {
   const next = withRepeats(list); if (next !== list) queueMicrotask(() => remote.forEach((l) => l(loadTasks())));
   // too many to keep: the oldest finished ones go first
   cache = next.length <= MAX ? next : (() => { let over = next.length - MAX; return next.slice().reverse().filter((t) => !(t.status === 'complete' && over-- > 0)).reverse(); })();
-  try { localStorage.setItem(LS, JSON.stringify(cache)); } catch { /* quota — keep in memory */ }
+  try { disk.setItem(LS, JSON.stringify(cache)); } catch { /* quota — keep in memory */ }
   listeners.forEach((l) => l());
 }
 

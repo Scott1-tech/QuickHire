@@ -1,5 +1,6 @@
 import * as live from './live';
 import { COMPANY, session } from './shell/session';
+import { ensurePeople, isLarge } from './shell/workset';
 import { settingsKey, settingsSection, settingsSections } from './shell/settingsNav';
 import { remind as remindSigner, missedNote } from './esign/remote';
 import { stageTitle } from './pipes/config';
@@ -181,6 +182,7 @@ export class QuickHireLogic extends React.Component<any, any> {
     setTimeout(() => this.setState((s: any) => ({ toasts: s.toasts.filter((x: any) => x.id !== id) })), 3600);
   }
   openCand(id: string) {
+    if (isLarge() && !hireStore.drivers.some((x: any) => x.id === id)) { ensurePeople([id]).then(() => { if (hireStore.drivers.some((x: any) => x.id === id)) this.openCand(id); else this.toast('This driver was not found', '', 'warning'); }, () => this.toast('This driver could not be opened', 'Try again', 'warning')); return; }
     const d = hireStore.drivers.find((x: any) => x.id === id);
     if (d) pushRecent({ id: 'drv:' + d.id, title: d.name, subtitle: `Driver · ${d.carrier || ''}`, icon: 'truck' });
     if (this.state.narrow && !this.state.collapsed) this.setState({ collapsed: true });
@@ -283,7 +285,7 @@ export class QuickHireLogic extends React.Component<any, any> {
       ...(session ? [] : [['integrations', 'Integrations', 'wand']]), ['settings', 'Settings', 'settings'],
     ];
     const pageGroup = ['profile', 'pipeline', 'recruiting'].includes(S.page) ? 'pipelines' : S.page;
-    const badges: Record<string, string> = session ? live.badges() : { compliance: '4', messages: '2', docusign: '5' };
+    const badges: Record<string, string> = session ? (isLarge() ? { ...live.badges(), compliance: '' } : live.badges()) : { compliance: '4', messages: '2', docusign: '5' };
     const nav = navDefs.map(([key, label, icon]) => {
       const active = pageGroup === key;
       const base: any = { position: 'relative', display: 'flex', alignItems: 'center', gap: '11px', height: '40px', padding: expanded ? '0 12px' : '0', justifyContent: expanded ? 'flex-start' : 'center', borderRadius: '10px', border: 'none', cursor: 'pointer', width: '100%', textAlign: 'left', transition: 'background .14s' };
@@ -469,7 +471,7 @@ export class QuickHireLogic extends React.Component<any, any> {
         check: sel ? this.ic('check', 13) : null, checkBg: sel ? '#007AFF' : '#fff', checkBorder: sel ? '#007AFF' : 'rgba(0,0,0,0.22)',
         onToggle: () => this.setState((s: any) => ({ compSelected: { ...s.compSelected, [r.id]: !s.compSelected[r.id] } })),
         onAction: () => { if (r.action === 'Approve') this.toast('Approved · ' + r.driver, r.doc, 'success'); else if (r.action === 'Request') { this.toast('Requested ' + r.doc, 'Upload link sent to ' + r.driver, 'success'); this.openDriverByName(r.driver, r.carrier, 'Screening'); } else this.openDriverByName(r.driver, r.carrier, 'Screening'); } }; });
-      if (session) {
+      if (session && !isLarge()) {
         const c = live.complianceStats(); const all = live.docRows(); const picked = () => all.filter((x) => this.state.compSelected[x.id]);
         out.compStats = [{ label: 'Documents on file', value: `${c.score}%`, color: c.score >= 80 ? '#248A3D' : '#A05A00' }, { label: 'Missing Documents', value: String(c.missing), color: c.missing ? '#C62820' : '#248A3D' }, { label: 'Expiring Soon', value: String(c.expiring), color: c.expiring ? '#A05A00' : '#248A3D' }, { label: 'Needs Approval', value: String(c.approval), color: c.approval ? '#A05A00' : '#248A3D' }, { label: 'Ready', value: String(c.ready), color: '#248A3D' }];
         out.compRows = live.filterDocs(all, cf).slice(0, 300).map((x) => { const k = this.chip(x.status); const sel = !!S.compSelected[x.id]; return { ...x, chipStyle: k.style, chipDot: k.dot, actionLabel: x.action, check: sel ? this.ic('check', 13) : null, checkBg: sel ? '#007AFF' : '#fff', checkBorder: sel ? '#007AFF' : 'rgba(0,0,0,0.22)', onToggle: () => this.setState((s: any) => ({ compSelected: { ...s.compSelected, [x.id]: !s.compSelected[x.id] } })), onAction: () => { if (x.action === 'Approve') { live.approveDocs([x]); this.toast(`${x.doc} approved`, x.driver, 'success'); this.forceUpdate(); } else this.openCand(x.driverId); } }; });
@@ -541,7 +543,7 @@ export class QuickHireLogic extends React.Component<any, any> {
         else { const t = hireSvc.addTruck(COMPANY); this.toast('Truck added', `Unit ${t.unit} · ${COMPANY} — visible in the carrier folder and truck pickers`, 'success'); }
       };
       out.driverSeg = [['drivers', 'Drivers'], ['trucks', 'Trucks']].map(([k, l]: any) => ({ label: l, onClick: () => this.setState({ driverView: k }), style: { height: '30px', padding: '0 16px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', border: 'none', cursor: 'pointer', background: v === k ? '#fff' : 'transparent', color: v === k ? '#1D1D1F' : '#6E6E73', boxShadow: v === k ? '0 1px 2px rgba(0,0,0,0.10)' : 'none' } }));
-      out.driverRows = (session ? live.driverRows() : this.DRIVERS_TBL).map((d: any) => { const sc = this.statusChipFor(d.status); const cc = this.statusChipFor(d.comp); return { ...d, initials: this.initials(d.name), avatarBg: this.avatarColor(d.name), medColor: d.medOk ? '#6E6E73' : '#C62820', statusChip: sc.style, statusDot: sc.dot, compChip: cc.style, compDot: cc.dot, onView: () => (d.id ? this.openCand(d.id) : this.openDriverByName(d.name, d.carrier, 'Hired')) }; });
+      out.driverRows = (session ? (isLarge() ? [] : live.driverRows()) : this.DRIVERS_TBL).map((d: any) => { const sc = this.statusChipFor(d.status); const cc = this.statusChipFor(d.comp); return { ...d, initials: this.initials(d.name), avatarBg: this.avatarColor(d.name), medColor: d.medOk ? '#6E6E73' : '#C62820', statusChip: sc.style, statusDot: sc.dot, compChip: cc.style, compDot: cc.dot, onView: () => (d.id ? this.openCand(d.id) : this.openDriverByName(d.name, d.carrier, 'Hired')) }; });
       const fleet: any[] = session ? live.truckRows() : this.TRUCKS_TBL;
       out.truckRows = fleet.map((t: any) => { const sc = this.statusChipFor(t.status); return { ...t, statusChip: sc.style, statusDot: sc.dot, regColor: t.regOk ? '#6E6E73' : '#C62820', inspColor: t.inspOk ? '#6E6E73' : '#C62820', insColor: t.insOk ? '#6E6E73' : '#C62820', onView: () => { this.setState({ page: 'carriers' }); this.toast('Unit #' + t.unit, 'Truck records live in the carrier folder', 'info'); } }; });
     }
