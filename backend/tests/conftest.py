@@ -73,3 +73,15 @@ def wipe(*tables):
     asyncio.run(go())
     accounts._has_users = False
     companies._known.clear()
+
+
+def everything(client) -> list[dict]:
+    """All a browser would load, the way it loads it: part by part, newest version last."""
+    since, seen = "0", {}
+    while True:
+        r = client.get("/api/workspace/changes", params={"since": since}).json()
+        for i in r["items"]:
+            seen[i["c"], i["id"]] = i
+        since = r["rev"]
+        if not r["more"]:
+            return [i for i in seen.values()]

@@ -5,6 +5,7 @@
 import { BoardView, BulkActions, DocMode, DriverView, exportReport, MODES, TimelineView } from './DocViews';
 import { usePersistentState } from '../shell/prefs';
 import * as remote from './remote';
+import { Older } from '../shell/Older';
 import React from 'react';
 import { T } from '../tasks/lib';
 import { Envelope, Recipient, ViewKey, inView, statusLine, activeRecipients, isExpiringSoon, needsSenderAction, fmtAgo, fmtDate, fmtDateTime, daysUntil, shortId, actionLabel, isDone, IN_FLIGHT, STATUS_META } from './model';
@@ -135,6 +136,7 @@ export function ManageView({ api, initialView = 'sent' }: { api: ManageApi; init
           : rows.slice(0, limit).map((e, i) => <EnvelopeRow key={e.id} e={e} first={i === 0} picked={picked.has(e.id)} onPick={() => setPicked((s) => { const n = new Set(s); if (!n.delete(e.id)) n.add(e.id); return n; })} api={api} narrow={width < 760} />)}
         {rows.length > limit && <div style={{ padding: 12, textAlign: 'center', borderTop: `1px solid ${T.hair}` }}><Btn size="sm" onClick={() => setLimit(limit + 50)}>Show {Math.min(50, rows.length - limit)} more</Btn></div>}
       </Card>}
+      {view !== 'drafts' && <Older c="esign.envelopes" q={q} what="documents" />}
     </div>
     {folderModal && <FolderModal onClose={() => setFolderModal(false)} onCreate={(name) => { const f = svc.createFolder(name); setView(f.id); setFolderModal(false); api.toast(`Folder "${f.name}" created`, 'success'); }} />}
   </div>;

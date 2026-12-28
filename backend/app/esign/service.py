@@ -12,7 +12,7 @@ from html import escape
 
 from sqlalchemy import select, update
 
-from .. import accounts, companies, config, messaging, people, store, tenancy
+from .. import accounts, companies, config, messaging, people, store, tenancy, turns
 from .. import workspace as ws
 from ..db import ALL_COMPANIES, async_session, one
 from ..models import EsignEnvelope, EsignLink
@@ -50,13 +50,24 @@ def when_done(env: dict) -> float:
     return people.ts(env.get("completedAt"))
 
 
+def when_next(env: dict) -> float:
+    """When housekeeping has something to do for this envelope."""
+    if env.get("status") == "completed":
+        return 0.0
+    due = [people.ts(env.get("expiresAt")) or 0.0]
+    rem = env.get("reminders") or {}
+    if rem.get("enabled") and env.get("remindersSent", 0) < env.get("maxReminders", 0):
+        due.append(people.ts(rem.get("lastAt") or env.get("sentAt")) + float(rem.get("everyDays") or 1) * 86400)
+    return min(due)
+
+
 async def _save(s, env: dict, by: str) -> None:
     row = await one(s, EsignEnvelope, env["id"])
     is_open = env["status"] in engine.IN_FLIGHT or (env["status"] == "completed" and not env.get("signedBlobId"))
     if not row:
         row = EsignEnvelope(id=env["id"])
         s.add(row)
-    row.data, row.open, row.sent, row.completed = env, is_open, when_sent(env), when_done(env)
+    row.data, row.open, row.sent, row.completed, row.next = env, is_open, when_sent(env), when_done(env), when_next(env)
     await ws.write(s, COLLECTION, env["id"], shared_view(env), by)
 
 
@@ -294,14 +305,16 @@ async def _seal_key() -> tuple[bytes, bytes | None]:
     return base64.b64decode(saved), None
 
 
-_finalizing: set[str] = set()
 
 
 async def finalize(eid: str) -> None:
     """Build, seal and store the signed PDF, then send everyone a copy."""
-    if eid in _finalizing:
-        return
-    _finalizing.add(eid)
+    async with turns.mine(f"finalize:{eid}") as ok:
+        if ok:  # otherwise another copy of the app is at it
+            await _finalize(eid)
+
+
+async def _finalize(eid: str) -> None:
     try:
         env = await load(eid)
         if not env or env["status"] != "completed" or env.get("signedBlobId"):
@@ -338,26 +351,19 @@ async def finalize(eid: str) -> None:
             await notify(live, live["recipients"], "copy")
     except Exception as e:  # noqa: BLE001 - the housekeeping loop tries again
         print(f"ERROR: e-sign completion failed for {eid}: {type(e).__name__}: {e}")
-    finally:
-        _finalizing.discard(eid)
 
 
 async def housekeeping() -> None:
     """Look after the open envelopes of every company."""
     async with async_session() as s:
-        orgs = (await s.execute(select(EsignEnvelope.org_id).where(EsignEnvelope.open).distinct(), execution_options=ALL_COMPANIES)).scalars().all()
-    for org in sorted(set(orgs) & set(await companies.active())):
-        try:
-            async with companies.working_for(org):
-                await look_after()
-        except Exception as e:  # noqa: BLE001
-            print(f"WARNING: e-sign housekeeping of {org} failed: {type(e).__name__}: {e}")
+        orgs = (await s.execute(select(EsignEnvelope.org_id).where(EsignEnvelope.open, EsignEnvelope.next <= time.time()).distinct(), execution_options=ALL_COMPANIES)).scalars().all()
+    await companies.for_each(set(orgs) & set(await companies.active()), look_after, "e-sign housekeeping")
 
 
 async def look_after() -> None:
     """Expire old envelopes, send scheduled reminders, retry completion."""
     async with async_session() as s:
-        ids = (await s.execute(select(EsignEnvelope.id).where(EsignEnvelope.open.is_(True)))).scalars().all()
+        ids = (await s.execute(select(EsignEnvelope.id).where(EsignEnvelope.open, EsignEnvelope.next <= time.time()).order_by(EsignEnvelope.next).limit(2000))).scalars().all()
     for eid in ids:
         remind = []
         async with edit(eid, "System") as env:

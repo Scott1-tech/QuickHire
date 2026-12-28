@@ -20,7 +20,7 @@ import { ensureSame, isLarge } from '../shell/workset';
 import { fromScreening } from '../recruit/quality';
 import { screeningNotes } from '../recruit/screening';
 import React from 'react';
-import { MY_ID, MY_NAME } from '../shell/session';
+import { MY_ID, MY_NAME, session } from '../shell/session';
 import { store as hireStore, svc as hireSvc } from '../hire/store';
 import { store as recruitStore, svc as recruitSvc } from '../recruit/store';
 import { svc as shellSvc } from '../shell/store';
@@ -83,7 +83,7 @@ type Snack = { id: string; text: string; actionLabel?: string; onAction?: () => 
 
 const uid = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const nowIso = () => new Date().toISOString();
-export const HISTORY_MAX = 200;
+export const HISTORY_MAX = session ? 5000 : 200;
 
 /* ───────────────────────── state ───────────────────────── */
 export const store = {

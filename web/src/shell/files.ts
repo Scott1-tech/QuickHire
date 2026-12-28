@@ -6,6 +6,7 @@
 import { disk } from './disk';
 import React from 'react';
 import { api, session } from './session';
+import { bringAbout } from './workset';
 
 export type StoredFile = { id: string; name: string; type: string; size: number; dataUrl: string; at: string; persisted: boolean; uploaded?: boolean; blobId?: string };
 
@@ -42,6 +43,7 @@ export async function uploadPending() { for (const f of files.slice()) await upl
 if (session) setInterval(() => { if (files.some((f) => !f.uploaded && f.dataUrl)) uploadPending().catch(() => {}); }, 15_000);
 /** The file's content, fetched from the workspace when this browser lacks it. */
 export async function fileBlob(id?: string | null): Promise<Blob | null> {
+  if (id && !getFile(id)) await bringAbout([], [id]).catch(() => {}); // filed long ago
   const f = getFile(id); if (!f) return null;
   if (f.dataUrl) return toBlob(f.dataUrl, f.type);
   if (!session) return null;
@@ -85,8 +87,8 @@ export function removeFile(id: string) { const i = files.findIndex((f) => f.id =
 /** Open a stored file in a new tab via a Blob URL (data URLs are blocked for
     top-level navigation in Chromium; blob URLs render PDFs/images natively). */
 export function openFile(id?: string | null): boolean {
-  const f = getFile(id); if (!f) return false;
-  if (!f.dataUrl) {
+  const f = getFile(id); if (!f && !(session && id)) return false;
+  if (!f?.dataUrl) {
     // open the tab now (browsers block it later) and fill it when the file arrives
     const w = window.open('', '_blank');
     fileBlob(id).then((b) => { if (!b) { w?.close(); return; } const url = URL.createObjectURL(b); if (w) w.location.href = url; else window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60_000); });

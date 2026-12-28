@@ -8,7 +8,7 @@
 import React from 'react';
 import { api, ApiError, session } from './session';
 import { merge3, same } from './merge';
-import { DATA_KEYS, Rec, SLICES, Slice } from './slices';
+import { DATA_KEYS, LOGS, Rec, SLICES, Slice } from './slices';
 import { disk } from './disk';
 
 type Entry = { rev: number; data: any };
@@ -85,7 +85,7 @@ function changes(slices: Slice[] = SLICES): (Rec & { base: number })[] {
       const sh = shadow.get(key);
       if (!sh || !equal(r.c, r.data, sh.data)) out.push({ ...r, base: sh?.rev || 0 });
     }
-    for (const [key, e] of shadow) { const [c, id] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)]; if (s.cols.includes(c) && e.data != null && !mine.has(key)) out.push({ c, id, data: null, base: e.rev }); }
+    for (const [key, e] of shadow) { const [c, id] = [key.slice(0, key.indexOf('|')), key.slice(key.indexOf('|') + 1)]; if (!s.cols.includes(c) || e.data == null || mine.has(key)) continue; if (LOGS.has(c)) shadow.delete(key); else out.push({ c, id, data: null, base: e.rev }); }
   }
   return out;
 }
@@ -108,6 +108,7 @@ export function absorb(items: Change[]) {
       if (i.data == null) { if (!edited) m.delete(i.id); else if (mine != null) shadow.delete(key); } // deleted there, edited here: keep the edit
       else if (!edited) m.set(i.id, i.data);
       else if (mine != null) m.set(i.id, combine(i.c, sh?.data, mine, i.data));
+      else if (LOGS.has(i.c)) m.set(i.id, i.data);
       else m.delete(i.id); // deleted here; the delete goes out next
     }
     const next = JSON.stringify(s.write(v, (c) => now.get(c)!));
@@ -152,7 +153,11 @@ export async function pushNow(): Promise<void> {
   } catch (e) { fail(e); } finally { pushing = false; }
 }
 
-async function fetchNew(): Promise<{ items: Change[]; rev: string; more: boolean }> {
+/** Kinds with more open records than a browser starts with. */
+let cutOff: string[] = [];
+export const startedWithout = (c: string) => cutOff.includes(c);
+
+async function fetchNew(): Promise<{ items: Change[]; rev: string; more: boolean; cutOff?: string[] }> {
   if (whole) return api('GET', `/workspace/changes?since=${encodeURIComponent(since)}`);
   const have = Object.fromEntries([...shadow].filter(([key]) => PEOPLE.includes(key.slice(0, key.indexOf('|')))).map(([key, e]) => [key, e.rev]));
   const r = await api('POST', '/workspace/poll', { since, have });
@@ -183,7 +188,7 @@ export async function loadWorkspace() {
   DATA_KEYS.filter((x) => sliceKeys.has(x)).forEach((x) => localStorage.removeItem(x)); // left by an earlier version
   whole = (await api('GET', '/people/size')).whole;
   const all: Change[] = [];
-  for (;;) { const r = await fetchNew(); all.push(...r.items); since = r.rev; if (!r.more) break; }
+  for (;;) { const r = await fetchNew(); all.push(...r.items); since = r.rev; if (r.cutOff) cutOff = r.cutOff; if (!r.more) break; }
   if (!whole) { // people with unsent work, and those I look after
     const ids = Object.keys(meta.dirty).filter((x) => PEOPLE.includes(x.slice(0, x.indexOf('|')))).map((x) => x.slice(x.indexOf('|') + 1));
     if (ids.length) all.push(...(await api('POST', '/people/get', { ids })).items);
@@ -199,7 +204,7 @@ export async function loadWorkspace() {
       const cut = key.indexOf('|'); const c = key.slice(0, cut), id = key.slice(cut + 1);
       if (!s.cols.includes(c)) continue;
       const srv = shadow.get(key);
-      if (mine == null) { if (srv && srv.rev === base) now.get(c)!.delete(id); }
+      if (mine == null) { if (!LOGS.has(c) && srv && srv.rev === base) now.get(c)!.delete(id); }
       else now.get(c)!.set(id, srv?.data && (srv.rev !== base || owned(c, srv.data)) ? combine(c, null, mine, srv.data) : mine);
     }
     const next = JSON.stringify(s.write(v, (c) => now.get(c)!));
@@ -225,4 +230,4 @@ export function startSync() {
 }
 
 /** Test helper. */
-export function __resetSyncForTests() { shadow.clear(); seen.clear(); since = '0'; status = 'saved'; pushing = false; retryAt = 0; whole = true; used.clear(); }
+export function __resetSyncForTests() { shadow.clear(); seen.clear(); since = '0'; status = 'saved'; pushing = false; retryAt = 0; whole = true; used.clear(); cutOff = []; }

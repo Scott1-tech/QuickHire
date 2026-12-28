@@ -45,6 +45,35 @@ async def poll(request: Request, _user=Depends(require_user)):
     return {**res, "people": [] if res["more"] else await folk.newer(have)}
 
 
+async def _body(request: Request) -> dict:
+    try:
+        b = await request.json()
+    except ValueError:
+        b = None
+    if not isinstance(b, dict):
+        raise error(400, "Invalid request")
+    return b
+
+
+@router.post("/api/workspace/older")
+async def older(request: Request, _user=Depends(require_user)):
+    b = await _body(request)
+    if b.get("c") not in ws.GROWING:
+        raise error(400, "Unknown collection")
+    try:
+        before = float(b.get("before") or 0)
+    except (TypeError, ValueError):
+        raise error(400, "Invalid request") from None
+    return await ws.older(b["c"], before, str(b.get("q") or "")[:80])
+
+
+@router.post("/api/workspace/about")
+async def about(request: Request, _user=Depends(require_user)):
+    b = await _body(request)
+    ids, files = ([str(x) for x in b.get(k) or [] if x][:200] if isinstance(b.get(k) or [], list) else [] for k in ("ids", "files"))
+    return {"items": await ws.about(ids, files)}
+
+
 @router.post("/api/workspace/push")
 async def push(request: Request, user=Depends(require_user)):
     try:
@@ -72,6 +101,9 @@ async def push(request: Request, user=Depends(require_user)):
                 if kept is not None:  # sent envelopes belong to the server
                     results.append({**ws.out(await ws.write(s, it["c"], it["id"], shared_view(kept), user.name)), "conflict": True})
                     continue
+            if data is None and it["c"] in ws.LOGS:  # an older page letting go of what it no longer shows
+                results.append({"c": it["c"], "id": it["id"], "rev": row.rev if row else 0})
+                continue
             if not row and data is None:
                 results.append({"c": it["c"], "id": it["id"], "rev": 0})
                 continue

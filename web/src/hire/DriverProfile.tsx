@@ -11,6 +11,7 @@ import { showUndo } from '../shell/undo';
 import { isTypingTarget } from '../shell/shortcuts';
 import { openFile, pickAndSave, removeFile, saveFile } from '../shell/files';
 import { appNav } from '../shell/nav';
+import { useAbout } from '../shell/workset';
 import { requestIntent } from '../shell/intents';
 import { SlaChip, useViewportWidth } from '../pipes/ui';
 import { StageBar } from '../pipes/StageBar';
@@ -40,7 +41,7 @@ const FORMS = ['clearinghouse_consent', 'drug_testing_consent', 'mvr_consent', '
 export default function DriverProfile({ driverId, onBack }: { driverId: string; go: (p: string) => void; onBack: () => void }) {
   useHire(); const es = useEsign(); useComms();
   const { toasts, toast } = useToasts(); const vw = useViewportWidth(); const narrow = vw < 760, stacked = vw < 1120;
-  const d = svc.driver(driverId);
+  const d = svc.driver(driverId); useAbout(d);
   const [tab, setTab] = React.useState<'file' | 'details' | 'history' | 'activity'>('file');
   const [ask, setAsk] = React.useState<string[] | null>(null); const [sign, setSign] = React.useState<string[] | null>(null);
   const [focus, setFocus] = React.useState<{ names: string[]; n: number }>({ names: [], n: 0 });

@@ -174,12 +174,13 @@ async def end_all_sessions(uid: str) -> None:
         await s.commit()
 
 
-async def user_for_session(token: str | None) -> User | None:
+async def user_for_session(token: str | None) -> tuple[User, Company] | tuple[None, None]:
+    """Whose session this is, and their company as it is right now."""
     if not token:
-        return None
+        return None, None
     async with async_session() as s:
         row = await s.get(AuthSession, sha(token))
         if not row or row.expires < time.time():
-            return None
-        found = (await s.execute(select(User, Company.status).join(Company, Company.id == User.org_id).where(User.id == row.user_id), execution_options=ALL_COMPANIES)).first()
-    return found[0] if found and found[0].status == "active" and found[1] == "active" else None
+            return None, None
+        found = (await s.execute(select(User, Company).join(Company, Company.id == User.org_id).where(User.id == row.user_id), execution_options=ALL_COMPANIES)).first()
+    return (found[0], found[1]) if found and found[0].status == "active" and found[1].status == "active" else (None, None)

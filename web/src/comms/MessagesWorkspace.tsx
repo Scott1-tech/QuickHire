@@ -1,5 +1,5 @@
 import React from 'react';
-import { ensurePeople, isLarge } from '../shell/workset';
+import { ensurePeople, isLarge, useAbout } from '../shell/workset';
 import { MY_NAME } from '../shell/session';
 import { Hover } from '../lib/dc';
 import { T, Icon, Btn, Menu, MenuItem, Avatar, Toggle, useToasts, ToastHost, avatarColor, initials } from '../tasks/lib';
@@ -47,6 +47,7 @@ export default function MessagesWorkspace() {
   const threadRef = React.useRef<HTMLDivElement>(null);
 
   const c = store.contacts.find((x) => x.id === sel) || store.contacts[0];
+  useAbout(c);
   const smsNumbers = store.rcNumbers.filter((n) => n.active);
   const defaultRc = store.rcNumbers.find((n) => n.defaultOutbound && n.smsEnabled) || smsNumbers.find((n) => n.smsEnabled);
   const sendInboxes = store.emailInboxes.filter((n) => n.active && n.sendEmails);

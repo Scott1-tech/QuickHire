@@ -70,6 +70,11 @@ def sms_enabled() -> bool:
 ESIGN_TSA_URL = os.environ.get("ESIGN_TSA_URL", "")
 
 
+# What this copy does: "all" (default), "web" (answers people) or "worker" (sends what is
+# due, reminds, expires). With many users, run several "web" copies and one or two "worker".
+ROLE = os.environ.get("QUICKHIRE_ROLE", "all").strip().lower()
+DB_POOL = int(os.environ.get("DB_POOL", "10"))  # database connections per process; as many again under load
+
 # Set by Dockerfile.vercel. The host starts and stops copies of the app at will:
 # nothing on disk lasts, and work left running after a reply may be frozen.
 SERVERLESS = os.environ.get("QUICKHIRE_SERVERLESS") == "1"

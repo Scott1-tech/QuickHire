@@ -58,6 +58,11 @@ def test_everything_moves_once(old_database):
         first = await snapshot()
         async with engine.begin() as c:  # a later start must not bring old rows back
             await c.execute(text("DROP INDEX ix_papers_name"))
+            for index in ("ix_records_open", "ix_records_person"):
+                await c.execute(text(f"DROP INDEX {index}"))
+            await c.execute(text(f"UPDATE records SET data = {'CAST(:d AS JSONB)' if c.dialect.name == 'postgresql' else ':d'} WHERE id = 't2'").bindparams(d='{"id": "t2", "status": "complete", "recordId": "d1", "title": "Old"}'))
+            for column in ("open", "person"):  # as an earlier version had it
+                await c.execute(text(f"ALTER TABLE records DROP COLUMN {column}"))
             await c.execute(text("DELETE FROM records WHERE id = 't1'"))
         await migrate.run(engine)
         again = await snapshot()
@@ -90,6 +95,8 @@ def test_everything_moves_once(old_database):
     assert len(got["records"]) == 450 and len(got["files"]) == 12 and got["files"][0]["bytes"] == b"abc"
     assert (got["envelopes"][0]["sent"], got["envelope_links"][0]["org_id"], got["text_optouts"][0]["phone"]) == (people.ts(NOW), home, "5125550999")
     assert got["rules"][0]["scanned"] == 1000.0 and got["rule_runs"][0]["status"] == "done"
+    old = next(r for r in again["records"] if r["id"] == "t2")
+    assert (old["open"], old["person"], old["words"]) == (False, "d1", "old") and all(r["open"] for r in again["records"] if r["id"] != "t2")
     # the old tables are the backup
     assert len(got["ws_items"]) == 453 and got["users"] == [USER]
     assert len(again["records"]) == 449 and len(again["people"]) == len(got["people"]) and len(again["members"]) == 1

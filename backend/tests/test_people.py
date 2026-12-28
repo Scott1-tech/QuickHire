@@ -89,8 +89,10 @@ def test_report(c):
 
 
 def test_poll_tells_only_about_people_the_browser_holds(c):
-    first = c.post("/api/workspace/poll", json={"since": "0", "have": {f"{L}|l1": 1, f"{L}|l2": 1}}).json()
-    assert first["people"] == [] and not [i for i in first["items"] if i["c"] in (L, D)]
+    first = {"rev": "0", "more": True}
+    while first["more"]:
+        first = c.post("/api/workspace/poll", json={"since": first["rev"], "have": {f"{L}|l1": 1, f"{L}|l2": 1}}).json()
+        assert first["people"] == [] and not [i for i in first["items"] if i["c"] in (L, D)]
     d = c.get(f"/api/people/{L}/l1").json()
     c.post("/api/workspace/push", json={"items": [{"c": L, "id": "l1", "base": d["rev"], "data": {**d["data"], "lane": "OTR"}}, {"c": L, "id": "l9", "base": 1, "data": {"id": "l9", "name": "x"}}]})
     again = c.post("/api/workspace/poll", json={"since": first["rev"], "have": {f"{L}|l1": 1, f"{L}|l2": 1}}).json()

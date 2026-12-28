@@ -546,16 +546,6 @@ async def run_due() -> None:
             break
 
 
-async def _each(orgs, work) -> None:
-    """One company after another; trouble in one does not stop the next."""
-    for org in orgs:
-        try:
-            async with companies.working_for(org):
-                await work()
-        except Exception as e:  # noqa: BLE001
-            print(f"WARNING: automations of {org} could not run: {type(e).__name__}: {e}")
-
-
 async def tick() -> None:
     """Look for what is due, in every company. Safe to call often and from several copies at once."""
     global _scanned
@@ -567,18 +557,18 @@ async def tick() -> None:
             _scanned = time.monotonic()
             async with async_session() as s:
                 orgs = (await s.execute(select(AutomationRule.org_id).where(AutomationRule.enabled).distinct(), execution_options=ALL_COMPANIES)).scalars().all()
-            await _each(sorted(running & set(orgs)), scan)
+            await companies.for_each(running & set(orgs), scan, "automations")
         t = time.time()
         async with async_session() as s:
             await s.execute(update(AutomationRun).where(AutomationRun.status == "working", AutomationRun.updated < t - STALE).values(status="failed", updated=t), execution_options={**ALL_COMPANIES, "synchronize_session": False})
             await s.commit()
             orgs = (await s.execute(select(AutomationRun.org_id).where(AutomationRun.status == "waiting", AutomationRun.due <= t).distinct(), execution_options=ALL_COMPANIES)).scalars().all()
-        await _each(sorted(running & set(orgs)), run_due)
+        await companies.for_each(running & set(orgs), run_due, "automations")
 
 
 async def _weekly() -> None:
     from . import weekly  # it uses this module
-    await _each(await weekly.subscribers(), weekly.tick)
+    await companies.for_each(await weekly.subscribers(), weekly.tick, "the weekly email")
 
 
 async def everything() -> None:

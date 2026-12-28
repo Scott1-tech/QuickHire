@@ -23,8 +23,10 @@ if config.DATABASE_IS_SQLITE and not config.SERVERLESS:
 
 def _engine_options() -> dict:
     connect_args = dict(config.DATABASE_CONNECT_ARGS)
-    if config.DATABASE_IS_SQLITE or not config.SERVERLESS:
+    if config.DATABASE_IS_SQLITE:
         return {"connect_args": connect_args}
+    if not config.SERVERLESS:
+        return {"connect_args": connect_args, "pool_size": config.DB_POOL, "max_overflow": config.DB_POOL, "pool_recycle": 1800}
     # Many short-lived copies share one database, usually through a pooler that
     # hands each transaction a different connection: no named statements may be
     # reused, and each copy keeps only a few connections, briefly.

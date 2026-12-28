@@ -150,10 +150,19 @@ class WsItem(Versioned, Base):
     """Everything shared except people: templates, tasks, messages, settings..."""
 
     __tablename__ = "records"
-    __table_args__ = (Index("ix_records_changed", "org_id", "changed"),)
+    __table_args__ = (
+        Index("ix_records_changed", "org_id", "changed"),
+        Index("ix_records_open", "org_id", "collection", "changed", "id", postgresql_where=text("open")),
+        Index("ix_records_latest", "org_id", "collection", "changed", "id"),
+        Index("ix_records_person", "org_id", "person", "collection"),
+    )
 
     collection: Mapped[str] = mapped_column(String, primary_key=True)
     id: Mapped[str] = mapped_column(String, primary_key=True)
+    # taken from ``data`` (app/workspace.py): still needs someone, whom it is about, and what it can be found by
+    open: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    person: Mapped[str] = mapped_column(String, default="", server_default="")
+    words: Mapped[str] = mapped_column(Text, default="", server_default="")
 
 
 # Most screens only ask about people who are still in a pipeline.
@@ -243,12 +252,13 @@ class EsignEnvelope(CompanyRow, Base):
     """Server-owned copy of every sent envelope; browsers cannot overwrite it."""
 
     __tablename__ = "envelopes"
-    __table_args__ = (Index("ix_envelopes_open", "org_id", "open", "sent"), Index("ix_envelopes_completed", "org_id", "completed"))
+    __table_args__ = (Index("ix_envelopes_open", "org_id", "open", "sent"), Index("ix_envelopes_completed", "org_id", "completed"), Index("ix_envelopes_next", "next", postgresql_where=text("open")))
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
     open: Mapped[bool] = mapped_column(Boolean, default=True)
     sent: Mapped[float] = mapped_column(Float, default=0)
     completed: Mapped[float] = mapped_column(Float, default=0)
+    next: Mapped[float] = mapped_column(Float, default=0, server_default=text("0"))  # when it needs a reminder, to expire, or to be sealed
     data: Mapped[dict] = mapped_column(JSONType)
 
 

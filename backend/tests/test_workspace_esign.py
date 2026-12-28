@@ -14,7 +14,7 @@ from app import accounts, config, messaging
 from app.esign import engine, service
 from app.main import app
 from app.routers import auth as auth_routes
-from tests.conftest import as_home, wipe
+from tests.conftest import as_home, everything, wipe
 
 PW = "correct horse battery"
 
@@ -165,7 +165,7 @@ def test_blob_ids_are_write_once(owner):
 def wait_for(owner, eid, ok, n=100):
     import time
     for _ in range(n):
-        env = next(i["data"] for i in reversed(owner.get("/api/workspace/changes?since=0").json()["items"]) if i["c"] == "esign.envelopes" and i["id"] == eid)
+        env = next(i["data"] for i in reversed(everything(owner)) if i["c"] == "esign.envelopes" and i["id"] == eid)
         if ok(env):
             return env
         time.sleep(0.05)
@@ -203,7 +203,7 @@ def test_full_signing(owner, outbox):
         assert vals["t2"] == "" and not vals["s2"] and re.match(r"\d\d/\d\d/\d{4}", vals["dt"])
 
         # A teammate's browser cannot rewrite what was signed.
-        item = next(i for i in owner.get("/api/workspace/changes?since=0").json()["items"] if i["id"] == "env_full")
+        item = next(i for i in everything(owner) if i["id"] == "env_full")
         forged = {**item["data"], "status": "completed", "folder": "fld_1"}
         kept = owner.post("/api/workspace/push", json={"items": [{"c": "esign.envelopes", "id": "env_full", "base": item["rev"], "data": forged}]}).json()["results"][0]
         assert kept["data"]["status"] == "partially_signed" and kept["data"]["folder"] == "fld_1"
@@ -327,7 +327,7 @@ def test_inbound_texts_need_twilios_signature(owner, monkeypatch):
     import hmac
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "tok")
     form = {"From": "+19725550142", "To": "+12145550100", "Body": "I can start Monday", "MessageSid": "SM1"}
-    texts = lambda: [i["data"]["body"] for i in owner.get("/api/workspace/changes?since=0").json()["items"] if i["c"] == "comms.messages"]  # noqa: E731
+    texts = lambda: [i["data"]["body"] for i in everything(owner) if i["c"] == "comms.messages"]  # noqa: E731
     assert owner.post("/api/twilio/inbound", data=form, headers={"X-Twilio-Signature": "forged"}).status_code == 200 and texts() == []
     raw = "http://testserver/api/twilio/inbound" + "".join(k + form[k] for k in sorted(form))
     good = base64.b64encode(hmac.new(b"tok", raw.encode(), hashlib.sha1).digest()).decode()
@@ -367,7 +367,7 @@ def test_tax_numbers_stay_on_the_server(owner, outbox):
     assert len(PdfReader(io.BytesIO(alone)).pages) == 2
     check_seal(alone)
     # a signed envelope cannot be deleted from the workspace
-    item = [i for i in owner.get("/api/workspace/changes?since=0").json()["items"] if i["id"] == "env_ssn"][-1]
+    item = [i for i in everything(owner) if i["id"] == "env_ssn"][-1]
     owner.post("/api/workspace/push", json={"items": [{"c": "esign.envelopes", "id": "env_ssn", "base": item["rev"], "data": None}]})
     assert owner.get("/api/esign/envelopes/env_ssn/pdf").status_code == 200
 
