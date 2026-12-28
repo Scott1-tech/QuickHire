@@ -36,7 +36,7 @@ async function start(port, env = {}) {
     if (failed && log) console.log(log.slice(-1500));
     await browser.close(); server.kill(); console.log(failed ? `${failed} FAILED` : 'ALL OK'); process.exit(failed ? 1 : 0);
   };
-  return { url, person, check, finish, errors };
+  return { url, dir, person, check, finish, errors };
 }
 /** Create the first account through the API, in this page's browser. */
 async function setup(page, url, who = { name: 'Olga Owner', email: 'olga@alpha.example', company: 'Alpha Trucking' }) {

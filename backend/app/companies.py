@@ -11,7 +11,9 @@ from .db import ALL_COMPANIES, async_session
 from .definitions import now_iso
 from .models import Company, User
 
-_KEEP = 30  # seconds a company's settings are remembered
+# Seconds a company's settings are remembered. With Postgres other copies of the app may
+# change them (pause a company, save its phone keys), so there they are always read.
+_KEEP = 30 if config.DATABASE_IS_SQLITE else 0
 _known: dict[str, tuple[float, Company | None]] = {}
 
 
@@ -32,9 +34,9 @@ def _kit(row: Company | None) -> tuple[dict, str, str]:
     return (connections.unseal(row.connections), row.name, row.contact) if row else ({}, "", "")
 
 
-async def enter(org_id: str) -> Company | None:
+async def enter(org_id: str, row: Company | None = None) -> Company | None:
     """Work for this company until the end of the request. None if it is unknown or suspended."""
-    row = await get(org_id)
+    row = row or await get(org_id)
     if row and row.status != "active":
         return None
     if not row and org_id != tenancy.HOME:

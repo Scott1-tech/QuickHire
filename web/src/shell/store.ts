@@ -4,7 +4,7 @@
 import { disk } from './disk';
 import React from 'react';
 import { store as esignStore } from '../esign/store';
-import { MY_NAME } from './session';
+import { MY_NAME, session } from './session';
 
 export const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nowIso = () => new Date().toISOString();
@@ -49,7 +49,7 @@ export const RECORD_LABELS: Record<string, string> = {
 
 export const svc = {
   notify(kind: string, title: string, body = '') { store.notifications.unshift({ id: uid('n'), kind, title, body, at: nowIso(), read: false }); store.notifications = store.notifications.slice(0, 60); emit(); },
-  logActivity(type: string, title: string, detail = '', entity: any = null) { store.activities.unshift({ id: uid('a'), type, title, detail, entity, at: nowIso(), user: MY_NAME }); store.activities = store.activities.slice(0, 200); emit(); },
+  logActivity(type: string, title: string, detail = '', entity: any = null) { store.activities.unshift({ id: uid('a'), type, title, detail, entity, at: nowIso(), user: MY_NAME }); store.activities = store.activities.slice(0, session ? 5000 : 200); emit(); },
   addRecord(type: string, fields: any) {
     const rec = { id: uid('rec'), type, title: fields.title || fields.name || RECORD_LABELS[type] || 'Record', subtitle: fields.subtitle || '', data: fields, at: nowIso() };
     store.records.unshift(rec);

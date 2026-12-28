@@ -4,6 +4,7 @@ import { T, Icon } from '../tasks/lib';
 import { Card, Select, primaryBtn, ghostBtn } from '../esign/ui';
 import { svc as hireSvc } from '../hire/store';
 import { pickAndSave, openFile } from '../shell/files';
+import { useAbout } from '../shell/workset';
 import { PhoneLink } from '../phone/PhoneLink';
 import { CopyText } from '../shell/CopyText';
 import { useViewportWidth } from '../pipes/ui';
@@ -31,7 +32,7 @@ export function LeadProfile({ id, go, onClose, toast, setModal, openDriver, back
   const store = useRecruit(); void store;
   const vw = useViewportWidth();
   const narrow = vw < 760;
-  const l = svc.lead(id); if (!l) return <div style={{ padding: 40 }}>Lead not found.</div>;
+  const l = svc.lead(id); useAbout(l); if (!l) return <div style={{ padding: 40 }}>Lead not found.</div>;
   const q = rateLead(l); const sm = QUALITY_META[q.label]; const st = stageByName(l.stageName);
   const linked = l.convertedTo ? hireSvc.driver(l.convertedTo) : null;
   const path = linked ? lifecyclePath(linked, l) : { current: 'leads' as const, reached: ['leads' as const] };

@@ -34,6 +34,10 @@ const flat = (key: string, c: string, clean: (x: any) => any = (x) => x, restore
   write: (v, get) => { const prev = new Map((v || []).map((x: any) => [x.id, x])); return arrange(v || [], get(c)).map((x) => restore(x, prev.get(x.id))); },
 });
 
+/** A log of what happened. Nobody deletes from it: when a record is missing here, this
+    browser has only let go of an old one, and teammates must keep theirs. */
+export const LOGS = new Set(['comms.messages', 'phone.calls', 'shell.activities']);
+
 const MANAGED = ['assigned', 'in_progress', 'ignored'];
 export const SLICES: Slice[] = [
   // first, so custom stages are known before the people in them arrive

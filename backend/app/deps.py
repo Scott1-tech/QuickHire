@@ -21,10 +21,10 @@ def _same_origin(request: Request) -> bool:
 
 async def current_user(request: Request):
     """The signed-in teammate, or None. From here on the request works for their company."""
-    user = await accounts.user_for_session(request.cookies.get(accounts.COOKIE))
+    user, company = await accounts.user_for_session(request.cookies.get(accounts.COOKIE))
     if user and not _same_origin(request):
         raise HTTPException(status_code=403, detail="Cross-site request refused")
-    if user and not await companies.enter(user.org_id):
+    if user and not await companies.enter(user.org_id, company):
         return None
     return user
 

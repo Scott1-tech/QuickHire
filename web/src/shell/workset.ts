@@ -2,7 +2,7 @@
    asks the server for everything else. Small companies hold everybody, and all of
    this does nothing. */
 import React from 'react';
-import { api } from './session';
+import { api, session } from './session';
 import { absorb, holdsEverybody, peopleHeld, touch } from './sync';
 
 export const isLarge = () => !holdsEverybody();
@@ -32,6 +32,26 @@ export async function ensureSame(phone?: string, email?: string): Promise<void> 
   if (isLarge() && (phone || email)) take((await api('POST', '/people/same', { phone, email })).items);
 }
 
+/* ── what a browser does not start with: finished and older tasks, documents, messages and calls ── */
+const known = new Map<string, number>(); // people and files already asked about
+/** Everything about these people (all the ids they have had) and these files. */
+export async function bringAbout(ids: (string | null | undefined)[], files: (string | null | undefined)[] = []): Promise<void> {
+  if (!session) return;
+  const now = Date.now(); const need = (xs: typeof ids, k: string) => [...new Set(xs.filter((x): x is string => !!x && now - (known.get(k + x) || 0) > 600_000))].slice(0, 200);
+  const p = need(ids, 'p:'), f = need(files, 'f:'); if (!p.length && !f.length) return;
+  const mark = (at: number) => { p.forEach((x) => known.set('p:' + x, at)); f.forEach((x) => known.set('f:' + x, at)); };
+  mark(now);
+  try { absorb((await api('POST', '/workspace/about', { ids: p, files: f })).items); } catch (e) { mark(0); throw e; }
+}
+/** Bring in the older records of whoever is on screen. */
+export function useAbout(r: any) {
+  const ids = r ? [r.id, r.leadId, r.convertedTo] : []; const files = (r?.documents || []).map((d: any) => d.fileId);
+  React.useEffect(() => { void bringAbout(ids, files).catch(() => {}); }, [ids.join(), files.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+export async function findOlder(c: string, q = '', before = 0): Promise<{ before: number; more: boolean; items: any[] }> {
+  const r = await api('POST', '/workspace/older', { c, q, before }); absorb(r.items); return r;
+}
+
 /** Ask again when the question changes, after something was saved, and every so often. */
 export function useAsk<V>(key: string | null, run: () => Promise<V>, every = 20000): { v: V | null; busy: boolean; error: string; again: () => void } {
   const [s, set] = React.useState<{ key: string | null; v: V | null; error: string }>({ key: null, v: null, error: '' });
@@ -50,4 +70,8 @@ export function useAsk<V>(key: string | null, run: () => Promise<V>, every = 200
 /** For search boxes that look through the people held here: brings in the matches from the server. */
 export function useRemoteSearch(q: string, f: Ask = {}, limit = 12): { v: unknown; busy: boolean } {
   const s = q.trim(); return useAsk(isLarge() && s.length > 1 ? JSON.stringify([s, f]) : null, () => findPeople({ ...f, q: s }, { limit, count: false }), 600000);
+}
+/** The same for tasks and documents, which every browser holds only in part. */
+export function useOlderSearch(c: string, q: string): { v: unknown; busy: boolean } {
+  const s = q.trim(); return useAsk(session && s.length > 1 ? JSON.stringify([c, s]) : null, () => findOlder(c, s), 600000);
 }

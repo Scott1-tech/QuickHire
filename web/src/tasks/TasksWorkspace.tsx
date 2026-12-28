@@ -21,6 +21,7 @@ import { loadTasks, saveTasks, subscribeRemoteTasks } from './persist';
 import { syncTaskCompletion } from './sync';
 import { usePersistentState } from '../shell/prefs';
 import { useIntent } from '../shell/intents';
+import { Older } from '../shell/Older';
 import { showUndo } from '../shell/undo';
 import { svc as shellSvc } from '../shell/store';
 import { useViewportWidth } from '../pipes/ui';
@@ -338,7 +339,7 @@ export default function TasksWorkspace() {
       </div>}
 
       {/* view content */}
-      <div style={{ padding: narrow ? '0 16px 88px' : '0 28px 64px' }}>{content}</div>
+      <div style={{ padding: narrow ? '0 16px 88px' : '0 28px 64px' }}>{content}{(showFilters || view === 'mywork') && <Older c="tasks.items" q={view === 'mywork' ? '' : filters.search} what="tasks" />}</div>
     </div>
 
     {detailTask && <TaskDetail task={detailTask} onClose={() => setDetailId(null)} />}

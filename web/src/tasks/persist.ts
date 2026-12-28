@@ -11,7 +11,7 @@ import { session } from '../shell/session';
 import { externalTasks, withdrawnIds, subscribeTasks, subscribeWithdrawn, clearExternal } from './bus';
 
 const LS = 'qh_tasks_v1';
-const MAX = 4000;
+const MAX = session ? Infinity : 4000; // a teammate may still need what is dropped here
 let cache: any[] | null = null;
 const listeners = new Set<() => void>();
 const remote = new Set<(list: any[]) => void>();

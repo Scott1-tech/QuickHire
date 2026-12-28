@@ -35,6 +35,7 @@ def test_missing_settings_only_matter_when_serverless(monkeypatch):
     assert config.missing_settings() == []
     monkeypatch.setattr(config, "SERVERLESS", True)
     monkeypatch.setattr(config, "ADMIN_PASSWORD", "")
+    monkeypatch.setattr(config, "DATABASE_IS_SQLITE", True)
     assert config.missing_settings() == ["DATABASE_URL", "ADMIN_PASSWORD"]
 
 

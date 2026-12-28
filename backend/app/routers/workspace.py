@@ -101,6 +101,9 @@ async def push(request: Request, user=Depends(require_user)):
                 if kept is not None:  # sent envelopes belong to the server
                     results.append({**ws.out(await ws.write(s, it["c"], it["id"], shared_view(kept), user.name)), "conflict": True})
                     continue
+            if data is None and it["c"] in ws.LOGS:  # an older page letting go of what it no longer shows
+                results.append({"c": it["c"], "id": it["id"], "rev": row.rev if row else 0})
+                continue
             if not row and data is None:
                 results.append({"c": it["c"], "id": it["id"], "rev": 0})
                 continue

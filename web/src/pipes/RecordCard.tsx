@@ -10,6 +10,7 @@ import {
   PipeDef, CheckAction, stageOf, daysInStage, recordSla, checklistFor, nextStageOf, nextStepOf, readyToAdvance, ownerOf, fmtShortAgo, fmtDay, suggestedNextStep, stageDef, titleOf, openStages, finalStages, dueBucket,
 } from './lifecycle';
 import { nextTaskOf } from './service';
+import { useAbout } from '../shell/workset';
 import { useEscape } from '../shell/useEscape';
 import { SlaChip, ReadyBadge, PersonAvatar, ExampleTag, IconButton, SmallBtn, SectionLabel, Popover, MenuRow, BLUE } from './ui';
 import { CustomField, funnels, pipeCfg, stageTitle } from './config';
@@ -65,7 +66,7 @@ function Composer({ def, r, h }: { def: PipeDef; r: any; h: PeekHandlers }) {
 }
 
 export function RecordCard({ def, r, h, compact }: { def: PipeDef; r: any; h: PeekHandlers; compact: boolean }) {
-  const now = Date.now(); const pipe = def.key; const stage = stageOf(pipe, r); const st = stageDef(def, stage); const isFinal = !!st?.final;
+  useAbout(r); const now = Date.now(); const pipe = def.key; const stage = stageOf(pipe, r); const st = stageDef(def, stage); const isFinal = !!st?.final;
   const items = checklistFor(pipe, stage, r, now); const left = items.filter((x) => !x.done).length; const next = nextStepOf(pipe, r); const task = nextTaskOf(r);
   const nextKey = nextStageOf(def, stage); const nextDef = nextKey ? stageDef(def, nextKey) : null; const ready = readyToAdvance(def, r, now); const [limit, setLimit] = React.useState(20); const [close, setClose] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);

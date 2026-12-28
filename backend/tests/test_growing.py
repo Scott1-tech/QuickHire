@@ -77,6 +77,12 @@ def test_everything_about_one_person(c):
     assert ids(got, M) == {"m1", "m3", "m5"} and ids(got, E) == {"e1"} and len(ids(got, T)) == 8
 
 
+def test_what_happened_is_never_deleted(c):
+    r = c.post("/api/workspace/push", json={"items": [{"c": M, "id": "m3", "base": 1, "data": None}]})
+    assert r.status_code == 200 and "conflict" not in r.json()["results"][0]
+    assert "m3" in ids(c.post("/api/workspace/about", json={"ids": ["d1"]}).json()["items"], M)
+
+
 def test_a_job_runs_in_one_place(c):
     async def go():
         seen = []

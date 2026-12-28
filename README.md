@@ -136,6 +136,17 @@ screen and asks `/api/people/…` for boards, lists, search, counts and reports
 (`web/src/shell/workset.ts`). To run the backend tests against Postgres as well, set
 `TEST_DATABASE_URL` to an empty database. `web/e2e/` holds the browser tests.
 
+### Many people at once
+
+- Saving a record locks only that record. Teammates' edits to the same one are merged field by field.
+- Tasks, documents, messages, calls and activity grow for years. A browser starts with what is
+  open or changed in the last 100 days, and asks for the rest when someone opens a person,
+  searches, or presses **Load older** (`/api/workspace/older`, `/api/workspace/about`).
+  Messages, calls and activity are a log: the server never deletes them because a browser let go of them.
+- On Postgres, run several processes with `WEB_CONCURRENCY`, or separate `QUICKHIRE_ROLE=web`
+  and `worker` services. If you use `web`, run at least one `worker`, or reminders and
+  automations stop. Copies take turns, so no job runs twice (`backend/app/turns.py`).
+
 ## Environment variables
 
 See [`.env.example`](./.env.example). Key ones:

@@ -9,7 +9,7 @@ import { Icon } from '../esign/ui';
 import { rankItems, highlightRuns } from './fuzzy';
 import { buildCommands, remember, Cmd, GROUP_ORDER } from './commands';
 import { recentItems, recentIds } from './recent';
-import { useRemoteSearch } from './workset';
+import { useOlderSearch, useRemoteSearch } from './workset';
 import { useEscape } from './useEscape';
 import { modLabel } from './shortcuts';
 
@@ -34,12 +34,12 @@ export function CommandPalette({ onClose, initialQuery = '' }: { onClose: () => 
   useEscape(() => (top ? back() : onClose()));
   React.useEffect(() => { inputRef.current?.focus(); }, [stack.length]);
 
-  const remote = useRemoteSearch(query);
+  const remote = useRemoteSearch(query); const oldTasks = useOlderSearch('tasks.items', query); const oldDocs = useOlderSearch('esign.envelopes', query);
   // all commands (rebuilt as the query changes so "move …" combos expand lazily)
   const all = React.useMemo(() => {
     const seen = new Set<string>();
     return buildCommands(query).filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
-  }, [query.trim().toLowerCase().startsWith('mov') ? query : '', remote.v]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query.trim().toLowerCase().startsWith('mov') ? query : '', remote.v, oldTasks.v, oldDocs.v]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rows: { group: string; rows: Row[] }[] = React.useMemo(() => {
     if (top) {

@@ -91,9 +91,10 @@ async def lifespan(app: FastAPI):
         # The first request arrives as soon as we listen: have the tables ready.
         await asyncio.wait({db_task}, timeout=20)
     yield
-    for job in jobs:
+    for job in (*jobs, db_task):
         job.cancel()
-    db_task.cancel()
+    # let them roll back and give up their locks before the event loop goes away
+    await asyncio.wait({*jobs, db_task}, timeout=5)
 
 
 app = FastAPI(title="QuickHire", lifespan=lifespan)

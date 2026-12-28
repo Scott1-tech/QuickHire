@@ -36,6 +36,7 @@ COLLECTIONS = {
 # These grow forever. A browser starts with what is open and what is recent, and
 # asks for the rest when someone opens a person, searches, or wants to see older ones.
 GROWING = ("tasks.items", "esign.envelopes", "comms.messages", "phone.calls", "shell.activities", "files.items")
+LOGS = {"comms.messages", "phone.calls", "shell.activities"}  # what happened stays: no screen deletes these
 RECENT_DAYS = 100
 MOST = int(os.environ.get("MOST_RECORDS", "3000"))  # of each kind at the start
 
